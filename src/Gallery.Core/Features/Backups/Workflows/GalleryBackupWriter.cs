@@ -268,7 +268,7 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
         throw new InvalidOperationException("The saved backup destination is not supported.");
     }
 
-    private static string ResolveDirectoryAliases(string path)
+    private static string ResolveDirectoryAliases(string path, int remainingAliasDepth = 40)
     {
         var fullPath = Path.GetFullPath(path);
         var root = Path.GetPathRoot(fullPath)
@@ -290,9 +290,11 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
             var directory = new DirectoryInfo(candidate);
             if (directory.LinkTarget is not null)
             {
+                if (remainingAliasDepth == 0)
+                    throw new IOException($"Too many nested backup directory aliases at '{candidate}'.");
                 var target = directory.ResolveLinkTarget(returnFinalTarget: true)
                     ?? throw new IOException($"Could not resolve backup directory alias '{candidate}'.");
-                resolvedPath = Path.GetFullPath(target.FullName);
+                resolvedPath = ResolveDirectoryAliases(target.FullName, remainingAliasDepth - 1);
             }
             else
             {

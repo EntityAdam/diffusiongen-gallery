@@ -422,7 +422,7 @@ public sealed class StructuredVisionTests
     }
     private sealed class Fixture : IDisposable
     {
-        public string Root { get; } = Path.Combine(Path.GetTempPath().Replace("/var/", "/private/var/"), "structured-vision-" + Guid.NewGuid().ToString("N"));
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "structured-vision-" + Guid.NewGuid().ToString("N"));
         public string VaultPath => Path.Combine(Root, "vault");
         public Handler Handler { get; } = new();
         public GalleryScope Scope { get; }
