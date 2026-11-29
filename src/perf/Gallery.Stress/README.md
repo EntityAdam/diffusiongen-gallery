@@ -203,4 +203,4 @@ dotnet-counters monitor --process-id <PID> --counters Gallery.Core.Catalog
 dotnet-trace collect --process-id <PID> --providers 'Microsoft-Diagnostics-DiagnosticSource:0x3:5:FilterAndPayloadSpecs=[AS]Gallery.Core.VaultOpen'
 ```
 
-Start collection before unlocking. `Gallery.Core.VaultOpen` activities contain unlock/load stage tags; `Gallery.Core.Catalog` exposes connection count, open/migration duration and thumbnail duration/bytes. No additional listener means no per-row timing instrumentation. Run tests with `dotnet test src/Gallery.slnx --no-build --nologo -v q`; on macOS, use `TMPDIR=/private/tmp` if the default temp location traverses `/var` and the application's vault-path validator rejects that symbolic link.
+Start collection before unlocking. `Gallery.Core.VaultOpen` activities contain unlock/load stage tags; `Gallery.Core.Catalog` exposes connection count, open/migration duration and thumbnail duration/bytes. No additional listener means no per-row timing instrumentation. Run tests with `dotnet test src/Gallery.slnx --no-build --nologo -v q`.

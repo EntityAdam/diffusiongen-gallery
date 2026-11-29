@@ -1,0 +1,71 @@
+name: Pull request quality
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Release tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install FFmpeg on Windows
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --yes --no-progress
+
+      - name: Install FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
+      - name: Verify video test tools
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Build Release
+        run: dotnet build src/Gallery.slnx -c Release
+
+      - name: Install Playwright Chromium
+        shell: pwsh
+        run: ./src/tests/Gallery.BrowserTests/bin/Release/net10.0/playwright.ps1 install chromium
+
+      - name: Run Release tests
+        run: dotnet test src/Gallery.slnx -c Release --no-build --logger trx
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: |
+            src/tests/**/TestResults/*.trx
+            src/tests/Gallery.BrowserTests/bin/Release/net10.0/playwright-trace.zip
+          if-no-files-found: ignore
+
+  quality:
+    name: PR quality
+    runs-on: ubuntu-24.04
+    needs: test
+    if: ${{ always() }}
+    steps:
+      - name: Require both platform jobs to pass
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+        run: test "$TEST_RESULT" = success

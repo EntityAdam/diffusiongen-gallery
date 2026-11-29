@@ -153,7 +153,11 @@ public sealed class StressGeneratorTests
         await vault.InitializeAsync();
         await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(40, 30)), "one.png", "");
         var db = Path.Combine(vault.Root, "gallery.db");
-        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = db }.ToString()))
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = db,
+            Pooling = false
+        }.ToString()))
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
