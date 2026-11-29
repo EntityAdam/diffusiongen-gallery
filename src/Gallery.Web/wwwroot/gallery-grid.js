@@ -1,4 +1,5 @@
 window.galleryGrid = {
+    attached: false,
     keys: ["0", "1", "2", "3", "4", "5", "f", "d", "x", "t", "e", "escape", "arrowleft", "arrowright", "arrowup", "arrowdown"],
     attach: function (reference, doc, owner) {
         const grid = window.galleryGrid;
@@ -57,11 +58,13 @@ window.galleryGrid = {
         doc.addEventListener("mouseover", onHover, true);
         doc.addEventListener("mouseout", onLeave, true);
         doc.addEventListener("keydown", onKey, true);
+        grid.attached = true;
         grid.detach = (requestOwner) => {
             if (requestOwner !== undefined && requestOwner !== owner) return;
             doc.removeEventListener("mouseover", onHover, true);
             doc.removeEventListener("mouseout", onLeave, true);
             doc.removeEventListener("keydown", onKey, true);
+            grid.attached = false;
             grid.detach = () => { };
         };
     },

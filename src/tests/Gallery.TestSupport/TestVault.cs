@@ -41,8 +41,9 @@ internal sealed class TestVault : IDisposable
     public void Dispose()
     {
         Scope.Dispose();
-        // Disposal cancels the background drive player; let its in-flight operation finish before deleting files.
+        // Wait for background operations to release their database handles before deleting the vault.
         Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+        Session.WhenDrainedAsync().GetAwaiter().GetResult();
         if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
         if (Directory.Exists(Root + "-state")) Directory.Delete(Root + "-state", recursive: true);
     }
