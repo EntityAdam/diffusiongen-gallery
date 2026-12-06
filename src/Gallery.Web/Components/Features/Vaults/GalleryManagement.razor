@@ -35,11 +35,32 @@
     <DirectoryPathInput Label="Move whole gallery to a new or empty local folder" LocalOnly="true" @bind-Value="moveGalleryDirectory" Disabled="@Busy" />
     <p class="text-muted-foreground">Moves the catalog and all encrypted media, including media stored outside the gallery. The destination is verified before source files are removed. Sign in again after moving.</p>
     <Button Variant="ButtonVariant.Outline" Size="ButtonSize.Default" Type="button" Disabled="@(Busy || JobRunning)" OnClick="MoveGalleryAsync">Move gallery</Button>
-    <Alert Variant="AlertVariant.Destructive">Purge permanently destroys all media and gallery data, including encrypted media stored outside this folder. Original source files and backups are not deleted. This is not secure disk erasure.</Alert>
-    <Label For="purge-gallery" Class="mt-4 mb-2 block">Type PURGE to confirm</Label>
-    <Input id="purge-gallery" @bind-Value="purgeConfirmation" autocomplete="off" Disabled="@Busy" />
-    <Button Variant="ButtonVariant.Destructive" Size="ButtonSize.Default" Type="button" Disabled="@(Busy || JobRunning || purgeConfirmation != "PURGE")" OnClick="PurgeGalleryAsync">Purge gallery</Button>
+    <section class="border-t border-border pt-4" aria-label="Gallery deletion">
+        <Button Variant="ButtonVariant.Destructive" Type="button" Disabled="@(Busy || JobRunning)" OnClick="OpenPurgeDialog">Permanently delete gallery</Button>
+    </section>
 </Card>
+
+@if (purgeConfirmation is not null)
+{
+    <ModalDialog LabelledBy="purge-gallery-title" Busy="@Busy" Close="ClosePurgeDialog">
+        <Card Class="mx-auto w-full max-w-lg space-y-4 p-5">
+            <h2 id="purge-gallery-title">Permanently delete gallery?</h2>
+            <p>This permanently deletes <strong class="break-words">@GalleryVault.VaultName</strong> and its encrypted media, including media stored outside the catalog folder.</p>
+            <p>Original source files and backups are kept. This operation does not securely erase the disk.</p>
+            <form class="space-y-3" @onsubmit="PurgeGalleryAsync" @onsubmit:preventDefault>
+                <Label For="purge-gallery" Class="block">Type PURGE to confirm</Label>
+                <input id="purge-gallery" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                       @bind="purgeConfirmation" @bind:event="oninput" autocomplete="off" autocapitalize="off" spellcheck="false" disabled="@Busy" />
+                <div class="flex flex-wrap justify-end gap-2">
+                    <Button Variant="ButtonVariant.Outline" Type="button" Disabled="@Busy" OnClick="ClosePurgeDialog" autofocus>Cancel</Button>
+                    <Button Variant="ButtonVariant.Destructive" Type="submit" Disabled="@(!CanPurge)">Permanently delete gallery</Button>
+                </div>
+            </form>
+            @if (Busy) { <p role="status">@Commands.Activity.Progress</p> }
+            @if (purgeError.Length > 0) { <Alert Variant="AlertVariant.Destructive">@purgeError</Alert> }
+        </Card>
+    </ModalDialog>
+}
 
 @code {
     [Parameter] public bool Busy { get; set; }
@@ -52,7 +73,9 @@
     private string galleryRename = "";
     private string catalogDirectory = "";
     private string moveGalleryDirectory = "";
-    private string purgeConfirmation = "";
+    private string? purgeConfirmation;
+    private string purgeError = "";
+    private bool CanPurge => !Busy && !JobRunning && purgeConfirmation == "PURGE";
 
     private void BeginRename()
     {
@@ -81,11 +104,27 @@
         Commands.Activity.Message = "Gallery moved. Sign in at the new location.";
     });
 
-    private Task PurgeGalleryAsync() => Commands.RunLibraryChangeAsync("Purging gallery...", async () =>
+    private void OpenPurgeDialog()
     {
-        try { await GalleryVault.PurgeVaultAsync(purgeConfirmation); }
-        finally { if (!GalleryVault.IsUnlocked) await Locked.InvokeAsync(); }
-        await Purged.InvokeAsync();
-        Commands.Activity.Message = "All gallery media and data were permanently destroyed. Backups and original sources were retained.";
-    });
+        purgeError = "";
+        purgeConfirmation = "";
+    }
+
+    private void ClosePurgeDialog() => purgeConfirmation = null;
+
+    private async Task PurgeGalleryAsync()
+    {
+        if (!CanPurge || purgeConfirmation is not { } confirmation) return;
+
+        purgeError = "";
+        await Commands.RunLibraryChangeAsync("Purging gallery...", async () =>
+        {
+            try { await GalleryVault.PurgeVaultAsync(confirmation); }
+            finally { if (!GalleryVault.IsUnlocked) await Locked.InvokeAsync(); }
+            ClosePurgeDialog();
+            await Purged.InvokeAsync();
+            Commands.Activity.Message = "All gallery media and data were permanently destroyed. Backups and original sources were retained.";
+        });
+        purgeError = Commands.Activity.Error;
+    }
 }
