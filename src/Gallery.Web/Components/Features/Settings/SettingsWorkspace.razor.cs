@@ -19,7 +19,6 @@ public partial class SettingsWorkspace
     [Parameter] public bool JobRunning { get; set; }
     [Parameter] public EventCallback Locked { get; set; }
     [Parameter] public EventCallback Purged { get; set; }
-    [Parameter] public EventCallback Panic { get; set; }
     [Parameter] public EventCallback FindDuplicates { get; set; }
     [Parameter] public EventCallback Reload { get; set; }
     [Parameter, EditorRequired] public WorkspacePreferences Preferences { get; set; } = default!;
