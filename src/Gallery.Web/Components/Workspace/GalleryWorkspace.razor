@@ -52,7 +52,7 @@
             }
             <SettingsWorkspace Active='@(Section == "settings")' Tab="@Navigation.SettingsTab"
                                TabChanged="Navigation.SwitchSettingsTabAsync" Activity="Activity" Catalog="Catalog" Duplicates="Session.Duplicates"
-                               JobRunning="JobRunning" Locked="Locked" Purged="Purged" Panic="Panic"
+                               JobRunning="JobRunning" Locked="Locked" Purged="Purged"
                                FindDuplicates='() => Navigation.SwitchWorkflowAsync("duplicates")' Reload="Catalog.ReloadAsync"
                                Preferences="Session.Preferences" />
             @if (Section == "duplicates")

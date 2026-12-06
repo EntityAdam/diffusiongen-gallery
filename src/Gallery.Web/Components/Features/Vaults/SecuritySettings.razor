@@ -26,12 +26,6 @@
     </div>
 
     <div class="space-y-4 rounded-lg border border-border bg-background p-4">
-        <h4>Panic / Emergency quick-lock</h4>
-        <p class="text-muted-foreground">Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, or <kbd>Shift</kbd>+<kbd>Esc</kbd>) anywhere in the application to instantly lock the gallery, release its checkout after active work finishes, zero-out keys in RAM, revoke media blob URLs, and clear browser caches.</p>
-        <Button Variant="ButtonVariant.Destructive" Size="ButtonSize.Default" Type="button" Disabled="@Busy" OnClick="Panic">Trigger panic lock now</Button>
-    </div>
-
-    <div class="space-y-4 rounded-lg border border-border bg-background p-4">
         <h4>Passphrase</h4>
         <form @onsubmit="ChangePassphraseAsync" @onsubmit:preventDefault>
             <Label For="new-passphrase" Class="mt-4 mb-2 block">New passphrase</Label>
@@ -48,7 +42,6 @@
     [Parameter] public int AutoLockMinutes { get; set; }
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback<string> UpdateTimer { get; set; }
-    [Parameter] public EventCallback Panic { get; set; }
     [CascadingParameter] public WorkspaceCommands Commands { get; set; } = default!;
     private string newPassphrase = "", newConfirm = "";
 
