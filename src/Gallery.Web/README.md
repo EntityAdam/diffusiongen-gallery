@@ -579,8 +579,8 @@ file work running; checkout is released after operations drain.
 
 Under **Settings > Manage gallery**:
 
-- Rename the gallery without changing its directory.
-- **Save media location** changes the destination of future imports only.
+- Select **Rename** next to the gallery name and catalog location to change the
+  display name.
 - **Relocate catalog only** moves the database/header to a new/empty local
   directory, preserving existing encrypted media paths and the future-import
   location. Sign in at the new catalog location afterward.
@@ -652,7 +652,8 @@ existing gallery or backups. Sign in normally afterward.
 - **Backups:** passphrase changes affect the current header, not older backups.
   Old backups can still use their old passphrase.
 - **Locking:** configure inactivity locking under **Gallery security** (default
-  15 minutes). Panic shortcuts are Ctrl+Shift+L, Alt+Shift+L, and Shift+Escape.
+  15 minutes). Use **Panic** in the sidebar or press Ctrl+Shift+L, Alt+Shift+L,
+  or Shift+Escape.
   Lock clears the active viewing session and decrypted media URLs. In-flight
   operations can retain keys until they finish; checkout releases afterward.
   Locking is not a guarantee that all operating-system/browser memory is erased.
