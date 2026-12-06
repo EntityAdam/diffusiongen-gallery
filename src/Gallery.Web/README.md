@@ -587,8 +587,9 @@ Under **Settings > Manage gallery**:
 - A whole-gallery move consolidates catalogued media into a new/empty local
   directory. Restore also consolidates media. Both reset the future-import
   location and require signing in afterward.
-- Purge requires typing **PURGE**. It permanently removes gallery data and
-  catalogued encrypted media, not original sources, backups, or unrelated files.
+- Select **Permanently delete gallery** and type **PURGE** in the confirmation
+  dialog. This permanently removes gallery data and catalogued encrypted media.
+  Original sources, backups, and unrelated files are kept.
 
 Use these workflows rather than moving a database manually: stored media paths
 are absolute. A copied database can still reference the original gallery's files.
