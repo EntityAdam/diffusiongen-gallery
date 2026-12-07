@@ -130,7 +130,7 @@ public sealed class RemovalTests
         // Act
         var removalResults = new List<RemovalResult>();
         var removalError = await Record.ExceptionAsync(() => testVault.Scope.MediaMaintenance.RemoveAsync(
-            removalItems, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", removalResults.Add));
+            removalItems, removalResults.Add));
         await testVault.Scope.DriveOperations.WaitForDriveOperationsAsync();
         var storedFileExists = File.Exists(imageRecord.StoredPath);
         var stagedFileExists = File.Exists(stagedPath);
@@ -224,7 +224,7 @@ public sealed class RemovalTests
         var receipts = new List<RemovalResult>();
 
         // Act
-        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", receipt =>
+        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, receipt =>
         {
             receipts.Add(receipt);
             plan.Clear();
@@ -248,8 +248,7 @@ public sealed class RemovalTests
         var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([first.Id, second.Id]);
         var receipts = new List<RemovalResult>();
 
-        await Task.Run(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain,
-            MissingOriginalAction.Discard, "", receipt =>
+        await Task.Run(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, receipt =>
             {
                 receipts.Add(receipt);
                 fixture.Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
@@ -275,7 +274,7 @@ public sealed class RemovalTests
         var callbackError = new InvalidOperationException("observer failed");
 
         var thrown = await Assert.ThrowsAsync<AggregateException>(() => fixture.Scope.MediaMaintenance.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", receipt =>
+            plan, receipt =>
             {
                 observed.Add(receipt.Id);
                 if (receipt.Id == first.Id) throw callbackError;
@@ -312,7 +311,7 @@ public sealed class RemovalTests
         var receipts = new List<RemovalResult>();
 
         var error = await Assert.ThrowsAsync<AggregateException>(() => manager.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", receipt =>
+            plan, receipt =>
             {
                 Assert.Equal(1, fixture.Store.Gate.CurrentCount);
                 events.Add(receipt.Id);
@@ -349,7 +348,7 @@ public sealed class RemovalTests
         var receipts = new List<RemovalResult>();
 
         var error = await Assert.ThrowsAsync<IOException>(() => manager.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", receipt =>
+            plan, receipt =>
             {
                 Assert.Equal(1, fixture.Store.Gate.CurrentCount);
                 events.Add(receipt.Id);
@@ -383,7 +382,7 @@ public sealed class RemovalTests
         var receipts = new List<RemovalResult>();
 
         await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => manager.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", receipts.Add));
+            plan, receipts.Add));
 
         Assert.Equal(1, queueCalls);
         Assert.Equal(1, fixture.Store.Gate.CurrentCount);
@@ -403,13 +402,13 @@ public sealed class RemovalTests
         return imageRecord with { StoredPath = Path.Combine(destinationFolder, "moved.dpng") };
     }
 
-    // Removal applies the chosen original-file policy and deletes the gallery copy in either case.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Removal_WhenExistingOriginalPolicyVaries_ThenRetainsOrDeletesOriginal(bool deleteOriginal)
+    [InlineData("unchanged")]
+    [InlineData("modified")]
+    [InlineData("missing")]
+    [InlineData("directory")]
+    public async Task Removal_WhenSourceStatusVaries_ThenDeletesOnlyTheGalleryCopy(string sourceStatus)
     {
-        // Arrange
         using var fixture = new TestVault();
         await fixture.InitializeAsync();
         var source = Path.Combine(fixture.Root, "source.png");
@@ -417,27 +416,38 @@ public sealed class RemovalTests
         await File.WriteAllBytesAsync(source, bytes);
         var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "source.png", fixture.Root, source);
         await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        Assert.True(Assert.Single(plan).OriginalExists);
+        if (sourceStatus == "directory")
+        {
+            File.Delete(source);
+            Directory.CreateDirectory(source);
+        }
 
-        // Act
+        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
+        if (sourceStatus == "missing") File.Delete(source);
+        if (sourceStatus == "modified")
+        {
+            bytes = GalleryTests.MakePng(40, 20);
+            await File.WriteAllBytesAsync(source, bytes);
+        }
+
         var results = new List<RemovalResult>();
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, deleteOriginal ? ExistingOriginalAction.Delete : ExistingOriginalAction.Retain,
-            MissingOriginalAction.RestorePng, "", results.Add));
+        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, results.Add);
         await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
 
-        // Assert - gather independent catalog and disk observations
-        var remainingFingerprintCount = await CountFingerprintRowsAsync(fixture.Root,
-            VaultCrypto.ContentFingerprint(fixture.Session.Key, Convert.FromHexString(record.Sha256)));
-
-        // Assert
-        Assert.Null(removalError);
-        Assert.True(Assert.Single(results).WasRemoved);
-        Assert.Null(results[0].Error);
-        Assert.Equal(!deleteOriginal, File.Exists(source));
+        var result = Assert.Single(results);
+        Assert.True(result.WasRemoved);
+        Assert.Null(result.Error);
+        if (sourceStatus == "directory")
+            Assert.True(Directory.Exists(source));
+        else if (sourceStatus == "missing")
+            Assert.False(File.Exists(source));
+        else
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(source));
+        Assert.False(File.Exists(Path.Combine(fixture.Root, record.Id + ".png")));
         Assert.False(File.Exists(record.StoredPath));
         Assert.Empty(await fixture.Scope.Catalog.ListAsync());
-        Assert.Equal(0, remainingFingerprintCount);
+        var fingerprint = VaultCrypto.ContentFingerprint(fixture.Session.Key, Convert.FromHexString(record.Sha256));
+        Assert.Equal(0, await CountFingerprintRowsAsync(fixture.Root, fingerprint));
     }
 
     [Fact]
@@ -450,7 +460,7 @@ public sealed class RemovalTests
         var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "image.png", "folder");
         await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
         var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "");
+        await fixture.Scope.MediaMaintenance.RemoveAsync(plan);
         var expectedFailure = ExpectedExceptionContract.Create(typeof(ThumbnailNotFoundException),
             ["thumbnail", record.Id, "found 0"], System.Net.HttpStatusCode.NotFound, Severity.Error,
             "Media thumbnail does not exist.", "Gallery.ReadThumbnail",
@@ -473,7 +483,7 @@ public sealed class RemovalTests
         var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "image.png", "folder");
         await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
         var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "");
+        await fixture.Scope.MediaMaintenance.RemoveAsync(plan);
 
         // Act
         var importedRecord = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "reimport.png", "folder");
@@ -482,66 +492,6 @@ public sealed class RemovalTests
         Assert.NotEqual(record.Id, importedRecord.Id);
         Assert.Equal(record.Sha256, importedRecord.Sha256);
         Assert.Equal(importedRecord.Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).Id);
-    }
-
-    // Removal applies the chosen missing-original policy and deletes the gallery copy in either case.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Removal_WhenOriginalIsMissing_ThenRestoresOrDiscardsIt(bool restore)
-    {
-        // Arrange
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "source.jpg", "browser-folder");
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        Assert.False(Assert.Single(plan).OriginalExists);
-
-        // Act
-        var results = new List<RemovalResult>();
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain,
-            restore ? MissingOriginalAction.RestorePng : MissingOriginalAction.Discard, fixture.Root, results.Add));
-        await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
-
-        // Assert
-        Assert.Null(removalError);
-        Assert.True(Assert.Single(results).WasRemoved);
-        Assert.Null(results[0].Error);
-        if (restore)
-        {
-            Assert.Equal(Path.Combine(fixture.Root, record.Id + ".png"), results[0].RestoredPath);
-            using var image = SixLabors.ImageSharp.Image.Load(results[0].RestoredPath!);
-            Assert.Equal(record.Width, image.Width);
-        }
-        else Assert.Null(results[0].RestoredPath);
-        Assert.False(File.Exists(record.StoredPath));
-        Assert.Empty(await fixture.Scope.Catalog.ListAsync());
-    }
-
-    [Fact]
-    public async Task Removal_WhenVerifiedRestoreAlreadyExists_ThenRetryRemovesCatalogEntry()
-    {
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var bytes = GalleryTests.MakePng();
-        var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "source.jpg", "browser-folder");
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        var restoredPath = Path.Combine(fixture.Root, record.Id + ".png");
-        await File.WriteAllBytesAsync(restoredPath, bytes);
-
-        var results = new List<RemovalResult>();
-        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain,
-            MissingOriginalAction.RestorePng, fixture.Root, results.Add);
-        await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
-
-        var result = Assert.Single(results);
-        Assert.True(result.WasRemoved);
-        Assert.Null(result.Error);
-        Assert.Equal(restoredPath, result.RestoredPath);
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(restoredPath));
-        Assert.Empty(await fixture.Scope.Catalog.ListAsync());
     }
 
     [Fact]
@@ -575,7 +525,7 @@ public sealed class RemovalTests
 
         // Act
         var results = new List<RemovalResult>();
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", results.Add));
+        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, results.Add));
 
         // Assert
         Assert.IsType<AggregateException>(removalError);
@@ -586,177 +536,23 @@ public sealed class RemovalTests
     }
 
     [Fact]
-    public async Task Removal_WhenRestorationCollides_ThenRetainsGalleryEntry()
+    public async Task Removal_WhenCiphertextIsTampered_ThenBackgroundDeletionPreservesTheFile()
     {
-        // Arrange
         using var fixture = new TestVault();
         await fixture.InitializeAsync();
         var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
         await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
         var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        var target = Path.Combine(fixture.Root, record.Id + ".png");
-        await File.WriteAllTextAsync(target, "existing");
-        var expectedCatalogPayload = await fixture.RawStore.ReadRecordAsync(record.Id);
-        var expectedCiphertext = await File.ReadAllBytesAsync(record.StoredPath);
-
-        var removalReceipts = new List<RemovalResult>();
-
-        // Act
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, fixture.Root, removalReceipts.Add));
-
-        // Assert - gather independent observations and the single removal receipt
-        var targetContents = await File.ReadAllTextAsync(target);
-        var catalogPayload = await fixture.RawStore.ReadRecordAsync(record.Id);
-        var ciphertext = await File.ReadAllBytesAsync(record.StoredPath);
-        var result = Assert.Single(removalReceipts);
-
-        // Assert
-        Assert.IsType<AggregateException>(removalError);
-        Assert.False(result.WasRemoved);
-        Assert.Contains("already exists", result.Error!);
-        Assert.Equal("existing", targetContents);
-        Assert.Equal(expectedCatalogPayload, catalogPayload);
-        Assert.Equal(expectedCiphertext, ciphertext);
-    }
-
-    [Fact]
-    public async Task Removal_WhenCiphertextIsTampered_ThenRetainsGalleryEntry()
-    {
-        // Arrange
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        var target = Path.Combine(fixture.Root, record.Id + ".png");
         var ciphertext = await File.ReadAllBytesAsync(record.StoredPath);
         ciphertext[^1] ^= 1;
         await File.WriteAllBytesAsync(record.StoredPath, ciphertext);
 
-        var removalReceipts = new List<RemovalResult>();
+        await fixture.Scope.MediaMaintenance.RemoveAsync(plan);
+        await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
 
-        // Act
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, fixture.Root, removalReceipts.Add));
-
-        // Assert - gather independent observations and the single removal receipt
-        var records = await fixture.Scope.Catalog.ListAsync();
-        var restoredFileExists = File.Exists(target);
-        var result = Assert.Single(removalReceipts);
-
-        // Assert
-        Assert.IsType<AggregateException>(removalError);
-        Assert.False(result.WasRemoved);
-        Assert.IsType<System.Security.Cryptography.AuthenticationTagMismatchException>(result.RemovalFailure!.Exception.InnerException);
-        Assert.False(restoredFileExists);
-        Assert.Single(records);
-    }
-
-    [Fact]
-    public async Task Removal_WhenOriginalChangesAfterImport_ThenPreservesIt()
-    {
-        // Arrange
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var source = Path.Combine(fixture.Root, "source.png");
-        var bytes = GalleryTests.MakePng();
-        await File.WriteAllBytesAsync(source, bytes);
-        var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "source.png", fixture.Root, source);
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        await File.WriteAllTextAsync(source, "replacement");
-        var expectedCatalogPayload = await fixture.RawStore.ReadRecordAsync(record.Id);
-        var expectedCiphertext = await File.ReadAllBytesAsync(record.StoredPath);
-
-        var removalReceipts = new List<RemovalResult>();
-
-        // Act
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Delete, MissingOriginalAction.Discard, "", removalReceipts.Add));
-
-        // Assert - gather independent observations and the single removal receipt
-        var originalContents = await File.ReadAllTextAsync(source);
-        var catalogPayload = await fixture.RawStore.ReadRecordAsync(record.Id);
-        var ciphertext = await File.ReadAllBytesAsync(record.StoredPath);
-        var result = Assert.Single(removalReceipts);
-
-        // Assert
-        Assert.IsType<AggregateException>(removalError);
-        Assert.False(result.WasRemoved);
-        Assert.Contains("changed since import", result.Error);
-        var failure = Assert.IsType<GalleryRemovalException>(result.RemovalFailure!.Exception);
-        Assert.Equal(false, failure.ContextualDataByName.ValuesByName["Original.Deleted"]);
-        Assert.Equal("replacement", originalContents);
-        Assert.Equal(expectedCatalogPayload, catalogPayload);
-        Assert.Equal(expectedCiphertext, ciphertext);
-    }
-
-    [Fact]
-    public async Task Removal_WhenCatalogDeleteFailsAfterDeletingOriginal_ThenReportsOriginalWasDeleted()
-    {
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var source = Path.Combine(fixture.Root, "source.png");
-        var bytes = GalleryTests.MakePng();
-        await File.WriteAllBytesAsync(source, bytes);
-        var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "source.png", fixture.Root, source);
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(fixture.Root, "gallery.db")};Pooling=False"))
-        {
-            await connection.OpenAsync();
-            using var command = connection.CreateCommand();
-            command.CommandText = "CREATE TRIGGER prevent_original_removal BEFORE DELETE ON images BEGIN SELECT RAISE(ABORT, 'test failure'); END";
-            await command.ExecuteNonQueryAsync();
-        }
-        var receipts = new List<RemovalResult>();
-
-        var error = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(
-            plan, ExistingOriginalAction.Delete, MissingOriginalAction.Discard, "", receipts.Add));
-
-        var result = Assert.Single(receipts);
-        Assert.IsType<AggregateException>(error);
-        Assert.False(result.WasRemoved);
-        Assert.Contains("Original was deleted.", result.Error);
-        var failure = Assert.IsType<GalleryRemovalException>(result.RemovalFailure!.Exception);
-        Assert.Equal(true, failure.ContextualDataByName.ValuesByName["Original.Deleted"]);
-        Assert.False(File.Exists(source));
-        Assert.True(File.Exists(record.StoredPath));
-        Assert.Equal(record.Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).Id);
-    }
-
-    [Fact]
-    public async Task Removal_WhenOriginalDisappearsAfterPreview_ThenRequiresNewPreview()
-    {
-        // Arrange
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var source = Path.Combine(fixture.Root, "source.png");
-        var bytes = GalleryTests.MakePng();
-        await File.WriteAllBytesAsync(source, bytes);
-        var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "source.png", fixture.Root, source);
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        File.Delete(source);
-        var expectedCatalogPayload = await fixture.RawStore.ReadRecordAsync(record.Id);
-        var expectedCiphertext = await File.ReadAllBytesAsync(record.StoredPath);
-
-        var removalReceipts = new List<RemovalResult>();
-
-        // Act
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", removalReceipts.Add));
-
-        // Assert - gather independent observations and the single removal receipt
-        var records = await fixture.Scope.Catalog.ListAsync();
-        var catalogPayload = await fixture.RawStore.ReadRecordAsync(record.Id);
-        var ciphertext = await File.ReadAllBytesAsync(record.StoredPath);
-        var result = Assert.Single(removalReceipts);
-
-        // Assert
-        Assert.IsType<AggregateException>(removalError);
-        Assert.False(result.WasRemoved);
-        Assert.Contains("status changed", result.Error);
-        Assert.Single(records);
-        Assert.Equal(expectedCatalogPayload, catalogPayload);
-        Assert.Equal(expectedCiphertext, ciphertext);
+        Assert.Empty(await fixture.Scope.Catalog.ListAsync());
+        Assert.Equal(ciphertext, await File.ReadAllBytesAsync(record.StoredPath));
+        Assert.Equal(1, fixture.Scope.DriveOperations.DriveQueueStatus.Failed);
     }
 
     [Fact]
@@ -773,7 +569,7 @@ public sealed class RemovalTests
         var receipts = new List<RemovalResult>();
 
         var error = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", receipts.Add));
+            plan, receipts.Add));
         await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
 
         Assert.IsType<AggregateException>(error);
@@ -800,11 +596,17 @@ public sealed class RemovalTests
             await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
             records.Add(record);
         }
-        await File.WriteAllTextAsync(Path.Combine(fixture.Root, records[1].Id + ".png"), "collision");
         var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync(records.Select(record => record.Id));
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(fixture.Root, "gallery.db")};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"CREATE TRIGGER prevent_one_delete BEFORE DELETE ON images WHEN OLD.id = '{records[1].Id}' BEGIN SELECT RAISE(ABORT, 'test failure'); END";
+            await command.ExecuteNonQueryAsync();
+        }
         // Act
         var results = new List<RemovalResult>();
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, fixture.Root, results.Add));
+        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, results.Add));
 
         // Assert
         Assert.IsType<AggregateException>(removalError);
@@ -832,7 +634,7 @@ public sealed class RemovalTests
         var removalReceipts = new List<RemovalResult>();
 
         // Act
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", removalReceipts.Add));
+        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, removalReceipts.Add));
 
         // Assert - gather independent observations and the single removal receipt
         var records = await fixture.Scope.Catalog.ListAsync();
@@ -888,34 +690,6 @@ public sealed class RemovalTests
         // Assert
         Assert.Empty(records);
         Assert.False(File.Exists(stagedPath));
-    }
-
-    [Fact]
-    public async Task BulkRemoval_WhenOriginalStatusesDiffer_ThenAppliesEachPolicy()
-    {
-        // Arrange
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var source = Path.Combine(fixture.Root, "source.png");
-        var bytes = GalleryTests.MakePng();
-        await File.WriteAllBytesAsync(source, bytes);
-        var existing = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "source.png", fixture.Root, source);
-        var missing = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(40, 20)), "missing.png", "browser");
-        foreach (var image in new[] { existing, missing })
-            await fixture.Scope.Records.UpdateAsync(image.Id, record => record with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([existing.Id, missing.Id]);
-        // Act
-        var results = new List<RemovalResult>();
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Delete, MissingOriginalAction.RestorePng, fixture.Root, results.Add));
-
-        // Assert
-        Assert.Null(removalError);
-        Assert.Equal([existing.Id, missing.Id], results.Select(result => result.Id));
-        Assert.All(results, result => { Assert.True(result.WasRemoved); Assert.Null(result.Error); });
-        Assert.False(File.Exists(source));
-        var restoredPath = Path.Combine(fixture.Root, missing.Id + ".png");
-        Assert.True(File.Exists(restoredPath));
-        Assert.Empty(await fixture.Scope.Catalog.ListAsync());
     }
 
     private static async Task<long> CountFingerprintRowsAsync(string vaultRoot, byte[] fingerprint)

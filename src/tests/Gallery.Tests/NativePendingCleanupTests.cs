@@ -156,7 +156,7 @@ public sealed class NativePendingCleanupTests
         var path = Assert.Single(await fixture.Scope.Catalog.ListAsync()).StoredPath;
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { IsMarkedForDeletion = true });
         var removal = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([image.Id]);
-        await fixture.Scope.MediaMaintenance.RemoveAsync(removal, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "");
+        await fixture.Scope.MediaMaintenance.RemoveAsync(removal);
         Assert.Empty(await fixture.Scope.Catalog.ListAsync());
         return path;
     }

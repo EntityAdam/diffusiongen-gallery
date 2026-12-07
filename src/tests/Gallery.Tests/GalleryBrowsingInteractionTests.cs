@@ -244,7 +244,7 @@ public sealed class GalleryBrowsingInteractionTests
     }
 
     [Fact]
-    public async Task Trash_selection_enables_restore_and_delete()
+    public async Task Trash_selection_enables_restore_and_delete_with_confirmation()
     {
         using var vault = new TestVault();
         await vault.InitializeAsync();
@@ -259,6 +259,22 @@ public sealed class GalleryBrowsingInteractionTests
         await gallery.Find("button[aria-label='Select marked']").ClickAsync();
         Assert.False(TrashAction("Delete Forever").HasAttribute("disabled"));
         Assert.False(TrashAction("Restore").HasAttribute("disabled"));
+
+        await TrashAction("Delete Forever").ClickAsync();
+        const string removalDialog = "dialog[aria-labelledby=removal-title]";
+        IElement DialogAction(string name) => gallery.FindAll($"{removalDialog} button").Single(b => b.TextContent.Trim() == name);
+        Assert.Contains("marked", gallery.Find($"{removalDialog} details").TextContent);
+        Assert.Empty(gallery.FindAll($"{removalDialog} select, {removalDialog} input"));
+        Assert.Equal(record.Id, Assert.Single(await vault.Scope.Catalog.ListAsync()).Id);
+
+        await DialogAction("Cancel").ClickAsync();
+        Assert.Empty(gallery.FindAll(removalDialog));
+        Assert.Equal(record.Id, Assert.Single(await vault.Scope.Catalog.ListAsync()).Id);
+
+        await TrashAction("Delete Forever").ClickAsync();
+        await DialogAction("Delete Forever").ClickAsync();
+        Assert.Empty(await vault.Scope.Catalog.ListAsync());
+        Assert.Empty(gallery.FindAll(removalDialog));
     }
 
     [Fact]

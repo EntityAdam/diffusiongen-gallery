@@ -470,7 +470,7 @@ public sealed class DriveOperationQueueTests
         await fixture.Scope.Records.UpdateAsync(id, record => record with { IsMarkedForDeletion = true });
         var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([id]);
         var results = new List<RemovalResult>();
-        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", results.Add);
+        await fixture.Scope.MediaMaintenance.RemoveAsync(plan, results.Add);
         Assert.True(Assert.Single(results).WasRemoved);
     }
 }

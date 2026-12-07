@@ -18,7 +18,7 @@ public sealed class RemovalWorkflowState(
     {
         if (disposed) return Task.CompletedTask;
         var selected = ids.ToArray();
-        return commands.RunLibraryChangeAsync("Checking originals...", async () =>
+        return commands.RunLibraryChangeAsync("Preparing removal...", async () =>
         {
             if (disposed || !vault.IsUnlocked) return;
             var revision = ++generation;
@@ -36,7 +36,7 @@ public sealed class RemovalWorkflowState(
         Plan = [];
     }
 
-    public Task ExecuteAsync((ExistingOriginalAction Existing, MissingOriginalAction Missing, string Folder) choices)
+    public Task ExecuteAsync()
     {
         if (disposed || !IsOpen) return Task.CompletedTask;
         return commands.RunLibraryChangeAsync("Removing marked media...", async () =>
@@ -47,7 +47,7 @@ public sealed class RemovalWorkflowState(
             results = currentResults;
             try
             {
-                await mediaMaintenance.RemoveAsync(plan, choices.Existing, choices.Missing, choices.Folder, currentResults.Add);
+                await mediaMaintenance.RemoveAsync(plan, currentResults.Add);
             }
             finally
             {

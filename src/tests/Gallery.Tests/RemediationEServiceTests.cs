@@ -146,7 +146,7 @@ public sealed class RemediationEServiceTests
         var observed = new List<RemovalResult>();
 
         var thrown = await Assert.ThrowsAsync<IOException>(() => removalManager.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "", observed.Add));
+            plan, observed.Add));
 
         Assert.Same(queueFailure, thrown);
         Assert.Equal([first.Id, second.Id], observed.Select(receipt => receipt.Id));
