@@ -11,6 +11,8 @@ public sealed record ImageRecord
     public string SourceFolder { get; init; } = "";
     public string SourcePath { get; init; } = "";
     public DateTimeOffset? SourceCreatedAt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OriginalSourceDeletion? OriginalDeletion { get; init; }
     public DateTimeOffset ImportedAt { get; init; } = DateTimeOffset.UtcNow;
     public int Width { get; init; }
     public int Height { get; init; }
@@ -44,6 +46,10 @@ public sealed record ImageRecord
     [System.Text.Json.Serialization.JsonIgnore] public bool IsVideo => MediaType == "video";
     [System.Text.Json.Serialization.JsonIgnore] public string Prompt => Generation?.Prompt ?? "";
 }
+
+public enum OriginalSourceDeletionMethod { Ingestion, OriginalsCleanup }
+
+public sealed record OriginalSourceDeletion(OriginalSourceDeletionMethod Method, DateTimeOffset? DeletedAt);
 
 public sealed record GenerationInfo
 {

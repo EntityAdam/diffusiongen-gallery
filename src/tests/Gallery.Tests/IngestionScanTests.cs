@@ -58,7 +58,31 @@ public sealed class IngestionScanTests
         Assert.Equal(0, scan.ImageCount);
         Assert.False(File.Exists(stagedPath));
         Assert.False(Directory.Exists(Path.GetDirectoryName(stagedPath)));
-        Assert.Single(await fixture.Scope.Catalog.ListAsync());
+        Assert.Null(Assert.Single(await fixture.Scope.Catalog.ListAsync()).OriginalDeletion);
+    }
+
+    [Theory]
+    [InlineData(OriginalSourceDeletionMethod.Ingestion)]
+    [InlineData(OriginalSourceDeletionMethod.OriginalsCleanup)]
+    public async Task Scan_WhenRecoveringAStagedDeletion_ConfirmsTheRecordedMethod(OriginalSourceDeletionMethod method)
+    {
+        using var fixture = new TestVault();
+        await fixture.InitializeAsync();
+        var folder = Path.Combine(fixture.Root, "sources");
+        Directory.CreateDirectory(folder);
+        var sourcePath = Path.Combine(folder, "committed.png");
+        await File.WriteAllBytesAsync(sourcePath, GalleryTests.MakePng());
+        await fixture.Scope.Ingestion.ImportFolderAsync(folder, FolderSearchScope.SelectedFolder);
+        var record = Assert.Single(await fixture.Scope.Catalog.ListAsync());
+        await fixture.Store.UpdateAsync(record with { OriginalDeletion = new(method, DeletedAt: null) }, fixture.Session.Key);
+        var stagedPath = StageSourceForDeletion(sourcePath);
+
+        await fixture.Scope.Ingestion.ScanFolderAsync(folder, FolderSearchScope.SelectedFolder);
+
+        Assert.False(File.Exists(stagedPath));
+        var deletion = Assert.Single(await fixture.Scope.Catalog.ListAsync()).OriginalDeletion;
+        Assert.Equal(method, deletion?.Method);
+        Assert.NotNull(deletion?.DeletedAt);
     }
 
     [Fact]
@@ -226,7 +250,11 @@ public sealed class IngestionScanTests
             sourceRetention: SourceRetention.DeleteAfterVerification,
             reportProgress: update => { final = update; return Task.CompletedTask; });
 
-        Assert.Equal("scanned", Assert.Single(await fixture.Scope.Catalog.ListAsync()).Name);
+        var imported = Assert.Single(await fixture.Scope.Catalog.ListAsync());
+        Assert.Equal("scanned", imported.Name);
+        Assert.Equal(OriginalSourceDeletionMethod.Ingestion, imported.OriginalDeletion?.Method);
+        Assert.NotNull(imported.OriginalDeletion?.DeletedAt);
+        Assert.Equal(IngestedOriginalStatus.Deleted, Assert.Single(await fixture.Scope.Ingestion.ScanOriginalsAsync()).Status);
         Assert.Equal(1, final!.Total);
         Assert.Equal(1, final.Imported);
         Assert.False(File.Exists(original));

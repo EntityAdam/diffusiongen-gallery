@@ -12,6 +12,9 @@ public interface IGalleryIngestion
         Action<IngestionTimingReport>? reportTimings = null, IngestionOptions? options = null,
         IngestionScan? scan = null, bool includeImages = true, bool includeVideos = true);
     Task VerifyImportedAsync(string id);
+    Task<IReadOnlyList<IngestedOriginal>> ScanOriginalsAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OriginalDeletionResult>> DeleteOriginalsAsync(
+        IReadOnlyList<IngestedOriginal> selected, CancellationToken cancellationToken = default);
     Task<IngestionScan> ScanFolderAsync(string folder, FolderSearchScope searchScope);
     Task<IngestionSpaceEstimate> EstimateIngestionSpaceAsync(IngestionScan scan, bool includeImages, bool includeVideos);
 }

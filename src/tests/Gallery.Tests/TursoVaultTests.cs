@@ -64,7 +64,10 @@ public sealed class TursoVaultTests
         var service = fixture.Scope;
         var words = await service.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "Experimental");
         await service.DriveOperations.PauseDriveOperationsAsync();
-        var first = await service.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(16, 12)), "private-first.png", "private source");
+        var sourceBytes = GalleryTests.MakePng(16, 12);
+        var sourcePath = Path.Combine(fixture.Root, "private-first.png");
+        await File.WriteAllBytesAsync(sourcePath, sourceBytes);
+        var first = await service.Ingestion.ImportAsync(new MemoryStream(sourceBytes), "private-first.png", fixture.Root, sourcePath);
         var second = await service.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(20, 14)), "second.png", "source");
         var page = await service.Catalog.LoadInitialPageAsync(1);
         Assert.False(page.IsComplete);
@@ -73,6 +76,11 @@ public sealed class TursoVaultTests
         Assert.Equal(2, (await service.Catalog.LoadCatalogAsync()).Records.Count);
         await service.Records.UpdateAsync(first.Id, edit => edit with { Rating = 5, UserDescription = "private user note", Collections = ["Favorites λ"] });
         await service.Ingestion.VerifyImportedAsync(first.Id);
+        var originals = await service.Ingestion.ScanOriginalsAsync();
+        var original = Assert.Single(originals, item => item.Id == first.Id);
+        var deletion = Assert.Single(await service.Ingestion.DeleteOriginalsAsync([original]));
+        Assert.Null(deletion.Error);
+        Assert.False(File.Exists(sourcePath));
         var backups = Path.Combine(fixture.Root, "backups");
         await service.Backup.SaveBackupOptionsAsync("local", backups, "", "", "");
         var full = await service.Backup.CreateFullBackupAsync();
@@ -87,6 +95,8 @@ public sealed class TursoVaultTests
         var records = await service.Catalog.ListAsync();
         Assert.Equal(2, records.Count);
         Assert.Equal("private user note", records.Single(r => r.Id == first.Id).UserDescription);
+        Assert.Equal(OriginalSourceDeletionMethod.OriginalsCleanup, records.Single(r => r.Id == first.Id).OriginalDeletion?.Method);
+        Assert.NotNull(records.Single(r => r.Id == first.Id).OriginalDeletion?.DeletedAt);
         Assert.Equal("changed after full", records.Single(r => r.Id == second.Id).Description);
         Assert.Equal(CatalogBackend.Turso, new VaultStore(restored).CatalogBackend);
         foreach (var record in records) await service.Ingestion.VerifyImportedAsync(record.Id);

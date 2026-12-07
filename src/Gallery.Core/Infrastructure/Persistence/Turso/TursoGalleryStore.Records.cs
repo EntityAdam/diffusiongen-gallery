@@ -28,6 +28,7 @@ internal sealed partial class TursoGalleryStore
         public required string SourceFolder { get; init; }
         public required string SourcePath { get; init; }
         public DateTimeOffset? SourceCreatedAt { get; init; }
+        public OriginalSourceDeletion? OriginalDeletion { get; init; }
         public DateTimeOffset ImportedAt { get; init; }
         public int Width { get; init; }
         public int Height { get; init; }
@@ -63,6 +64,7 @@ internal sealed partial class TursoGalleryStore
         new("source_folder", r => r.SourceFolder),
         new("source_path", r => r.SourcePath),
         new("source_created_at", r => r.SourceCreatedAt?.ToString("O", CultureInfo.InvariantCulture)),
+        new("original_deletion", r => r.OriginalDeletion is null ? null : JsonSerializer.Serialize(r.OriginalDeletion)),
         new("imported_at", r => r.ImportedAt.ToString("O", CultureInfo.InvariantCulture)),
         new("width", r => r.Width),
         new("height", r => r.Height),
@@ -145,6 +147,7 @@ internal sealed partial class TursoGalleryStore
             SourceFolder = Text("source_folder"),
             SourcePath = Text("source_path"),
             SourceCreatedAt = Missing("source_created_at") ? null : DateTimeOffset.ParseExact(Text("source_created_at"), "O", CultureInfo.InvariantCulture),
+            OriginalDeletion = Missing("original_deletion") ? null : JsonSerializer.Deserialize<OriginalSourceDeletion>(Text("original_deletion")),
             ImportedAt = DateTimeOffset.ParseExact(Text("imported_at"), "O", CultureInfo.InvariantCulture),
             Width = checked((int)Number("width")),
             Height = checked((int)Number("height")),
@@ -193,6 +196,7 @@ internal sealed partial class TursoGalleryStore
         SourceFolder = row.SourceFolder,
         SourcePath = row.SourcePath,
         SourceCreatedAt = row.SourceCreatedAt,
+        OriginalDeletion = row.OriginalDeletion,
         ImportedAt = row.ImportedAt,
         Width = row.Width,
         Height = row.Height,

@@ -68,6 +68,44 @@ internal sealed class GalleryImportWorkflow(GalleryLifetime galleryLifetime, Vau
         await importer.VerifyImportedAsync(id, key.Bytes);
     }
 
+    public async Task<IReadOnlyList<IngestedOriginal>> ScanOriginalsAsync(CancellationToken cancellationToken = default)
+    {
+        using var key = vaultSession.AcquireUnlockedSession().Borrow();
+        var store = galleryLifetime.Current.GalleryStore;
+        var records = await store.ReadRecordsAsync(key.Bytes);
+        return await Task.Run(() =>
+        {
+            var originals = new List<IngestedOriginal>(records.Count);
+            foreach (var record in records)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                originals.Add(IngestedOriginals.Scan(record));
+            }
+            return originals;
+        }, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OriginalDeletionResult>> DeleteOriginalsAsync(
+        IReadOnlyList<IngestedOriginal> selected, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(selected);
+        var originals = selected.DistinctBy(original => original.Id).ToArray();
+        using var key = vaultSession.AcquireUnlockedSession().Borrow();
+        var store = galleryLifetime.Current.GalleryStore;
+        await using var catalogOperation = await store.OpenOperationAsync(key.Bytes);
+        var importer = new MediaImporter(store, store.Gate, importMediaPreparer);
+        var results = new List<OriginalDeletionResult>(originals.Length);
+        var attemptedPaths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var original in originals)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            results.Add(attemptedPaths.Add(original.SourcePath)
+                ? await IngestedOriginals.DeleteAsync(store, importer, original, key.Bytes, cancellationToken)
+                : new(original, "Another selected gallery item already uses this source path."));
+        }
+        return results;
+    }
+
     public async Task<IngestionScan> ScanFolderAsync(string folder, FolderSearchScope searchScope)
     {
         OperationChoiceValidator.Validate(searchScope);
@@ -103,7 +141,19 @@ internal sealed class GalleryImportWorkflow(GalleryLifetime galleryLifetime, Vau
         try
         {
             var catalogSources = await store.ReadImportSourcesAsync(key);
-            await ImportSource.ReconcilePendingDeletesAsync(folder, searchScope, catalogSources);
+            var pendingByPath = catalogSources.Where(source => source.OriginalDeletion is { DeletedAt: null })
+                .ToLookup(source => Path.GetFullPath(source.SourcePath),
+                    OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            await ImportSource.ReconcilePendingDeletesAsync(folder, searchScope, catalogSources, async (path, hash) =>
+            {
+                foreach (var source in pendingByPath[path].Where(source => string.Equals(source.Sha256, hash, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var record = await store.ReadRecordAsync(source.Id, key);
+                    if (record.OriginalDeletion is not { DeletedAt: null } pending) continue;
+                    var deletion = new OriginalSourceDeletionRecorder(store, record, pending.Method, key);
+                    await deletion.ConfirmAsync();
+                }
+            });
         }
         finally { store.Gate.Release(); }
     }

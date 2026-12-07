@@ -57,12 +57,14 @@ internal sealed class ImportSource : IAsyncDisposable
                 new Win32Exception(Marshal.GetLastWin32Error()));
     }
 
-    public static async Task DeleteVerifiedPathAsync(string sourcePath, string expectedSha256)
+    public static async Task DeleteVerifiedPathAsync(string sourcePath, string expectedSha256, Func<Task>? deleted = null)
     {
         var claim = ClaimSourcePath(sourcePath);
         string actualSha256;
         try
         {
+            if ((File.GetAttributes(claim.ClaimedPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new IOException("The original is a directory or link.");
             actualSha256 = await ReadClaimedSourceSha256Async(claim.ClaimedPath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -84,11 +86,13 @@ internal sealed class ImportSource : IAsyncDisposable
             throw new InvalidOperationException("Encrypted import succeeded, but source deletion failed.", exception);
         }
 
+        if (deleted is not null) await deleted();
         DeleteEmptyStagingDirectory(claim.StagingDirectory);
     }
 
     public static async Task ReconcilePendingDeletesAsync(
-        string folder, FolderSearchScope searchScope, IReadOnlyCollection<CatalogImportSource> catalogSources)
+        string folder, FolderSearchScope searchScope, IReadOnlyCollection<CatalogImportSource> catalogSources,
+        Func<string, string, Task> deleted)
     {
         ArgumentNullException.ThrowIfNull(catalogSources);
         if (searchScope is not FolderSearchScope.SelectedFolder and not FolderSearchScope.Descendants)
@@ -108,7 +112,7 @@ internal sealed class ImportSource : IAsyncDisposable
             {
                 if (IsStagingDirectoryName(Path.GetFileName(childDirectory)))
                 {
-                    await ReconcileStagingDirectoryAsync(childDirectory, catalogHashesByPath);
+                    await ReconcileStagingDirectoryAsync(childDirectory, catalogHashesByPath, deleted);
                     continue;
                 }
 
@@ -120,7 +124,7 @@ internal sealed class ImportSource : IAsyncDisposable
             foreach (var file in Directory.EnumerateFiles(currentDirectory))
             {
                 if (TryGetLegacySourcePath(file, out var originalPath))
-                    await ReconcileStagedFileAsync(file, originalPath, catalogHashesByPath);
+                    await ReconcileStagedFileAsync(file, originalPath, catalogHashesByPath, deleted);
             }
         }
     }
@@ -178,7 +182,8 @@ internal sealed class ImportSource : IAsyncDisposable
     }
 
     private static async Task ReconcileStagingDirectoryAsync(
-        string stagingDirectory, IReadOnlyDictionary<string, HashSet<string>> catalogHashesByPath)
+        string stagingDirectory, IReadOnlyDictionary<string, HashSet<string>> catalogHashesByPath,
+        Func<string, string, Task> deleted)
     {
         if ((File.GetAttributes(stagingDirectory) & FileAttributes.ReparsePoint) != 0)
             throw RecoveryRequired(stagingDirectory, "the staging directory is a reparse point");
@@ -199,12 +204,13 @@ internal sealed class ImportSource : IAsyncDisposable
 
         var originalPath = Path.Combine(
             Path.GetDirectoryName(stagingDirectory)!, Path.GetFileName(stagedPath));
-        await ReconcileStagedFileAsync(stagedPath, originalPath, catalogHashesByPath);
+        await ReconcileStagedFileAsync(stagedPath, originalPath, catalogHashesByPath, deleted);
         DeleteEmptyStagingDirectory(stagingDirectory);
     }
 
     private static async Task ReconcileStagedFileAsync(
-        string stagedPath, string originalPath, IReadOnlyDictionary<string, HashSet<string>> catalogHashesByPath)
+        string stagedPath, string originalPath, IReadOnlyDictionary<string, HashSet<string>> catalogHashesByPath,
+        Func<string, string, Task> deleted)
     {
         if ((File.GetAttributes(stagedPath) & FileAttributes.ReparsePoint) != 0)
             throw RecoveryRequired(stagedPath, "the staged source is a reparse point");
@@ -231,6 +237,7 @@ internal sealed class ImportSource : IAsyncDisposable
             {
                 throw RecoveryRequired(stagedPath, "the catalog-verified staged source could not be deleted", exception);
             }
+            await deleted(fullOriginalPath, actualSha256);
             return;
         }
 

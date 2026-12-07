@@ -10,4 +10,12 @@ public static class GalleryDisplay
     public static string FormatDuration(ImageRecord image) => GalleryDisplayFormatter.FormatDuration(image);
 
     public static string FormatBytes(long bytes) => GalleryDisplayFormatter.FormatBytes(bytes);
+
+    public static string FormatOriginalDeletion(OriginalSourceDeletion deletion)
+    {
+        var operation = deletion.Method == OriginalSourceDeletionMethod.Ingestion ? "ingestion" : "Originals cleanup";
+        return deletion.DeletedAt is { } deletedAt
+            ? $"Deleted during {operation} · {deletedAt.ToLocalTime():g}"
+            : $"Deletion during {operation} is unconfirmed";
+    }
 }
