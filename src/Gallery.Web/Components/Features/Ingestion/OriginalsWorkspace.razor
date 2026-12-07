@@ -1,0 +1,186 @@
+@using Gallery.Web.Components.Workspace
+@inject IGalleryIngestion GalleryIngestion
+
+<Card Class="mb-6 space-y-4 p-5 md:p-6">
+    <p>Find originals still at their recorded locations. The scan checks file sizes. Contents are verified before deletion.</p>
+    <Button Variant="ButtonVariant.Outline" Disabled="@Busy" OnClick="ScanAsync">Scan originals</Button>
+
+    @if (originals is not null)
+    {
+        @if (originals.Count == 0)
+        {
+            <p role="status">No imported media to check.</p>
+        }
+        else
+        {
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p role="status">@foundCount found · @selected.Count selected</p>
+                <div class="flex flex-wrap gap-2">
+                    <Button Variant="ButtonVariant.Outline" Disabled="@(Busy || selected.Count == foundCount)" OnClick="SelectAll">Select all</Button>
+                    <Button Variant="ButtonVariant.Outline" Disabled="@(Busy || selected.Count == 0)" OnClick="SelectNone">Select none</Button>
+                    <Button Variant="ButtonVariant.Destructive" Disabled="@(Busy || selected.Count == 0)" OnClick="OpenConfirmation">Delete originals</Button>
+                </div>
+            </div>
+            <ul class="divide-y divide-border" aria-label="Original source files">
+                @foreach (var original in originals.Skip(page * PageSize).Take(PageSize))
+                {
+                    <li @key="original.Id" class="py-2">
+                        <label class="flex items-start gap-3">
+                            <input type="checkbox" class="mt-1" checked="@selected.Contains(original.Id)"
+                                   disabled="@(Busy || original.Status != IngestedOriginalStatus.Found)"
+                                   @onchange="args => ChangeSelection(original.Id, args.Value is true)" />
+                            <span class="min-w-0">
+                                <span class="block break-words font-medium">@original.Name</span>
+                                @if (original.SourcePath.Length > 0)
+                                {
+                                    <span class="block break-all text-sm text-muted-foreground">@original.SourcePath</span>
+                                }
+                                <span class="text-sm text-muted-foreground">@StatusLabel(original.Status) · @GalleryDisplay.FormatBytes(original.Bytes)</span>
+                                @if (original.OriginalDeletion is { } deletion)
+                                {
+                                    <span class="block text-sm text-muted-foreground">@GalleryDisplay.FormatOriginalDeletion(deletion)</span>
+                                }
+                            </span>
+                        </label>
+                    </li>
+                }
+            </ul>
+            @if (originals.Count > PageSize)
+            {
+                <div class="flex flex-wrap items-center gap-3" aria-label="Originals pages">
+                    <Button Variant="ButtonVariant.Outline" Disabled="@(Busy || page == 0)" OnClick="() => page--">Previous</Button>
+                    <span>Page @(page + 1) of @PageCount</span>
+                    <Button Variant="ButtonVariant.Outline" Disabled="@(Busy || page + 1 >= PageCount)" OnClick="() => page++">Next</Button>
+                </div>
+            }
+        }
+    }
+
+    @if (results.Count > 0)
+    {
+        <details open>
+            <summary>@results.Count(result => result.Error is null) deleted · @results.Count(result => result.Error is not null) with issues</summary>
+            <ul class="mt-2 space-y-1">
+                @foreach (var result in results)
+                {
+                    <li class="break-all text-sm">@result.Original.SourcePath — @(result.Error ?? "Deleted")</li>
+                }
+            </ul>
+        </details>
+    }
+</Card>
+
+@if (confirmation.Length > 0)
+{
+    <ModalDialog LabelledBy="delete-originals-title" Busy="@Busy" Close="CloseConfirmation">
+        <Card Class="space-y-4 p-5 md:p-6">
+            <h2 id="delete-originals-title">Permanently delete @confirmation.Length original file(s)?</h2>
+            <p>Deletes @GalleryDisplay.FormatBytes(confirmation.Sum(original => original.Bytes)) from the recorded source locations. Gallery copies are kept.</p>
+            <details>
+                <summary>Review selected paths</summary>
+                <ul class="mt-2 space-y-1">
+                    @foreach (var original in confirmation)
+                    {
+                        <li class="break-all text-sm">@original.SourcePath</li>
+                    }
+                </ul>
+            </details>
+            <div class="flex flex-wrap justify-end gap-2">
+                <Button Variant="ButtonVariant.Outline" Disabled="@Busy" OnClick="CloseConfirmation" autofocus>Cancel</Button>
+                <Button Variant="ButtonVariant.Destructive" Disabled="@Busy" OnClick="DeleteAsync">Permanently delete originals</Button>
+            </div>
+            @if (Commands.Activity.Error.Length > 0)
+            {
+                <Alert Variant="AlertVariant.Destructive">@Commands.Activity.Error</Alert>
+            }
+            @if (Busy) { <p role="status">@Commands.Activity.Progress</p> }
+        </Card>
+    </ModalDialog>
+}
+
+@code {
+    private const int PageSize = 50;
+
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public CancellationToken Lifetime { get; set; }
+    [Parameter] public EventCallback CatalogChanged { get; set; }
+    [CascadingParameter] public WorkspaceCommands Commands { get; set; } = default!;
+
+    private List<IngestedOriginal>? originals;
+    private readonly HashSet<string> selected = new(StringComparer.Ordinal);
+    private IngestedOriginal[] confirmation = [];
+    private IReadOnlyList<OriginalDeletionResult> results = [];
+    private int page;
+    private int foundCount;
+    private int PageCount => ((originals?.Count ?? 0) + PageSize - 1) / PageSize;
+
+    private Task ScanAsync() => Commands.RunAsync("Scanning original source locations...", async () =>
+    {
+        originals = null;
+        selected.Clear();
+        results = [];
+        page = 0;
+        var scanned = await GalleryIngestion.ScanOriginalsAsync(Lifetime);
+        if (Lifetime.IsCancellationRequested) return;
+        originals = scanned.Where(original => original.Status == IngestedOriginalStatus.Found).ToList();
+        foundCount = originals.Count;
+        originals.AddRange(scanned.Where(original => original.Status != IngestedOriginalStatus.Found));
+    });
+
+    private void ChangeSelection(string id, bool isSelected)
+    {
+        if (Busy) return;
+        if (isSelected) selected.Add(id);
+        else selected.Remove(id);
+    }
+
+    private void SelectAll()
+    {
+        if (Busy || originals is null) return;
+        selected.UnionWith(originals.Where(original => original.Status == IngestedOriginalStatus.Found)
+            .Select(original => original.Id));
+    }
+
+    private void SelectNone()
+    {
+        if (!Busy) selected.Clear();
+    }
+
+    private void OpenConfirmation()
+    {
+        if (Busy || originals is null) return;
+        confirmation = originals.Where(original => original.Status == IngestedOriginalStatus.Found
+            && selected.Contains(original.Id)).ToArray();
+    }
+
+    private void CloseConfirmation()
+    {
+        if (!Busy) confirmation = [];
+    }
+
+    private Task DeleteAsync() => Commands.RunLibraryChangeAsync("Verifying and deleting selected originals...", async () =>
+    {
+        if (originals is null || confirmation.Length == 0) return;
+        var deleted = await GalleryIngestion.DeleteOriginalsAsync(confirmation, Lifetime);
+        if (Lifetime.IsCancellationRequested) return;
+        results = deleted;
+        confirmation = [];
+        selected.Clear();
+        var updatedById = results.ToDictionary(result => result.Original.Id, result => result.Original);
+        originals = originals.Select(original => updatedById.GetValueOrDefault(original.Id, original)).ToList();
+        foundCount = originals.Count(original => original.Status == IngestedOriginalStatus.Found);
+        await CatalogChanged.InvokeAsync();
+    });
+
+    private static string StatusLabel(IngestedOriginalStatus status) => status switch
+    {
+        IngestedOriginalStatus.Found => "Found",
+        IngestedOriginalStatus.Missing => "Missing",
+        IngestedOriginalStatus.Deleted => "Deleted",
+        IngestedOriginalStatus.Unavailable => "Unavailable",
+        IngestedOriginalStatus.NoRecordedPath => "No recorded path",
+        IngestedOriginalStatus.SizeChanged => "File size changed",
+        IngestedOriginalStatus.NoExactGalleryCopy => "No byte-for-byte gallery copy",
+        _ => throw new ArgumentOutOfRangeException(nameof(status))
+    };
+}

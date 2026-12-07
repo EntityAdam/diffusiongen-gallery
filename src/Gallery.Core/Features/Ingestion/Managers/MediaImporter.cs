@@ -1,6 +1,7 @@
 using Gallery.Core.Features.Media.Processors;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -22,7 +23,7 @@ using SixLabors.ImageSharp;
 namespace Gallery.Core.Features.Ingestion.Managers;
 
 /// <summary>Runs ingestion against the catalog selected by the caller's vault lease.</summary>
-internal sealed class MediaImporter(IGalleryImportStore galleryStore, SemaphoreSlim catalogGate, ImportMediaPreparer mediaPreparer)
+internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim catalogGate, ImportMediaPreparer mediaPreparer)
 {
     private static readonly object TimingObserverFailureFileGate = new();
     private const string TimingObserverFailureFileName = ".timing-observer-failures.ndjson";
@@ -366,17 +367,28 @@ internal sealed class MediaImporter(IGalleryImportStore galleryStore, SemaphoreS
                     timings?.Record(IngestionStage.Verify, start);
 
                     start = Stopwatch.GetTimestamp();
-                    if (current.OpenedSource is { CanDeleteByHandle: true } openedSource)
+                    await catalogGate.WaitAsync();
+                    try
                     {
-                        openedSource.DeleteVerified();
+                        var latest = await galleryStore.ReadRecordAsync(record.Id, key);
+                        var deletion = new OriginalSourceDeletionRecorder(galleryStore, latest, OriginalSourceDeletionMethod.Ingestion, key);
+                        if (current.OpenedSource is { CanDeleteByHandle: true } openedSource)
+                        {
+                            await deletion.TrackAsync(async () =>
+                            {
+                                openedSource.DeleteVerified();
+                                deletion.MarkDeletionRequestedByHandle();
+                                current = await PendingImportOperations.CloseSourceAsync(current, Update, timings);
+                                await deletion.ConfirmAsync();
+                            });
+                        }
+                        else
+                        {
+                            current = await PendingImportOperations.CloseSourceAsync(current, Update, timings);
+                            await deletion.DeletePathAsync();
+                        }
                     }
-                    else
-                    {
-                        current = await PendingImportOperations.CloseSourceAsync(current, Update, timings);
-                        await catalogGate.WaitAsync();
-                        try { await ImportSource.DeleteVerifiedPathAsync(current.Path, record.Sha256); }
-                        finally { catalogGate.Release(); }
-                    }
+                    finally { catalogGate.Release(); }
                     timings?.Record(IngestionStage.DeleteSource, start);
                 }
             }
@@ -500,7 +512,7 @@ internal sealed class MediaImporter(IGalleryImportStore galleryStore, SemaphoreS
 
     private static bool IsImportFailure(Exception exception) => exception is IOException or InvalidOperationException
         or UnauthorizedAccessException or GalleryException or CryptographicException or UnknownImageFormatException
-        or InvalidImageContentException;
+        or InvalidImageContentException or DbException or AggregateException;
 
     private static void RecordTimingObserverFailure(string catalogRoot, Exception exception)
     {

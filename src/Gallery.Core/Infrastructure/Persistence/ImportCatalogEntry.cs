@@ -11,4 +11,5 @@ internal sealed record ImportCatalogEntry(ImageRecord Record, ImmutableArray<byt
 
 internal sealed record ImportCommitResult(ImmutableArray<string> ImportedIds, ImmutableArray<string> DuplicateIds);
 
-internal sealed record CatalogImportSource(string Id, string SourcePath, string Sha256, long OriginalBytes);
+internal sealed record CatalogImportSource(string Id, string SourcePath, string Sha256, long OriginalBytes,
+    OriginalSourceDeletion? OriginalDeletion = null);

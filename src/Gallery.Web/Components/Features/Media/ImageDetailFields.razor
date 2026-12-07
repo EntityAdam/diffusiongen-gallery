@@ -21,6 +21,9 @@
         </dl>
         <Label Class="block">Original source file path</Label>
         <p class="break-all text-muted-foreground">@OriginalSourcePath</p>
+        <p class="text-muted-foreground">@(Image.OriginalDeletion is { } deletion
+            ? GalleryDisplay.FormatOriginalDeletion(deletion)
+            : "No original deletion recorded")</p>
         @if (Image.IsMarkedForDeletion)
         { <Button Variant="ButtonVariant.Outline" Disabled="@Busy" OnClick="Remove">Remove this media item</Button> }
     </Card>

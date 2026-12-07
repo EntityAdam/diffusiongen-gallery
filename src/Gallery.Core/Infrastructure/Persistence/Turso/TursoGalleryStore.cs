@@ -277,10 +277,11 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
     private static async Task<List<CatalogImportSource>> ReadImportSourcesAsync(DbConnection connection)
     {
         var sources = new List<CatalogImportSource>();
-        using var command = Command(connection, "SELECT id,source_path,source_sha256,original_bytes FROM media");
+        using var command = Command(connection, "SELECT id,source_path,source_sha256,original_bytes,original_deletion FROM media");
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
-            sources.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3)));
+            sources.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3),
+                reader.IsDBNull(4) ? null : JsonSerializer.Deserialize<OriginalSourceDeletion>(reader.GetString(4))));
         return sources;
     }
 

@@ -314,6 +314,61 @@ public sealed class GalleryBrowsingInteractionTests
         Assert.True(gallery.Find("aside button[type=submit]").HasAttribute("disabled"));
     }
 
+    [Fact]
+    public async Task Originals_tab_scans_recorded_paths_and_requires_confirmation_to_delete()
+    {
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        var bytes = GalleryTests.MakePng();
+        var originalPath = Path.Combine(vault.Root, "kept.png");
+        await File.WriteAllBytesAsync(originalPath, bytes);
+        var record = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(bytes), "kept.png", vault.Root, originalPath);
+        await vault.Scope.Records.UpdateAsync(record.Id, edit => edit with { IsMarkedForDeletion = true });
+        var missing = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(40, 20)),
+            "missing.png", vault.Root, Path.Combine(vault.Root, "missing.png"));
+        await using var ui = CreateContext(vault);
+        var gallery = ui.Render<Home>(parameters => parameters.Add(component => component.Route, "ingest"));
+        await gallery.WaitForElementAsync("[aria-label='Ingest media sections']", TimeSpan.FromSeconds(10));
+
+        IElement Button(string text, string selector = "button") =>
+            Assert.Single(gallery.FindAll(selector), element => element.TextContent.Trim() == text);
+        await Button("Originals").ClickAsync();
+        Assert.Empty(gallery.FindAll("#source"));
+        await Button("Scan originals").ClickAsync();
+        const string originals = "ul[aria-label='Original source files']";
+        var row = gallery.Find($"{originals} li");
+        Assert.Contains(originalPath, row.TextContent);
+        Assert.True(Button("Delete originals").HasAttribute("disabled"));
+        Assert.True(Button("Select none").HasAttribute("disabled"));
+        await Button("Select all").ClickAsync();
+        Assert.Single(gallery.FindAll($"{originals} input[checked]"));
+        Assert.Single(gallery.FindAll($"{originals} input[disabled]:not([checked])"));
+        Assert.True(Button("Select all").HasAttribute("disabled"));
+        await Button("Select none").ClickAsync();
+        Assert.Empty(gallery.FindAll($"{originals} input[checked]"));
+        Assert.True(Button("Delete originals").HasAttribute("disabled"));
+
+        row = gallery.Find($"{originals} li");
+        await row.QuerySelector("input")!.ChangeAsync(true);
+        await Button("Delete originals").ClickAsync();
+
+        const string dialog = "dialog[aria-labelledby=delete-originals-title]";
+        Assert.Contains(originalPath, gallery.Find($"{dialog} details").TextContent);
+        await Button("Cancel", $"{dialog} button").ClickAsync();
+        Assert.True(File.Exists(originalPath));
+
+        await Button("Delete originals").ClickAsync();
+        await Button("Permanently delete originals", $"{dialog} button").ClickAsync();
+        Assert.False(File.Exists(originalPath));
+        var catalog = await vault.Scope.Catalog.ListAsync();
+        Assert.Equal(2, catalog.Count);
+        Assert.Contains(catalog, item => item.Id == record.Id && item.IsMarkedForDeletion);
+        Assert.Contains(catalog, item => item.Id == missing.Id);
+        Assert.Contains("1 deleted", gallery.Markup);
+        await Button("Scan originals").ClickAsync();
+        Assert.Contains("Deleted during Originals cleanup", gallery.Markup);
+    }
+
     private static async Task<IRenderedComponent<Home>> RenderGalleryAsync(BunitContext ui)
     {
         var gallery = ui.Render<Home>();

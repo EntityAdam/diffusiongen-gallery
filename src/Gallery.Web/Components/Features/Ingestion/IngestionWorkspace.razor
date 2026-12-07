@@ -8,6 +8,19 @@
 @inject IGalleryVault GalleryVault
 @inject ILogger<IngestionWorkspace> Logger
 
+<Tabs Value="@tab" ValueChanged="SetTab" Class="mb-4">
+    <TabsList aria-label="Ingest media sections">
+        <TabsTrigger Value="ingest" disabled="@Busy">Ingest</TabsTrigger>
+        <TabsTrigger Value="originals" disabled="@Busy">Originals</TabsTrigger>
+    </TabsList>
+</Tabs>
+
+@if (tab == "originals")
+{
+    <OriginalsWorkspace Busy="@Busy" Lifetime="Lifetime" CatalogChanged="Session.NotifyCompletedAsync" />
+}
+else
+{
 <Card Class="mb-6 p-5 md:p-6">
     <p class="text-muted-foreground">Load media into your secure library. It is encrypted with your passphrase, and you can optionally delete the originals.</p>
     <section class="mt-4 space-y-3" aria-labelledby="supported-media-heading">
@@ -91,6 +104,7 @@
     </details>
     <IngestionReport ProgressInfo="Session.Progress" Busy="@Busy" Failures="Session.Failures" TimingReport="@Session.TimingReport" />
 </Card>
+}
 
 @code {
     [Parameter, EditorRequired] public IngestionSession Session { get; set; } = default!;
@@ -98,6 +112,8 @@
     [CascadingParameter] public WorkspaceCommands Commands { get; set; } = default!;
     [CascadingParameter] public WorkspaceNavigationState? Navigation { get; set; }
     [Parameter] public CancellationToken Lifetime { get; set; }
+    private string tab = "ingest";
+    private void SetTab(string value) { if (!Busy) tab = value; }
     private bool SessionEnded => Lifetime.IsCancellationRequested;
     protected override void OnInitialized() => Navigation?.AddDraftSource(GetDraft);
     public void Dispose() => Navigation?.RemoveDraftSource(GetDraft);

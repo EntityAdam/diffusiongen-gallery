@@ -219,6 +219,28 @@ succeeds. This bypasses the Recycle Bin and is not secure erasure.
 Video import briefly uses a plaintext temporary file; see
 [Privacy and recovery](#privacy-and-recovery).
 
+### Delete originals after import
+
+In **Import media**, open **Originals** and choose **Scan originals**. The scan
+checks the recorded source paths and file sizes without reading file contents.
+Select originals individually or use **Select all** to select eligible files on
+every page. **Select none** clears the selection. Choose **Delete originals** and
+review the paths before confirming permanent deletion. The gallery copies are kept.
+
+For each selected file, the app verifies the encrypted gallery copy and checks
+the original's hash as part of deletion. It reports results per file. You can
+delete an original while its gallery copy is in Trash. Older imports without a
+byte-for-byte gallery copy and originals that have moved or have no recorded path
+are unavailable. Deletion bypasses the Recycle Bin.
+
+The catalog records the latest original deletion and whether it happened during
+ingestion or Originals cleanup. View this entry in **Originals** or in the item's
+File details. A missing file without a recorded deletion may have been moved or
+deleted outside the app or before tracking was available. An interrupted deletion
+is shown as unconfirmed when its outcome cannot be verified.
+
+### Import options
+
 The size change is an estimate, not a guarantee. A separate, more conservative
 free-space check runs before import and does not count future original deletion
 as available space. Successful earlier batches remain imported if a later batch

@@ -297,7 +297,7 @@ public sealed class CatalogAdapterTests
         var record = Record();
         using var thumbnail = new ImageThumbnail([1, 2, 3]);
         await fixture.Store.InsertAsync(record, thumbnail, fixture.Key);
-        // Removing the new journal leaves the exact schema/content of the pre-DbUp adapter.
+        // An up-to-date catalog without its journal should be adopted without changing its data or schema.
         await WithNative(async connection =>
         {
             using var command = connection.CreateCommand();
@@ -325,7 +325,7 @@ public sealed class CatalogAdapterTests
         {
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM " + TursoGalleryDatabase.JournalTableName;
-            Assert.Equal(3L, await command.ExecuteScalarAsync());
+            Assert.Equal(4L, await command.ExecuteScalarAsync());
         });
 
         async Task WithNative(Func<System.Data.Common.DbConnection, Task> operation)
