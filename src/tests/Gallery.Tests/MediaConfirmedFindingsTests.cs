@@ -8,7 +8,6 @@ using Gallery.Core.Features.Media.Export.Composers;
 using Gallery.Core.Features.Media.Export.Composers.Formatters;
 using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Models;
-using Microsoft.Data.Sqlite;
 
 namespace Gallery.Tests;
 
@@ -60,81 +59,6 @@ public sealed class MediaConfirmedFindingsTests
         using var keyLease = fixture.Session.AcquireUnlockedSession().Borrow();
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             StoredMediaProcessor.ReadAsync(record, keyLease.Bytes));
-    }
-
-    [Fact]
-    public async Task Removal_WhenCatalogDeleteFailsAfterRestore_ThenReusesVerifiedOutputOnRetry()
-    {
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var record = await fixture.Scope.Ingestion.ImportAsync(
-            new MemoryStream(GalleryTests.MakePng()), "missing.png", "folder");
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var target = Path.Combine(fixture.Root, record.Id + ".png");
-
-        await using (var connection = new SqliteConnection(
-                         $"Data Source={Path.Combine(fixture.Root, "gallery.db")};Pooling=False"))
-        {
-            await connection.OpenAsync();
-            using var command = connection.CreateCommand();
-            command.CommandText =
-                "CREATE TRIGGER reject_restore_removal BEFORE DELETE ON images BEGIN SELECT RAISE(ABORT, 'test failure'); END";
-            await command.ExecuteNonQueryAsync();
-        }
-
-        var firstPlan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        var firstReceipts = new List<Gallery.Core.Models.RemovalResult>();
-        await Assert.ThrowsAsync<AggregateException>(() => fixture.Scope.MediaMaintenance.RemoveAsync(
-            firstPlan, ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, fixture.Root, firstReceipts.Add));
-        var firstReceipt = Assert.Single(firstReceipts);
-        Assert.False(firstReceipt.WasRemoved);
-        Assert.Equal(target, firstReceipt.RestoredPath);
-        Assert.True(File.Exists(target));
-
-        await using (var connection = new SqliteConnection(
-                         $"Data Source={Path.Combine(fixture.Root, "gallery.db")};Pooling=False"))
-        {
-            await connection.OpenAsync();
-            using var command = connection.CreateCommand();
-            command.CommandText = "DROP TRIGGER reject_restore_removal";
-            await command.ExecuteNonQueryAsync();
-        }
-
-        var retryPlan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        await fixture.Scope.MediaMaintenance.RemoveAsync(
-            retryPlan, ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, fixture.Root, null);
-        await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
-
-        Assert.Empty(await fixture.Scope.Catalog.ListAsync());
-        var restoredBytes = await File.ReadAllBytesAsync(target);
-        Assert.Equal(record.ContentSha256, Convert.ToHexString(SHA256.HashData(restoredBytes)));
-    }
-
-    [Fact]
-    public async Task Removal_WhenRestorationStageHasDifferentContent_ThenPreservesStageAndGalleryEntry()
-    {
-        using var fixture = new TestVault();
-        await fixture.InitializeAsync();
-        var record = await fixture.Scope.Ingestion.ImportAsync(
-            new MemoryStream(GalleryTests.MakePng()), "missing.png", "folder");
-        await fixture.Scope.Records.UpdateAsync(record.Id, image => image with { IsMarkedForDeletion = true });
-        var plan = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([record.Id]);
-        var target = Path.Combine(fixture.Root, record.Id + ".png");
-        var stagingPath = target + ".restoring";
-        byte[] stagingBytes = [1, 2, 3];
-        await File.WriteAllBytesAsync(stagingPath, stagingBytes);
-        var receipts = new List<Gallery.Core.Models.RemovalResult>();
-
-        var removalError = await Record.ExceptionAsync(() => fixture.Scope.MediaMaintenance.RemoveAsync(
-            plan, ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, fixture.Root, receipts.Add));
-        var stageAfter = await File.ReadAllBytesAsync(stagingPath);
-        var records = await fixture.Scope.Catalog.ListAsync();
-
-        Assert.IsType<AggregateException>(removalError);
-        Assert.False(Assert.Single(receipts).WasRemoved);
-        Assert.Equal(stagingBytes, stageAfter);
-        Assert.False(File.Exists(target));
-        Assert.Equal(record.Id, Assert.Single(records).Id);
     }
 
     [Fact]

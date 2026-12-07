@@ -114,19 +114,12 @@ public sealed class CoreRulesTests
         Assert.Equal(["missing"], groups[^1].Images.Select(image => image.Id));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RemovalRules_RequireDeletionMarkAndRespectOriginalDecisions(bool exists)
+    [Fact]
+    public void RemovalRules_RequireDeletionMark()
     {
-        var original = new ImageRecord();
-        var item = new RemovalItem(original.Id, original.Name, "original", exists);
+        var record = new ImageRecord();
 
-        Assert.False(RemovalRules.CanRemove(original));
-        Assert.True(RemovalRules.CanRemove(original with { IsMarkedForDeletion = true }));
-        Assert.Equal(exists, RemovalRules.ShouldDeleteOriginal(item, ExistingOriginalAction.Delete));
-        Assert.False(RemovalRules.ShouldDeleteOriginal(item, ExistingOriginalAction.Retain));
-        Assert.Equal(!exists, RemovalRules.ShouldRestoreOriginal(item, MissingOriginalAction.RestorePng));
-        Assert.False(RemovalRules.ShouldRestoreOriginal(item, MissingOriginalAction.Discard));
+        Assert.False(RemovalRules.CanRemove(record));
+        Assert.True(RemovalRules.CanRemove(record with { IsMarkedForDeletion = true }));
     }
 }

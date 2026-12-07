@@ -540,25 +540,18 @@ configuration changes are blocked. Stop and wait for it to finish first.
 
 ## Trash and permanent removal
 
-The trash-can button only sets a reversible deletion mark. In Trash, **Restore**
-clears that mark; it does not restore a backup or a deleted source file.
+The trash-can button sets a reversible deletion mark. In Trash, **Restore** clears
+that mark and returns the item to the gallery.
 
 To delete permanently, select marked cards and choose **Delete Forever**, or
-choose **Remove this media item** in a marked item's File details. Review the removal
-plan and explicitly confirm:
+choose **Remove this media item** in a marked item's File details. Review the
+selection and choose **Delete Forever** in the confirmation dialog.
 
-- If the original source is accessible, retain it or delete it too. Source deletion
-  verifies the source hash and refuses changed files.
-- If the source is missing, restore the stored copy to an existing folder first,
-  or discard it without restoration. Restored files use the item ID and stored
-  format's extension, without overwriting existing files. Older converted imports
-  restore their stored format, not their pre-conversion source bytes.
-
-Permanent removal deletes catalog information and queues encrypted-file deletion.
-Bulk removal reports individual failures and continues. Background operations
-may finish later; cancellation can leave encrypted files on disk.
-Removal bypasses the Recycle Bin and is not secure erasure. Restored copies are
-plaintext. Backups and other copies are not deleted.
+Permanent removal deletes the gallery records and thumbnails and queues deletion
+of the encrypted media files. Original source files and backups are kept. Bulk
+removal reports individual failures and continues. Background file deletion may
+finish later, and canceling the queue can leave encrypted files on disk. Removal
+bypasses the Recycle Bin and is not secure erasure.
 
 ## Settings, storage, and backups
 

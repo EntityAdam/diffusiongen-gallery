@@ -77,14 +77,14 @@ public sealed class WorkspaceWorkflowTests
             var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(30 + i, 20)), "image.png", "folder");
             images.Add(await vault.Scope.Records.UpdateAsync(image.Id, edit => edit with { IsMarkedForDeletion = true }));
         }
-        await File.WriteAllTextAsync(Path.Combine(vault.Root, images[1].Id + ".png"), "collision");
         var activity = new GalleryActivity();
         IReadOnlyList<ImageRecord>? refreshed = null;
         using var removal = new RemovalWorkflowState(vault.Scope.Vault, vault.Scope.MediaMaintenance, CreateCommands(activity), NullLogger.Instance,
             async () => { refreshed = await vault.Scope.Catalog.ListAsync(); });
         await removal.PrepareAsync(images.Select(image => image.Id));
         Assert.True(removal.IsOpen);
-        await removal.ExecuteAsync((ExistingOriginalAction.Retain, MissingOriginalAction.RestorePng, vault.Root));
+        await vault.Scope.Records.UpdateAsync(images[1].Id, edit => edit with { IsMarkedForDeletion = false });
+        await removal.ExecuteAsync();
         Assert.False(removal.IsOpen);
         Assert.Equal(2, removal.Results.Count(result => result.WasRemoved));
         Assert.Single(removal.Results, result => result.Error is not null);
@@ -113,7 +113,7 @@ public sealed class WorkspaceWorkflowTests
         await removal.PrepareAsync([image.Id]);
         Assert.True(removal.IsOpen);
         jobRunning = true;
-        await removal.ExecuteAsync((ExistingOriginalAction.Retain, MissingOriginalAction.Discard, ""));
+        await removal.ExecuteAsync();
         Assert.True(removal.IsOpen);
         Assert.Equal(image.Id, Assert.Single(await vault.Scope.Catalog.ListAsync()).Id);
         Assert.Equal(0, refreshes);

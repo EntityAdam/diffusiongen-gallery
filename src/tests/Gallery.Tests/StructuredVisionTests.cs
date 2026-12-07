@@ -281,7 +281,7 @@ public sealed class StructuredVisionTests
         Assert.Single(fixture.Scope.Catalog.Filter(records, new GalleryFilter { Vision = new VisionQuery { Subject = "woman", Relationship = "wearing", Object = "hat", Attribute = "color", Value = "yellow" } }));
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { IsMarkedForDeletion = true });
         var removal = await fixture.Scope.MediaMaintenance.PrepareRemovalAsync([image.Id]);
-        await fixture.Scope.MediaMaintenance.RemoveAsync(removal, ExistingOriginalAction.Retain, MissingOriginalAction.Discard, "");
+        await fixture.Scope.MediaMaintenance.RemoveAsync(removal);
         Assert.Empty(await fixture.Scope.Catalog.ListAsync());
         var key = await new VaultStore(restored).UnlockWithRecoveryPhraseAsync(recovery);
         try { Assert.Null(await fixture.Store(restored).ReadVisionAnalysisAsync(image.Id, key)); }
