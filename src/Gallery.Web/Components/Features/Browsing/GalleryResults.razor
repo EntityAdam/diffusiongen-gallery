@@ -7,8 +7,9 @@
 }
 else
 {
-    <GroupedImageGrid Images="State.PageImages" Density="@State.Density" Grouping="@State.Grouping" Busy="Busy"
+    <GroupedImageGrid Images="State.PageImages" Density="@State.Density" Busy="Busy"
                       PromptGroups="State.Browsing.PromptGroupsByImageId" ModelGroups="State.Browsing.DiffusionModelGroupsByImageId"
+                      CollectionGroups="State.Browsing.CollectionGroupsByImageId"
                       ShowPrompt="ShowPrompt" ChildContent="ChildContent" />
     <div class="mt-6 flex items-center justify-between gap-3 text-sm text-muted-foreground">
         <Button Variant="ButtonVariant.Outline" Disabled="@(State.Page == 0 || Busy)" data-gallery-page-navigation OnClick="() => GoToPageAsync(State.Page - 1)"><ChevronLeftIcon aria-hidden="true" />Previous</Button>

@@ -77,20 +77,24 @@ public sealed class GalleryBrowserState : IDisposable
     private IReadOnlyList<ImageRecord>? browsingSource;
     private GalleryFilter? projectedFilter;
     private string? projectedGrouping;
+    private CollectionCatalog? projectedCollections;
     internal GalleryBrowsingProjection Browsing
     {
         get
         {
             var grouping = catalog.IsPartial ? "none" : Grouping;
-            if (!ReferenceEquals(browsingSource, catalog.Images) || projectedFilter != Filter || projectedGrouping != grouping)
+            var collections = grouping == GalleryBrowsingProjector.CollectionGrouping ? catalog.Collections : null;
+            if (!ReferenceEquals(browsingSource, catalog.Images) || projectedFilter != Filter || projectedGrouping != grouping
+                || !ReferenceEquals(projectedCollections, collections))
             {
                 var previousReviewProjection = grouping == "prompt" && Filter.Review == "pending"
                     && projectedFilter == Filter && projectedGrouping == grouping ? browsingProjection : null;
                 browsingProjection = GalleryBrowsingProjector.Create(galleryCatalog, catalog.Images, Filter, grouping,
-                    Suggestions.Keys.ToHashSet(), previousReviewProjection);
+                    Suggestions.Keys.ToHashSet(), previousReviewProjection, collections);
                 browsingSource = catalog.Images;
                 projectedFilter = Filter;
                 projectedGrouping = grouping;
+                projectedCollections = collections;
             }
             return browsingProjection;
         }
@@ -361,5 +365,6 @@ public sealed class GalleryBrowserState : IDisposable
         previousCollections = CollectionCatalog.Empty;
         browsingProjection = GalleryBrowsingProjection.Empty;
         browsingSource = null;
+        projectedCollections = null;
     }
 }

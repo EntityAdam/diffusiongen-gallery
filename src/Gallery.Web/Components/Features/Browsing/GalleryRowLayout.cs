@@ -20,12 +20,12 @@ internal sealed class GalleryRowLayout(GalleryBrowsingProjection projection, int
         for (var start = 0; start < images.Count;)
         {
             var id = images[start].Id;
-            var count = images.Count - start;
-            if (projection.PromptGroupsByImageId.TryGetValue(id, out var prompt)) count = prompt.Images.Length;
-            else if (projection.DiffusionModelGroupsByImageId.TryGetValue(id, out var model)) count = model.Images.Length;
-            if (projection.PromptGroupsByImageId.Count != 0 || projection.DiffusionModelGroupsByImageId.Count != 0)
+            var groupCount = projection.PromptGroupsByImageId.GetValueOrDefault(id)?.Images.Length
+                ?? projection.DiffusionModelGroupsByImageId.GetValueOrDefault(id)?.Images.Length
+                ?? projection.CollectionGroupsByImageId.GetValueOrDefault(id)?.Images.Length;
+            if (groupCount.HasValue)
                 rows.Add(new(start, 0));
-            var end = start + count;
+            var end = groupCount is int count ? start + count : images.Count;
             while (start < end)
             {
                 var take = Math.Min(columns, end - start);
