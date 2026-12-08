@@ -28,22 +28,26 @@ internal sealed class VaultHistory(string directory)
     {
         lock (gate)
         {
-            EnsureHistoryDirectory();
             WriteUpdatedGalleries(root);
             WriteHistoryAtomically(root);
         }
     }
 
-    private void EnsureHistoryDirectory() => Directory.CreateDirectory(directory);
-
-    private void WriteUpdatedGalleries(string root)
+    public bool Remember(string root)
     {
+        lock (gate) return WriteUpdatedGalleries(root);
+    }
+
+    private bool WriteUpdatedGalleries(string root)
+    {
+        Directory.CreateDirectory(directory);
         var read = ReadRootsWithRewritePolicy();
         var roots = read.Roots;
         roots.RemoveAll(path => PathComparer.Equals(path, root));
         roots.Insert(0, root);
-        if (!read.CanRewriteGalleries) return;
+        if (!read.CanRewriteGalleries) return false;
         WriteAtomically(GalleriesPath, JsonSerializer.Serialize(roots));
+        return true;
     }
 
     private static StringComparer PathComparer => OperatingSystem.IsWindows()

@@ -32,3 +32,7 @@ public sealed record CollectionUndo(CollectionCatalog Before, long ExpectedRevis
 
 internal sealed record SavedViewCollectionChange(string Name, string BeforeCollection, string AfterCollection);
 public sealed record CollectionMutation(CollectionCatalog Catalog, CollectionUndo Undo);
+
+public sealed record CollectionSplitProgress(int CopiedMedia, int TotalMedia);
+public sealed record CollectionSplitResult(string Directory, string RecoveryPhrase, int MediaCount,
+    bool RemovedFromSource, string? Warning);

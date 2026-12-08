@@ -137,13 +137,13 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
 
     private void EnsureCheckout() => galleryLifetime.EnsureCheckout();
 
-    private static void ValidateCredentialConfirmation(string passphrase, string confirmation)
+    internal static void ValidateCredentialConfirmation(string passphrase, string confirmation)
     {
         if (passphrase != confirmation)
             throw new InvalidOperationException("Passphrases do not match.");
     }
 
-    private static void ValidatePassphrase(string passphrase)
+    internal static void ValidatePassphrase(string passphrase)
     {
         if (!IsAcceptablePassphrase(passphrase))
             throw new InvalidOperationException("Use a passphrase of at least 14 characters; a long unique phrase is recommended.");

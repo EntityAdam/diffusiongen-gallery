@@ -7,8 +7,13 @@ using Gallery.Core.Services;
 
 namespace Gallery.Core.Features.Collections;
 
-internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, VaultSession vaultSession) : IGalleryCollections
+internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, VaultSession vaultSession,
+    CollectionSplitter splitter) : IGalleryCollections
 {
+    public Task<CollectionSplitResult> SplitCollectionAsync(string collectionId, string directory, string passphrase,
+        string confirmation, IProgress<CollectionSplitProgress>? progress = null) =>
+        splitter.SplitAsync(collectionId, directory, passphrase, confirmation, progress);
+
     public async Task<CollectionCatalog> LoadCollectionCatalogAsync()
     {
         using var key = vaultSession.AcquireUnlockedSession().Borrow();

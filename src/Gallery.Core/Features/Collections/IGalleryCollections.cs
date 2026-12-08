@@ -18,4 +18,6 @@ public interface IGalleryCollections
     Task<CollectionMutation> ReorderSetAsync(string id, int offset);
     Task<CollectionMutation> ReorderMediaAsync(string setId, string mediaId, int offset);
     Task UndoCollectionChangeAsync(CollectionUndo undo);
+    Task<CollectionSplitResult> SplitCollectionAsync(string collectionId, string directory, string passphrase,
+        string confirmation, IProgress<CollectionSplitProgress>? progress = null);
 }

@@ -17,6 +17,7 @@
     @if (Location.AllMedia) { <span>/ All media</span> }
     </nav>
     <header class="collection-page-heading"><h2 tabindex="-1">@Title</h2><div class="flex flex-wrap gap-2">
+        @if (Collection is not null && Set is null) { <Button Disabled="@ControlsDisabled" Variant="ButtonVariant.Outline" OnClick="BeginSplitAsync">Split into new gallery</Button> }
         @if (Set is not null) { <Button Disabled="@ControlsDisabled" Variant="ButtonVariant.Outline" OnClick="() => BeginChooseMedia()">Choose media</Button> }
         @if (!Location.Unorganized && !Location.AllMedia && Set is null) { <Button Disabled="@ControlsDisabled" OnClick="() => BeginName(null, Collection is not null)">+ New @(Collection is null ? "collection" : "set")</Button> }
     </div></header>
@@ -66,6 +67,7 @@
     }
 </div>
 @if (destination) { <CollectionDestinationDialog Images="@SelectedMedia" InitialCollectionId="@Collection?.Id" InitialSetId="@(choosingMedia ? Set?.Id : null)" Saved="MovedAsync" Cancel="CloseDestinationAsync" /> }
+@if (splitCollection is not null) { <CollectionSplitDialog Collection="splitCollection" Closed="CloseSplitAsync" /> }
 @if (taggingImages is not null) { <TaggingDialog Images="taggingImages" Options="@KnownTags" Busy="@ControlsDisabled" Error="@error" Save="SaveTagsAsync" Cancel="() => taggingImages = null" /> }
 @if (modal is not null)
 { <OrganizationModal Title="@ModalTitle" Action="@(modal == "delete" ? (modalIsSet ? "Delete set" : "Delete collection") : modal == "move" ? "Move set" : modalId is null ? "Create" : "Save")" Error="@error" Busy="@ControlsDisabled" Disabled="@(modal != "delete" && string.IsNullOrWhiteSpace(name))" Destructive='@(modal == "delete")' Submit="SubmitModalAsync" Close="CloseModal">
@@ -151,7 +153,33 @@
     private string query = "", sort = "updated", error = "", notice = "", name = "";
     private string? modal, modalId, anchor, draggedSet;
     private bool modalIsSet;
-    private bool ControlsDisabled => Disabled || working || OrganizationHistory.IsBusy;
+    private CollectionDefinition? splitCollection;
+    private bool ControlsDisabled => Disabled || working || OrganizationHistory.IsBusy || splitCollection is not null;
+
+    private async Task BeginSplitAsync()
+    {
+        if (ControlsDisabled || Collection is not { } collection) return;
+        splitCollection = collection;
+        await BusyChanged.InvokeAsync(true);
+    }
+
+    private async Task CloseSplitAsync(CollectionSplitResult? result)
+    {
+        splitCollection = null;
+        try
+        {
+            if (result is not null)
+            {
+                OrganizationHistory.Clear();
+                await RefreshParentAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            Toasts.Show("Could not refresh the source gallery", exception.Message, SonnerToastVariant.Destructive, 8000);
+        }
+        finally { await BusyChanged.InvokeAsync(false); }
+    }
     private IReadOnlyList<ImageRecord>? taggingImages;
     private void OpenTags() { if (!ControlsDisabled) taggingImages = SelectedMedia; }
     private CollectionLocation? previousLocation;

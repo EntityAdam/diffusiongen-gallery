@@ -94,6 +94,27 @@ public sealed class VaultHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task SplitGalleryIsRememberedAcrossScopesWhileTheSourceRemainsSelected()
+    {
+        var source = Path.Combine(root, "source");
+        var options = new GalleryRuntimeOptions { StateDirectory = Path.Combine(root, "state") };
+        using var gallery = GalleryScope.Create(source, options, new HttpClient());
+        await gallery.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "Source gallery");
+        var collection = await gallery.Collections.CreateCollectionAsync("Shard gallery");
+
+        var result = await gallery.Collections.SplitCollectionAsync(collection.Id, Path.Combine(root, "shard"),
+            TestVault.Passphrase, TestVault.Passphrase);
+
+        Assert.True(result.RemovedFromSource, result.Warning);
+        Assert.Null(result.Warning);
+        Assert.Equal(source, gallery.Vault.VaultRoot);
+        using var reopened = GalleryScope.Create(result.Directory, options, new HttpClient());
+        Assert.Equal(source, reopened.Vault.VaultRoot);
+        Assert.Equal(new[] { new GalleryLocation(source, "Source gallery"), new GalleryLocation(result.Directory, "Shard gallery") },
+            reopened.Vault.KnownGalleries);
+    }
+
+    [Fact]
     public async Task KnownGalleries_TracksCreatedAndOpenedGalleries_AndReadsCurrentNames()
     {
         var first = Path.Combine(root, "first");
