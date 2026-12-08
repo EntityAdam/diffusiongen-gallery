@@ -2,11 +2,187 @@ using System.Security.Cryptography;
 using Gallery.Core.Infrastructure.Persistence;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
+using Microsoft.Data.Sqlite;
 
 namespace Gallery.Tests;
 
 public sealed class CollectionCatalogTests
 {
+    private const string SplitPassphrase = "a different gallery passphrase";
+
+    [Theory]
+    [InlineData(CatalogBackend.Sqlite)]
+    [InlineData(CatalogBackend.Turso)]
+    public async Task SplitMovesTheWholeCollectionToAnIndependentlyEncryptedGallery(CatalogBackend backend)
+    {
+        using var fixture = new ServiceFixture(backend);
+        await fixture.InitializeAsync();
+        var source = fixture.Scope;
+        var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
+        var media = Directory.CreateDirectory(Path.Combine(parent, "separate-media")).FullName;
+        await source.Settings.SaveMediaStorageOptionsAsync(new() { MediaDirectory = media });
+        var original = Path.Combine(parent, "original.png");
+        var png = GalleryTests.MakePng();
+        await File.WriteAllBytesAsync(original, png);
+        var active = await source.Ingestion.ImportAsync(new MemoryStream(png), "original.png", parent, original);
+        var trash = await source.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(17, 19)), "trash.png", parent);
+        var other = await source.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(21, 25)), "other.png", parent);
+        var collection = await source.Collections.CreateCollectionAsync("Series");
+        var keep = await source.Collections.CreateCollectionAsync("Keep");
+        var set = await source.Collections.CreateSetAsync(collection.Id, "Episodes");
+        var emptySet = await source.Collections.CreateSetAsync(collection.Id, "Empty set");
+        var keepSet = await source.Collections.CreateSetAsync(keep.Id, "Other set");
+        await source.Collections.MoveMediaToSetAsync([trash.Id, active.Id], set.Id);
+        await source.Collections.MoveMediaToSetAsync([other.Id], keepSet.Id);
+        await source.Records.UpdateAsync(active.Id, edit => edit with { Tags = "scene", Rating = 4, IsFavorite = true });
+        await source.Records.UpdateAsync(trash.Id, edit => edit with { IsMarkedForDeletion = true });
+        var analysis = new VisionAnalysis
+        {
+            Json = """{"description":"A scene"}""",
+            Model = "vision-model",
+            SourceContentHash = active.ContentSha256
+        };
+        analysis = analysis with { Facts = new() { RunId = analysis.RunId, SourceContentHash = active.ContentSha256 } };
+        await source.Vision.ApproveVisionAsync(active.Id, "A scene", "scene", analysis.Model, analysis);
+        var activeBefore = (await source.Catalog.ListAsync()).Single(record => record.Id == active.Id);
+        var sourceCiphertext = await File.ReadAllBytesAsync(active.StoredPath);
+        var thumbnail = await source.Media.ThumbnailAsync(active.Id);
+
+        var result = await source.Collections.SplitCollectionAsync(collection.Id, Path.Combine(parent, "shard"),
+            SplitPassphrase, SplitPassphrase);
+
+        Assert.True(result.RemovedFromSource, result.Warning);
+        Assert.Null(result.Warning);
+        Assert.Equal(2, result.MediaCount);
+        Assert.Equal(source.Vault.VaultRoot, Path.Combine(parent, "vault"));
+        Assert.Equal(other.Id, Assert.Single(await source.Catalog.ListAsync()).Id);
+        Assert.Equal(keep.Id, Assert.Single((await source.Collections.LoadCollectionCatalogAsync()).Collections).Id);
+        await source.DriveOperations.WaitForDriveOperationsAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.False(File.Exists(active.StoredPath));
+        Assert.False(File.Exists(trash.StoredPath));
+        Assert.True(File.Exists(other.StoredPath));
+        Assert.Equal(png, await File.ReadAllBytesAsync(original));
+
+        using var target = GalleryScope.Create(result.Directory,
+            new GalleryRuntimeOptions { StateDirectory = Path.Combine(parent, "shard-state") }, new HttpClient());
+        await target.Vault.UnlockWithRecoveryPhraseAsync(result.RecoveryPhrase);
+        var targetCatalog = await target.Collections.LoadCollectionCatalogAsync();
+        Assert.Equal(collection.Id, Assert.Single(targetCatalog.Collections).Id);
+        Assert.Equal(new[] { set, emptySet }, targetCatalog.Sets.ToArray());
+        var moved = (await target.Catalog.ListAsync()).OrderBy(record => record.SetOrder).ToArray();
+        Assert.Equal(new[] { trash.Id, active.Id }, moved.Select(record => record.Id));
+        Assert.True(moved[0].IsMarkedForDeletion);
+        var movedActive = moved[1];
+        Assert.Equal(activeBefore.Tags, movedActive.Tags);
+        Assert.Equal(activeBefore.Rating, movedActive.Rating);
+        Assert.True(movedActive.IsFavorite);
+        Assert.Equal(activeBefore.SourcePath, movedActive.SourcePath);
+        Assert.Equal(thumbnail, await target.Media.ThumbnailAsync(active.Id));
+        Assert.Equal(analysis.RunId, (await target.Vision.ReadVisionAnalysisAsync(active.Id))?.RunId);
+        Assert.StartsWith(Path.Combine(result.Directory, "images"), movedActive.StoredPath);
+        var destinationCiphertext = await File.ReadAllBytesAsync(movedActive.StoredPath);
+        Assert.False(sourceCiphertext.SequenceEqual(destinationCiphertext));
+        await target.Ingestion.VerifyImportedAsync(active.Id);
+        await target.Vault.CloseVaultAsync();
+    }
+
+    [Theory]
+    [InlineData(CatalogBackend.Sqlite)]
+    [InlineData(CatalogBackend.Turso)]
+    public async Task SplitWithMissingMediaLeavesSourceIntactAndCanRetryAtTheSameDestination(CatalogBackend backend)
+    {
+        using var fixture = new ServiceFixture(backend);
+        await fixture.InitializeAsync();
+        var source = fixture.Scope;
+        var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
+        var destination = Path.Combine(parent, "shard");
+        var image = await source.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", parent);
+        var healthy = await source.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(18, 24)), "healthy.png", parent);
+        var collection = await source.Collections.CreateCollectionAsync("Series");
+        var set = await source.Collections.CreateSetAsync(collection.Id, "Set");
+        await source.Collections.MoveMediaToSetAsync([healthy.Id, image.Id], set.Id);
+        var ciphertext = await File.ReadAllBytesAsync(image.StoredPath);
+        File.Delete(image.StoredPath);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() =>
+            source.Collections.SplitCollectionAsync(collection.Id, destination, SplitPassphrase, SplitPassphrase));
+
+        Assert.False(Directory.Exists(destination));
+        Assert.Empty(Directory.EnumerateDirectories(parent, ".gallery-split-*"));
+        Assert.True(File.Exists(healthy.StoredPath));
+        Assert.Equal(2, (await source.Catalog.ListAsync()).Count);
+        Assert.Equal(collection.Id, Assert.Single((await source.Collections.LoadCollectionCatalogAsync()).Collections).Id);
+
+        await File.WriteAllBytesAsync(image.StoredPath, ciphertext);
+        var result = await source.Collections.SplitCollectionAsync(collection.Id, destination, SplitPassphrase, SplitPassphrase);
+        Assert.True(result.RemovedFromSource, result.Warning);
+        Assert.Empty(await source.Catalog.ListAsync());
+    }
+
+    [Fact]
+    public async Task PublishedSplitRemainsOpenableWhenSourceRemovalRollsBack()
+    {
+        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await fixture.InitializeAsync();
+        var source = fixture.Scope;
+        var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
+        var image = await source.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", parent);
+        var collection = await source.Collections.CreateCollectionAsync("Series");
+        var set = await source.Collections.CreateSetAsync(collection.Id, "Set");
+        await source.Collections.MoveMediaToSetAsync([image.Id], set.Id);
+        await using (var connection = new SqliteConnection($"Data Source={Path.Combine(source.Vault.VaultRoot, "gallery.db")};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER reject_split_cleanup BEFORE INSERT ON drive_operations
+                WHEN NEW.kind = 'delete-file'
+                BEGIN SELECT RAISE(ABORT, 'test cleanup failure'); END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var result = await source.Collections.SplitCollectionAsync(collection.Id, Path.Combine(parent, "shard"),
+            SplitPassphrase, SplitPassphrase);
+
+        Assert.False(result.RemovedFromSource);
+        Assert.Contains("test cleanup failure", result.Warning);
+        Assert.True(File.Exists(image.StoredPath));
+        Assert.Equal(image.Id, Assert.Single(await source.Catalog.ListAsync()).Id);
+        Assert.Equal(collection.Id, Assert.Single((await source.Collections.LoadCollectionCatalogAsync()).Collections).Id);
+        using var target = GalleryScope.Create(result.Directory,
+            new GalleryRuntimeOptions { StateDirectory = Path.Combine(parent, "shard-state") }, new HttpClient());
+        await target.Vault.UnlockWithPassphraseAsync(SplitPassphrase);
+        await target.Ingestion.VerifyImportedAsync(image.Id);
+        await target.Vault.CloseVaultAsync();
+    }
+
+    [Fact]
+    public async Task SplitRejectsExistingAndNestedDestinationsAndSupportsEmptyCollections()
+    {
+        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await fixture.InitializeAsync();
+        var source = fixture.Scope;
+        var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
+        var existing = Directory.CreateDirectory(Path.Combine(parent, "existing")).FullName;
+        var sentinel = Path.Combine(existing, "keep.txt");
+        await File.WriteAllTextAsync(sentinel, "keep");
+        var collection = await source.Collections.CreateCollectionAsync("Empty");
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            source.Collections.SplitCollectionAsync(collection.Id, existing, SplitPassphrase, SplitPassphrase));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            source.Collections.SplitCollectionAsync(collection.Id, Path.Combine(source.Vault.VaultRoot, "nested"),
+                SplitPassphrase, SplitPassphrase));
+        Assert.Equal("keep", await File.ReadAllTextAsync(sentinel));
+
+        var result = await source.Collections.SplitCollectionAsync(collection.Id, Path.Combine(parent, "shard"),
+            SplitPassphrase, SplitPassphrase);
+        Assert.True(result.RemovedFromSource, result.Warning);
+        Assert.Equal(0, result.MediaCount);
+        Assert.Empty((await source.Collections.LoadCollectionCatalogAsync()).Collections);
+    }
+
     [Theory]
     [InlineData(CatalogBackend.Sqlite)]
     [InlineData(CatalogBackend.Turso)]

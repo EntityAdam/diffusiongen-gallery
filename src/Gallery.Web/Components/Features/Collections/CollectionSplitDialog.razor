@@ -1,0 +1,78 @@
+@using Gallery.Web.Components.Features.Vaults
+@inject IGalleryCollections GalleryCollections
+
+@if (result is null)
+{
+    <OrganizationModal Title="Split into a new gallery" Action="Split collection" Destructive="true"
+                       Busy="busy" Disabled="@(!CanSubmit)" Error="@error" Submit="SplitAsync" Close="CancelAsync">
+        <p>Move <strong>@Collection.Name</strong> and its sets into a separate encrypted gallery. Media in Trash moves too.</p>
+        <p>Once the new gallery is ready, the source gallery removes the collection and queues deletion of its gallery copies. Original files stay where they are.</p>
+        <DirectoryPathInput Label="New gallery folder" LocalOnly="true" ShowHint="false"
+                            @bind-Value="directory" Disabled="busy" />
+        <p class="text-muted-foreground">Enter a full path to a new folder on a local drive. Its parent folder must exist.</p>
+        <label for="split-passphrase">New gallery passphrase</label>
+        <input id="split-passphrase" type="password" autocomplete="new-password" minlength="14"
+               @bind="passphrase" @bind:event="oninput" required disabled="@busy" />
+        <label for="split-confirmation">Confirm new passphrase</label>
+        <input id="split-confirmation" type="password" autocomplete="new-password" minlength="14"
+               @bind="confirmation" @bind:event="oninput" required disabled="@busy" />
+        @if (busy)
+        {
+            <p role="status">@(progress is { TotalMedia: > 0 } copy ? $"Copied {copy.CopiedMedia} of {copy.TotalMedia} media files." : "Preparing the new gallery…")</p>
+        }
+    </OrganizationModal>
+}
+else
+{
+    <ModalDialog LabelledBy="collection-split-result" Busy="true">
+        <Card Class="mx-auto mb-4 max-w-4xl space-y-3 p-5 md:p-6">
+            <h2 id="collection-split-result">New gallery created</h2>
+            @if (result.RemovedFromSource)
+            {
+                <p>The collection and @result.MediaCount media files moved to the new gallery.</p>
+            }
+            @if (result.Warning is { } warning)
+            {
+                <p role="alert">@warning</p>
+            }
+            <p>Lock the source gallery to return to the Galleries picker.</p>
+            <p class="break-all font-mono">@result.Directory</p>
+        </Card>
+        <RecoveryWords Phrase="@result.RecoveryPhrase" ContinueLabel="Return to source gallery" OnContinue="FinishAsync" />
+    </ModalDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public CollectionDefinition Collection { get; set; } = null!;
+    [Parameter] public EventCallback<CollectionSplitResult?> Closed { get; set; }
+
+    private string directory = "", passphrase = "", confirmation = "", error = "";
+    private bool busy;
+    private CollectionSplitProgress? progress;
+    private CollectionSplitResult? result;
+    private bool CanSubmit => !string.IsNullOrWhiteSpace(directory) && passphrase.Length >= 14 && confirmation.Length >= 14;
+
+    private async Task SplitAsync()
+    {
+        if (busy || !CanSubmit) return;
+        busy = true;
+        error = "";
+        progress = null;
+        try
+        {
+            var updates = new Progress<CollectionSplitProgress>(value =>
+            {
+                progress = value;
+                StateHasChanged();
+            });
+            result = await GalleryCollections.SplitCollectionAsync(Collection.Id, directory, passphrase, confirmation, updates);
+            passphrase = confirmation = "";
+        }
+        catch (OperationCanceledException) { error = "The split was interrupted before the new gallery was created."; }
+        catch (Exception exception) { error = exception.Message; }
+        finally { busy = false; }
+    }
+
+    private Task CancelAsync() => Closed.InvokeAsync(null);
+    private Task FinishAsync() => Closed.InvokeAsync(result);
+}

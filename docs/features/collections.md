@@ -8,6 +8,10 @@ On first adoption, single legacy memberships become an `Imported media` set in t
 
 Deleting a collection or set preserves files, tags and ratings, returning affected media to Unorganized. Undo restores organization only, preserving subsequent tag/rating/description edits. A later organization change or removal of affected media invalidates that Undo token rather than overwriting newer work.
 
+Open a collection and choose **Split into new gallery** to move it to a standalone encrypted gallery. Choose a new folder under an existing parent on a local drive and set a destination passphrase. The split includes every set in that collection and its media, including Trash, and preserves order, thumbnails, tags, ratings, and other media metadata. The new gallery starts with default gallery-wide settings.
+
+The destination is published only after its media has been copied and verified. The source then removes the collection and its catalog records in one transaction and queues deletion of its gallery copies. Space occupied by those copies is reclaimed as the drive queue runs. Original import files stay in place. Save the destination recovery words, then lock the source gallery and select the new gallery from the **Galleries** picker.
+
 The Organize drawer, fullscreen and guided review share `CollectionDestinationDialog`. It uses the existing Advanced Select for both collection and scoped set selection, with explicit inline creation. Fullscreen/review `C` opens this picker; `T` edits tags and `1–5` rate. Quick edits do not advance the review queue.
 
 Destination AI only proposes an existing set within the selected collection, using available descriptions and tags. Its system prompt is saved under Settings → LLM endpoints. A suggestion requires user selection and an explicit Move; unknown set IDs are rejected.

@@ -9,13 +9,14 @@
         }
     </div>
     <div class="mt-4 flex items-start gap-3"><Checkbox id="check-recoverysaved" Class="mt-0.5" @bind-Checked="recoverySaved"  /><Label For="check-recoverysaved" Class="text-sm leading-relaxed">I saved all 32 words securely and understand there is no other recovery method.</Label></div>
-    <Button Variant="ButtonVariant.Default" Size="ButtonSize.Default" Disabled="@(!recoverySaved || Busy)" OnClick="ContinueAsync">Open my gallery <ArrowRightIcon aria-hidden="true" /></Button>
+    <Button Variant="ButtonVariant.Default" Size="ButtonSize.Default" Disabled="@(!recoverySaved || Busy)" OnClick="ContinueAsync">@ContinueLabel <ArrowRightIcon aria-hidden="true" /></Button>
 </Card>
 
 @code {
     [Parameter, EditorRequired] public string Phrase { get; set; } = "";
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnContinue { get; set; }
+    [Parameter] public string ContinueLabel { get; set; } = "Open my gallery";
     private bool recoverySaved;
     private Task ContinueAsync() => recoverySaved && !Busy ? OnContinue.InvokeAsync() : Task.CompletedTask;
 }

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gallery.Core.Features.Storage.DriveOperations;
 using Gallery.Core.Models;
 
 namespace Gallery.Core.Infrastructure.Persistence.Turso;
@@ -8,6 +9,17 @@ internal sealed partial class TursoGalleryStore
     public Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> records, CollectionCatalog catalog,
         IReadOnlyList<SavedView>? views, byte[] key) =>
         ExecuteAsync(key, connection => CommitCollectionCatalogAsync(connection, records, catalog, views));
+
+    public Task CommitCollectionSplitAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+        IReadOnlyList<NewDriveOperation> deletions, byte[] key) => ExecuteAsync(key, async connection =>
+    {
+        using var transaction = connection.BeginTransaction();
+        foreach (var id in removedIds)
+            await DeleteImageAsync(connection, transaction, id);
+        await EnqueueAsync(connection, transaction, deletions);
+        await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, remainingCatalog);
+        transaction.Commit();
+    });
 
     private static async Task CommitCollectionCatalogAsync(DbConnection connection, IReadOnlyList<ImageRecord> records,
         CollectionCatalog catalog, IReadOnlyList<SavedView>? views)

@@ -1,3 +1,4 @@
+using Gallery.Core.Features.Storage.DriveOperations;
 using Gallery.Core.Models;
 using Microsoft.Data.Sqlite;
 
@@ -17,6 +18,19 @@ internal sealed partial class GalleryStore
             EncodeSetting(catalog, CollectionCatalog.SettingPurpose, key));
         if (views is not null)
             await SaveCatalogSettingAsync(connection, transaction, SavedViewsId, EncodeSetting(views, SavedViewsPurpose, key));
+        transaction.Commit();
+    }
+
+    public async Task CommitCollectionSplitAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+        IReadOnlyList<NewDriveOperation> deletions, byte[] key)
+    {
+        await using var connection = await OpenAsync();
+        using var transaction = connection.BeginTransaction();
+        foreach (var id in removedIds)
+            await DeleteImageAsync(connection, transaction, id);
+        await EnqueueAsync(connection, transaction, deletions);
+        await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
+            EncodeSetting(remainingCatalog, CollectionCatalog.SettingPurpose, key));
         transaction.Commit();
     }
 
