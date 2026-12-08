@@ -17,11 +17,16 @@
     {
         <strong>@(model.Model.Length == 0 ? "No diffusion model recorded" : model.Model) (@model.Images.Length)@Continuation</strong>
     }
+    else if (Collection is { } collection)
+    {
+        <strong class="break-words">@collection.Name (@collection.Images.Length)@Continuation</strong>
+    }
 </div>
 
 @code {
     [Parameter] public PromptGroup? Prompt { get; set; }
     [Parameter] public DiffusionModelGroup? Model { get; set; }
+    [Parameter] public CollectionGroup? Collection { get; set; }
     [Parameter] public bool Continued { get; set; }
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback<string> ShowPrompt { get; set; }

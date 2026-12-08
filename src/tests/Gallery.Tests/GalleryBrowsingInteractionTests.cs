@@ -5,6 +5,7 @@ using Gallery.Core.Services;
 using Gallery.Web.Components.Features.Browsing;
 using Gallery.Web.Components.Features.Collections;
 using Gallery.Web.Components.Features.Media;
+using Gallery.Web.Components.Features.Settings;
 using Gallery.Web.Components.Pages;
 using Gallery.Web.Components.Shared;
 using Gallery.Web.Components.Workspace;
@@ -220,6 +221,50 @@ public sealed class GalleryBrowsingInteractionTests
         Assert.Equal(["Gallery", "Change view", "Filters", "Organize", "Review", "AI analysis", "Collections",
             "Tags", "Duplicates", "Import media", "Trash"],
             nav.FindAll("nav :is(a,button)").Select(e => e.GetAttribute("aria-label")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Collection_grouping_renders_in_both_gallery_modes(bool infiniteScroll)
+    {
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        var collection = await vault.Scope.Collections.CreateCollectionAsync("Alpine");
+        var set = await vault.Scope.Collections.CreateSetAsync(collection.Id, "Hikes");
+        var records = BrowsingWorkspaceFixture.CreateImages(14).Select((record, index) =>
+            index < 13 ? record with { SetId = set.Id } : record).ToList();
+        if (infiniteScroll)
+        {
+            await vault.Scope.Settings.SavePreferencesAsync(new()
+            {
+                ExperimentalFeatures = new UiPreferences().ExperimentalFeatures.SetItem(ExperimentalFeatures.InfiniteScroll.Id, true)
+            });
+        }
+        await using var ui = CreateContext(vault);
+        ui.JSInterop.Setup<string>("galleryMedia.createStreamUrl", _ => true).SetResult("blob:test-media");
+        ui.Services.AddSingleton<IGalleryCatalog>(new BrowsingWorkspaceFixture.BrowsingCatalogSource(vault.Scope.Catalog, records));
+        ui.Services.AddSingleton<IGalleryMedia>(new BrowsingWorkspaceFixture.ThumbnailMedia());
+        var gallery = await RenderGalleryAsync(ui);
+
+        await gallery.Find("nav button[aria-label='Change view']").ClickAsync();
+        await gallery.Find("#view-grouping").ChangeAsync("collection");
+
+        if (infiniteScroll)
+        {
+            var grid = gallery.FindComponent<VirtualGalleryGrid>();
+            await grid.InvokeAsync(() => grid.Instance.ViewportChanged(new(0, 4, 1010, 2400, 0, [])));
+            Assert.Equal(["Alpine (13)", "Unorganized (1)"], Headers());
+        }
+        else
+        {
+            Assert.Equal(["Alpine (13)"], Headers());
+            await gallery.FindAll("button[data-gallery-page-navigation]").Last().ClickAsync();
+            Assert.Equal(["Alpine (13) (continued)", "Unorganized (1)"], Headers());
+        }
+
+        string[] Headers() => gallery.FindAll("section[aria-label=Gallery] .col-span-full > strong")
+            .Select(header => header.TextContent.Trim()).ToArray();
     }
 
     [Theory]

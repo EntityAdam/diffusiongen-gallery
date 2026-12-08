@@ -1,18 +1,24 @@
 <div class="image-grid density-@Density">
-    @{ PromptGroup? previousGroup = null; DiffusionModelGroup? previousModelGroup = null; var firstOnPage = true; }
+    @{ PromptGroup? previousGroup = null; DiffusionModelGroup? previousModelGroup = null; CollectionGroup? previousCollectionGroup = null; var firstOnPage = true; }
     @foreach (var image in Images)
     {
-        if (Grouping == "prompt" && PromptGroups.TryGetValue(image.Id, out var group) && !ReferenceEquals(group, previousGroup))
+        if (PromptGroups.TryGetValue(image.Id, out var group) && !ReferenceEquals(group, previousGroup))
         {
             var continued = firstOnPage && group.Images[0].Id != image.Id;
             previousGroup = group;
             <GalleryGroupHeader @key="group" Prompt="group" Continued="continued" Busy="Busy" ShowPrompt="ShowPrompt" />
         }
-        else if (Grouping == "model" && ModelGroups.TryGetValue(image.Id, out var modelGroup) && !ReferenceEquals(modelGroup, previousModelGroup))
+        else if (ModelGroups.TryGetValue(image.Id, out var modelGroup) && !ReferenceEquals(modelGroup, previousModelGroup))
         {
             var continued = firstOnPage && modelGroup.Images[0].Id != image.Id;
             previousModelGroup = modelGroup;
             <GalleryGroupHeader @key="modelGroup" Model="modelGroup" Continued="continued" />
+        }
+        else if (CollectionGroups.TryGetValue(image.Id, out var collectionGroup) && !ReferenceEquals(collectionGroup, previousCollectionGroup))
+        {
+            var continued = firstOnPage && collectionGroup.Images[0].Id != image.Id;
+            previousCollectionGroup = collectionGroup;
+            <GalleryGroupHeader @key="collectionGroup" Collection="collectionGroup" Continued="continued" />
         }
         firstOnPage = false;
         @ChildContent(image)
@@ -24,7 +30,7 @@
     [Parameter, EditorRequired] public RenderFragment<ImageRecord> ChildContent { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, PromptGroup> PromptGroups { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, DiffusionModelGroup> ModelGroups { get; set; } = default!;
-    [Parameter] public string Grouping { get; set; } = "none";
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, CollectionGroup> CollectionGroups { get; set; } = default!;
     [Parameter] public string Density { get; set; } = "";
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback<string> ShowPrompt { get; set; }

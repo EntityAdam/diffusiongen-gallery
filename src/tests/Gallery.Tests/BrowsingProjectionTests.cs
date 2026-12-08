@@ -16,6 +16,7 @@ public sealed class BrowsingProjectionTests
     [InlineData("none")]
     [InlineData("prompt")]
     [InlineData("model")]
+    [InlineData("collection")]
     public void AwaitingApproval_FiltersDraftsBeforeGroupingAndCombinesOtherCriteria(string grouping)
     {
         using var vault = new TestVault();
@@ -78,7 +79,7 @@ public sealed class BrowsingProjectionTests
     }
 
     [Fact]
-    public void ProjectionContract_ExposesTheSuppliedImagesAndBothIndexes()
+    public void ProjectionContract_ExposesTheSuppliedImagesAndGroupIndexes()
     {
         var images = CreateRatingImages().ToImmutableArray();
         var promptGroup = new PromptGroup(PromptGroup.Shared, images[0].Generation!.Prompt, images);
@@ -86,11 +87,15 @@ public sealed class BrowsingProjectionTests
         var modelIndex = images.ToImmutableDictionary(image => image.Id,
             image => new DiffusionModelGroup(image.Generation!.Model, [image]));
 
-        var projection = new GalleryBrowsingProjection(images, promptIndex, modelIndex);
+        var collectionGroup = new CollectionGroup("Collection", images);
+        var collectionIndex = images.ToImmutableDictionary(image => image.Id, _ => collectionGroup);
+
+        var projection = new GalleryBrowsingProjection(images, promptIndex, modelIndex, collectionIndex);
 
         Assert.Equal<ImageRecord>(images, projection.Images);
         Assert.Equal(promptIndex, projection.PromptGroupsByImageId);
         Assert.Equal(modelIndex, projection.DiffusionModelGroupsByImageId);
+        Assert.Equal(collectionIndex, projection.CollectionGroupsByImageId);
     }
 
     [Theory]
@@ -116,6 +121,39 @@ public sealed class BrowsingProjectionTests
         {
             Assert.Empty(projection.DiffusionModelGroupsByImageId);
         }
+    }
+
+    [Fact]
+    public void Projection_GroupsSetsUnderTheirCurrentCollectionAndPreservesSortWithinEachGroup()
+    {
+        using var vault = new TestVault();
+        CollectionCatalog collections = new(
+            [new("a", "Alpine", default), new("z", "Zoology", default), new("empty", "Empty", default)],
+            [new("a1", "a", "First", 0), new("a2", "a", "Second", 1), new("z1", "z", "First", 0)]);
+        ImageRecord[] images =
+        [
+            new() { Id = "z", SetId = "z1", Rating = 5 },
+            new() { Id = "loose", LegacyCollections = ["Alpine", "Zoology"], Rating = 4 },
+            new() { Id = "low", SetId = "a1", Collections = ["Old name"], Rating = 1 },
+            new() { Id = "high", SetId = "a2", Rating = 3 },
+            new() { Id = "trash", SetId = "a2", IsMarkedForDeletion = true }
+        ];
+
+        var projection = GalleryBrowsingProjector.Create(vault.Scope.Catalog, images, new GalleryFilter { Sort = "rating" },
+            GalleryBrowsingProjector.CollectionGrouping, collections: collections);
+
+        Assert.Equal(["high", "low", "z", "loose"], projection.Images.Select(image => image.Id));
+        var alpine = projection.CollectionGroupsByImageId["high"];
+        Assert.Equal("Alpine", alpine.Name);
+        Assert.Same(alpine, projection.CollectionGroupsByImageId["low"]);
+        Assert.Equal("Zoology", projection.CollectionGroupsByImageId["z"].Name);
+        Assert.Equal("Unorganized", projection.CollectionGroupsByImageId["loose"].Name);
+        Assert.Empty(projection.PromptGroupsByImageId);
+        Assert.Empty(projection.DiffusionModelGroupsByImageId);
+
+        var layout = new GalleryRowLayout(projection, columns: 3, cardWidth: 320);
+        Assert.Equal(new GalleryRowLayout.Row[] { new(0, 0), new(0, 2), new(2, 0), new(2, 1), new(3, 0), new(3, 1) },
+            Enumerable.Range(0, layout.Count).Select(index => layout[index]));
     }
 
     [Fact]

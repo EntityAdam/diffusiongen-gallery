@@ -18,7 +18,8 @@ public sealed class GalleryVirtualizationTests
     {
         var images = Enumerable.Range(0, count).Select(index => new ImageRecord { Id = index.ToString() }).ToImmutableArray();
         var layout = new GalleryRowLayout(new(images, ImmutableDictionary<string, PromptGroup>.Empty,
-            ImmutableDictionary<string, DiffusionModelGroup>.Empty), columns: 1, cardWidth: 320);
+            ImmutableDictionary<string, DiffusionModelGroup>.Empty, ImmutableDictionary<string, CollectionGroup>.Empty),
+            columns: 1, cardWidth: 320);
 
         Assert.True(layout.Height > 8_000_000);
         Assert.Equal(count / 2, layout.RowAt(layout.Offset(count / 2)));

@@ -17,6 +17,7 @@
                         @if (row.Count == 0)
                         {
                             <GalleryGroupHeader Prompt="projection.PromptGroupsByImageId.GetValueOrDefault(id)" Model="projection.DiffusionModelGroupsByImageId.GetValueOrDefault(id)"
+                                                Collection="projection.CollectionGroupsByImageId.GetValueOrDefault(id)"
                                                 Busy="Busy" ShowPrompt="ShowPrompt" />
                         }
                         else

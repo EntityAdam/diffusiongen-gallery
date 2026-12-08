@@ -27,6 +27,7 @@
             <Label For="view-grouping">Grouping</Label>
             <Select id="view-grouping" Disabled="@(Busy || CatalogPartial)" Class="w-full" Value="@Grouping" ValueChanged="GroupingChanged">
                 <option value="none">No grouping</option><option value="prompt">Same prompt</option><option value="model">Diffusion model</option>
+                <option value="@GalleryBrowsingProjector.CollectionGrouping">Collection</option>
             </Select>
         </div>
         <div class="space-y-2">
