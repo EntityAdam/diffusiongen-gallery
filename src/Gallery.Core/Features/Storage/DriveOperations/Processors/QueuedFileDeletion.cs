@@ -9,7 +9,8 @@ namespace Gallery.Core.Features.Storage.DriveOperations;
 
 internal static class QueuedFileDeletion
 {
-    internal static async Task ReconcileOutstandingDeletesAsync(IGalleryStore galleryStore, byte[] key)
+    internal static async Task ReconcileOutstandingDeletesAsync(IGalleryStore galleryStore, byte[] key,
+        IReadOnlySet<string>? onlyMediaIds = null)
     {
         await galleryStore.Gate.WaitAsync();
         try
@@ -19,6 +20,7 @@ internal static class QueuedFileDeletion
                 .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             foreach (var operation in await galleryStore.ReadOutstandingDeletesAsync(key))
             {
+                if (onlyMediaIds is not null && (operation.ImageId is null || !onlyMediaIds.Contains(operation.ImageId))) continue;
                 var payload = DriveOperationProcessor.Read(operation, key);
                 var path = Path.GetFullPath(payload.Path);
                 if (!DriveOperationProcessor.PathFingerprint(key, path).AsSpan().SequenceEqual(operation.Target.AsSpan()))

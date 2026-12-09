@@ -17,6 +17,7 @@
     @if (Location.AllMedia) { <span>/ All media</span> }
     </nav>
     <header class="collection-page-heading"><h2 tabindex="-1">@Title</h2><div class="flex flex-wrap gap-2">
+        @if (Collection is null && !Location.Unorganized) { <Button Disabled="@ControlsDisabled" Variant="ButtonVariant.Outline" OnClick="BeginImportAsync">Import collection</Button> }
         @if (Collection is not null && Set is null) { <Button Disabled="@ControlsDisabled" Variant="ButtonVariant.Outline" OnClick="BeginSplitAsync">Split into new gallery</Button> }
         @if (Set is not null) { <Button Disabled="@ControlsDisabled" Variant="ButtonVariant.Outline" OnClick="() => BeginChooseMedia()">Choose media</Button> }
         @if (!Location.Unorganized && !Location.AllMedia && Set is null) { <Button Disabled="@ControlsDisabled" OnClick="() => BeginName(null, Collection is not null)">+ New @(Collection is null ? "collection" : "set")</Button> }
@@ -68,6 +69,7 @@
 </div>
 @if (destination) { <CollectionDestinationDialog Images="@SelectedMedia" InitialCollectionId="@Collection?.Id" InitialSetId="@(choosingMedia ? Set?.Id : null)" Saved="MovedAsync" Cancel="CloseDestinationAsync" /> }
 @if (splitCollection is not null) { <CollectionSplitDialog Collection="splitCollection" Closed="CloseSplitAsync" /> }
+@if (importCollection) { <CollectionImportDialog Closed="CloseImportAsync" /> }
 @if (taggingImages is not null) { <TaggingDialog Images="taggingImages" Options="@KnownTags" Busy="@ControlsDisabled" Error="@error" Save="SaveTagsAsync" Cancel="() => taggingImages = null" /> }
 @if (modal is not null)
 { <OrganizationModal Title="@ModalTitle" Action="@(modal == "delete" ? (modalIsSet ? "Delete set" : "Delete collection") : modal == "move" ? "Move set" : modalId is null ? "Create" : "Save")" Error="@error" Busy="@ControlsDisabled" Disabled="@(modal != "delete" && string.IsNullOrWhiteSpace(name))" Destructive='@(modal == "delete")' Submit="SubmitModalAsync" Close="CloseModal">
@@ -154,7 +156,21 @@
     private string? modal, modalId, anchor, draggedSet;
     private bool modalIsSet;
     private CollectionDefinition? splitCollection;
-    private bool ControlsDisabled => Disabled || working || OrganizationHistory.IsBusy || splitCollection is not null;
+    private bool importCollection;
+    private bool ControlsDisabled => Disabled || working || OrganizationHistory.IsBusy || splitCollection is not null || importCollection;
+
+    private async Task BeginImportAsync()
+    {
+        if (ControlsDisabled) return;
+        importCollection = true;
+        await BusyChanged.InvokeAsync(true);
+    }
+
+    private async Task CloseImportAsync(CollectionImportResult? result)
+    {
+        importCollection = false;
+        await RefreshAfterTransferAsync(result is not null);
+    }
 
     private async Task BeginSplitAsync()
     {
@@ -166,9 +182,14 @@
     private async Task CloseSplitAsync(CollectionSplitResult? result)
     {
         splitCollection = null;
+        await RefreshAfterTransferAsync(result is not null);
+    }
+
+    private async Task RefreshAfterTransferAsync(bool refresh)
+    {
         try
         {
-            if (result is not null)
+            if (refresh)
             {
                 OrganizationHistory.Clear();
                 await RefreshParentAsync();
@@ -176,7 +197,7 @@
         }
         catch (Exception exception)
         {
-            Toasts.Show("Could not refresh the source gallery", exception.Message, SonnerToastVariant.Destructive, 8000);
+            Toasts.Show("Could not refresh the gallery", exception.Message, SonnerToastVariant.Destructive, 8000);
         }
         finally { await BusyChanged.InvokeAsync(false); }
     }

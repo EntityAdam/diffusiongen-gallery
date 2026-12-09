@@ -12,6 +12,13 @@ Open a collection and choose **Split into new gallery** to move it to a standalo
 
 The destination is published only after its media has been copied and verified. The source then removes the collection and its catalog records in one transaction and queues deletion of its gallery copies. Space occupied by those copies is reclaimed as the drive queue runs. Original import files stay in place. Save the destination recovery words, then lock the source gallery and select the new gallery from the **Galleries** picker.
 
+In the destination gallery, open **Collections → Import collection**, unlock a source gallery, and choose one collection. The preview counts new media and duplicates using the same source fingerprint as file ingestion.
+
+- **Media only** puts new media in Unorganized with fresh curation. Existing duplicates keep their destination metadata and placement.
+- **Keep source data** imports the collection, sets, order, metadata, and Trash status. The destination keeps each duplicate's ID and encrypted file, adopts the source metadata, and moves the item into the imported set. A collection name collision rejects the import. For duplicates with different stored renditions, **Media only** keeps the destination rendition.
+
+Confirming either mode consumes the source collection automatically after the destination commit. The source gallery keeps its other collections, and original import files stay in place. If the import is interrupted after the destination commits, reopen **Import collection** and unlock the same source to resume cleanup. The destination checks that its imported media is still present before removing source records. File deletions that need retry remain in the source drive queue.
+
 The Organize drawer, fullscreen and guided review share `CollectionDestinationDialog`. It uses the existing Advanced Select for both collection and scoped set selection, with explicit inline creation. Fullscreen/review `C` opens this picker; `T` edits tags and `1–5` rate. Quick edits do not advance the review queue.
 
 Destination AI only proposes an existing set within the selected collection, using available descriptions and tags. Its system prompt is saved under Settings → LLM endpoints. A suggestion requires user selection and an explicit Move; unknown set IDs are rejected.

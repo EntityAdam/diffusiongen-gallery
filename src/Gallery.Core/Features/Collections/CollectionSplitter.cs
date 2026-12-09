@@ -6,7 +6,6 @@ using Gallery.Core.Features.Storage.DriveOperations;
 using Gallery.Core.Features.Tags.CatalogStores;
 using Gallery.Core.Features.Vaults;
 using Gallery.Core.Features.Vaults.Publication;
-using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Features.Vaults.Session;
 using Gallery.Core.Infrastructure.Persistence;
 using Gallery.Core.Models;
@@ -52,7 +51,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
                 if (!File.Exists(Path.Combine(destination, GalleryStoreFactory.CatalogFileName))
                     || !published.Header.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(destination, VaultStore.HeaderFileName))))
                     throw new IOException("The destination gallery changed before source cleanup.");
-                await store.CommitCollectionSplitAsync(remainingCatalog, ids, deletions, key.Bytes);
+                await store.CommitCollectionRemovalAsync(remainingCatalog, ids, deletions, key.Bytes);
                 result = new(destination, published.Recovery, records.Length, RemovedFromSource: true, Warning: null);
             }
             catch (Exception exception)
@@ -132,17 +131,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
     {
         var relativePath = StoredMediaProcessor.RelativePath(record);
         var stagedPath = Path.Combine(staging, relativePath);
-        var content = await StoredMediaProcessor.ReadAsync(record, sourceKey);
-        byte[] encrypted;
-        try { encrypted = VaultCrypto.Encrypt(content, destinationKey, $"image:{record.Id}"); }
-        finally { CryptographicOperations.ZeroMemory(content); }
-        Directory.CreateDirectory(Path.GetDirectoryName(stagedPath)!);
-        await using (var file = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        {
-            await file.WriteAsync(encrypted);
-            file.Flush(flushToDisk: true);
-        }
-        await StoredMediaProcessor.VerifyCiphertextAsync(stagedPath, record.Id, destinationKey);
+        await StoredMediaProcessor.CopyEncryptedAsync(record, record.Id, stagedPath, sourceKey, destinationKey);
 
         var destinationRecord = record with { StoredPath = Path.Combine(destination, relativePath) };
         using var thumbnail = await source.ReadThumbnailAsync(record.Id, sourceKey);
@@ -160,23 +149,13 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
         var parent = Path.GetDirectoryName(destination)!;
         if (!Directory.Exists(parent))
             throw new DirectoryNotFoundException("The parent folder for the new gallery must already exist.");
-        destination = Path.Combine(ResolveDirectoryLinks(parent), Path.GetFileName(destination));
+        destination = Path.Combine(StorageFileSystem.ResolveDirectoryLinks(parent), Path.GetFileName(destination));
         CatalogDirectoryRules.RequireLocalCatalogDirectory(destination);
-        if (StorageFileSystem.IsPathWithin(destination, ResolveDirectoryLinks(sourceRoot))
-            || StorageFileSystem.IsPathWithin(destination, ResolveDirectoryLinks(Path.Combine(mediaRoot, "images"))))
+        if (StorageFileSystem.IsPathWithin(destination, StorageFileSystem.ResolveDirectoryLinks(sourceRoot))
+            || StorageFileSystem.IsPathWithin(destination, StorageFileSystem.ResolveDirectoryLinks(Path.Combine(mediaRoot, "images"))))
             throw new InvalidOperationException("Choose a destination outside the source gallery and its encrypted media folder.");
         if (Path.Exists(destination) || new DirectoryInfo(destination).LinkTarget is not null)
             throw new IOException("The destination already exists. Enter a path for a new folder.");
         return destination;
-    }
-
-    private static string ResolveDirectoryLinks(string directory)
-    {
-        var current = new DirectoryInfo(directory);
-        if (current.Parent is not { } parent) return current.FullName;
-        var path = Path.Combine(ResolveDirectoryLinks(parent.FullName), current.Name);
-        var info = new DirectoryInfo(path);
-        var target = info.LinkTarget is null ? null : info.ResolveLinkTarget(returnFinalTarget: true);
-        return target is null ? path : ResolveDirectoryLinks(target.FullName);
     }
 }

@@ -14,6 +14,16 @@ internal static class StorageFileSystem
             && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal));
     }
 
+    internal static string ResolveDirectoryLinks(string directory)
+    {
+        var current = new DirectoryInfo(directory);
+        if (current.Parent is not { } parent) return current.FullName;
+        var path = Path.Combine(ResolveDirectoryLinks(parent.FullName), current.Name);
+        var info = new DirectoryInfo(path);
+        var target = info.LinkTarget is null ? null : info.ResolveLinkTarget(returnFinalTarget: true);
+        return target is null ? path : ResolveDirectoryLinks(target.FullName);
+    }
+
     internal static long? FileLength(string path)
     {
         try

@@ -27,8 +27,10 @@ internal interface IGalleryStore : IGalleryBrowseReader, IGalleryMediaStoreReade
     Task UpdateRecordsAsync(IReadOnlyList<ImageRecord> imageRecords, byte[] key);
     Task DeleteAsync(string id, byte[] key);
     Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> records, CollectionCatalog catalog, IReadOnlyList<SavedView>? views, byte[] key);
-    Task CommitCollectionSplitAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+    Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key);
+    Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key);
     Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> records, TagCatalog catalog, IReadOnlyList<SavedView>? views, byte[] key);
     Task<VisionAnalysis?> ReadVisionAnalysisAsync(string id, byte[] key);
     Task CommitVisionApprovalAsync(ImageRecord record, TagCatalog catalog, VisionAnalysis? analysis, VisionCheckpoint? checkpoint, byte[] key);
