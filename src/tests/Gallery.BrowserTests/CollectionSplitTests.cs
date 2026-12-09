@@ -13,7 +13,7 @@ namespace Gallery.BrowserTests;
 public sealed class CollectionSplitTests
 {
     [Fact]
-    public async Task SplitShowsRecoveryWordsRefreshesTheSourceAndAddsTheNewGalleryToThePicker()
+    public async Task SplitGalleryCanBeOpenedFromThePickerAndImportedBack()
     {
         var root = Directory.CreateTempSubdirectory("gallery-split-browser-").FullName;
         var destination = Path.Combine(root, "shard");
@@ -63,6 +63,27 @@ public sealed class CollectionSplitTests
             await Expect(picker).ToContainTextAsync("Travel");
             await page.GetByLabel("Passphrase", new() { Exact = true }).FillAsync(TestVault.Passphrase);
             await page.GetByRole(AriaRole.Button, new() { Name = "Unlock gallery", Exact = true }).ClickAsync();
+            await page.Locator(".collection-container-open").Filter(new() { HasText = "Travel" }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Japan", Exact = true })).ToBeVisibleAsync();
+
+            await page.GetByRole(AriaRole.Button, new() { Name = "Panic lock gallery (Ctrl+Shift+L)" }).ClickAsync();
+            await picker.ClickAsync();
+            await page.GetByRole(AriaRole.Option).Filter(new() { HasText = "Source gallery" }).ClickAsync();
+            await Expect(picker).ToContainTextAsync("Source gallery");
+            await page.GetByLabel("Passphrase", new() { Exact = true }).FillAsync(TestVault.Passphrase);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Unlock gallery", Exact = true }).ClickAsync();
+
+            await page.GetByRole(AriaRole.Button, new() { Name = "Import collection", Exact = true }).ClickAsync();
+            var import = page.GetByRole(AriaRole.Dialog, new() { Name = "Import collection", Exact = true });
+            await import.GetByRole(AriaRole.Button, new() { Name = "Known galleries", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Option).Filter(new() { HasText = "Travel" }).ClickAsync();
+            await import.GetByLabel("Passphrase", new() { Exact = true }).FillAsync(TestVault.Passphrase);
+            await import.GetByRole(AriaRole.Button, new() { Name = "Unlock source", Exact = true }).ClickAsync();
+            await import.GetByLabel("Import mode", new() { Exact = true }).SelectOptionAsync("KeepSourceData");
+            await import.GetByRole(AriaRole.Button, new() { Name = "Review import", Exact = true }).ClickAsync();
+            await import.GetByRole(AriaRole.Button, new() { Name = "Import and remove source collection", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Dialog, new() { Name = "Collection imported" })
+                .GetByRole(AriaRole.Button, new() { Name = "Done" }).ClickAsync();
             await page.Locator(".collection-container-open").Filter(new() { HasText = "Travel" }).ClickAsync();
             await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Japan", Exact = true })).ToBeVisibleAsync();
             await gallery.DriveOperations.WaitForDriveOperationsAsync();

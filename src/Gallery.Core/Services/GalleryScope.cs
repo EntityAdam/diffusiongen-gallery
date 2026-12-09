@@ -69,7 +69,7 @@ public sealed class GalleryScope : IDisposable
         var tagCatalogManager = new TagCatalogManager(galleryLifetime, vaultSession);
         var recordEditor = new GalleryRecordEditor(galleryLifetime, vaultSession, tagCatalogManager);
         var collectionOrganizer = new CollectionOrganizer(galleryLifetime, vaultSession,
-            new CollectionSplitter(galleryLifetime, vaultSession, driveQueue));
+            new CollectionSplitter(galleryLifetime, vaultSession, driveQueue), new CollectionImporter(galleryLifetime, vaultSession));
         var vaultManager = new VaultManager(galleryLifetime, vaultSession);
         var vaultLocations = new VaultLocationCoordinator(galleryLifetime, vaultSession, driveQueue, sessionLockPolicy);
 

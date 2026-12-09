@@ -4,11 +4,12 @@
 <form @onsubmit="Submit" @onsubmit:preventDefault>
 <h2 id="@titleId">@Title</h2>@ChildContent
 @if (Error.Length > 0) { <p role="alert" class="text-destructive">@Error</p> }
-<div class="collection-dialog-actions"><Button Type="button" Variant="ButtonVariant.Outline" Disabled="@Busy" OnClick="CloseAsync" autofocus="@Destructive">Cancel</Button><Button Type="submit" Variant="@(Destructive ? ButtonVariant.Destructive : ButtonVariant.Default)" Disabled="@(Busy || Disabled)">@(Busy ? "Saving…" : Action)</Button></div>
+<div class="collection-dialog-actions"><Button Type="button" Variant="ButtonVariant.Outline" Disabled="@Busy" OnClick="CloseAsync" autofocus="@Destructive">Cancel</Button><Button Type="submit" Variant="@(Destructive ? ButtonVariant.Destructive : ButtonVariant.Default)" Disabled="@(Busy || Disabled)">@(Busy ? BusyLabel : Action)</Button></div>
 </form></dialog>
 @code {
 [Parameter] public string Title { get; set; } = "";
 [Parameter] public string Action { get; set; } = "Save";
+[Parameter] public string BusyLabel { get; set; } = "Saving…";
 [Parameter] public string Error { get; set; } = "";
 [Parameter] public bool Busy { get; set; }
 [Parameter] public bool Disabled { get; set; }

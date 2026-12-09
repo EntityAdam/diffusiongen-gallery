@@ -1,0 +1,186 @@
+@using Gallery.Web.Components.Features.Vaults
+@inject IGalleryCollections GalleryCollections
+@inject IGalleryVault GalleryVault
+
+@if (result is null)
+{
+    <OrganizationModal Title="Import collection" Action="@ActionLabel" Destructive="@(preview is not null)"
+                       Busy="busy" BusyLabel="@BusyLabel" Disabled="@(!CanSubmit)" Error="@error" Submit="ContinueAsync" Close="CloseAsync">
+        @if (source is null)
+        {
+            @if (pending is not null)
+            {
+                <p>The import of <strong>@pending.CollectionName</strong> was interrupted. Unlock the source gallery to @(pending.DestinationCommitted ? "finish removing the source collection" : "resume the import").</p>
+                <p class="break-all font-mono">@directory</p>
+            }
+            else
+            {
+                @if (knownGalleries.Count > 0)
+                {
+                    <AdvancedSelect Id="import-source-gallery" Label="Known galleries" Placeholder="Select source gallery"
+                                    Value="@directory" ValueChanged="value => directory = value"
+                                    Options="@knownGalleries.Select(gallery => gallery.Directory)" OptionLabels="@knownGalleryNames"
+                                    Disabled="busy" AllowCreate="false" />
+                }
+                <DirectoryPathInput Label="Source gallery folder" ShowHint="false" @bind-Value="directory" Disabled="busy" />
+            }
+            <GalleryCredentialInput Value="@credential" ValueChanged="value => credential = value"
+                                    @bind-UseRecovery="useRecovery" Disabled="busy" />
+        }
+        else if (preview is null)
+        {
+            <p>Source gallery <strong>@source.Name</strong></p>
+            <label for="import-source-collection">Collection</label>
+            <Select id="import-source-collection" Value="@collectionId" ValueChanged="value => collectionId = value"
+                    Disabled="@(busy || pending is not null)">
+                <option value="">Select a collection</option>
+                @foreach (var collection in source.Collections)
+                {
+                    <option value="@collection.Id">@collection.Name</option>
+                }
+            </Select>
+            @if (source.Collections.Count == 0)
+            {
+                <p role="status">This gallery has no collections to import.</p>
+            }
+            <label for="collection-import-mode">Import mode</label>
+            <Select id="collection-import-mode" Value="@mode.ToString()" ValueChanged="ChangeMode"
+                    Disabled="@(busy || pending is not null)">
+                <option value="@nameof(CollectionImportMode.MediaOnly)">Media only</option>
+                <option value="@nameof(CollectionImportMode.KeepSourceData)">Keep source data</option>
+            </Select>
+            <p>@(mode == CollectionImportMode.MediaOnly
+                ? "New media goes to Unorganized. Duplicates keep their destination metadata and placement."
+                : "The collection and sets are preserved. Duplicates take the source metadata and move to the imported set.")</p>
+            <Button Type="button" Variant="ButtonVariant.Ghost" Disabled="busy" OnClick="ResetSource">Back to source gallery selection</Button>
+        }
+        else
+        {
+            <p>Import <strong>@preview.CollectionName</strong> from <strong>@source.Name</strong>.</p>
+            <p>@preview.NewMedia new media · @preview.Duplicates duplicates</p>
+            @if (mode == CollectionImportMode.MediaOnly)
+            {
+                <p>Source sets and curation will be discarded. Existing destination items keep their metadata and placement.</p>
+            }
+            else
+            {
+                <p>Duplicates will take the source metadata, including Trash status, and leave their previous destination sets.</p>
+            }
+            <p>The source collection and its gallery copies will be removed automatically after import. Original files stay in place.</p>
+            @if (progress is { } current)
+            {
+                <p role="status">Verified @current.VerifiedMedia of @current.TotalMedia media.</p>
+            }
+            <Button Type="button" Variant="ButtonVariant.Ghost" Disabled="busy" OnClick="ReviewAgain">Back to import options</Button>
+        }
+    </OrganizationModal>
+}
+else
+{
+    <ModalDialog LabelledBy="collection-import-result" Close="CloseAsync">
+        <Card Class="mx-auto max-w-xl space-y-4 p-5 md:p-6">
+            <h2 id="collection-import-result">@(result.SourceConsumed ? "Collection imported" : "Source cleanup pending")</h2>
+            <p>@result.NewMedia new media · @result.Duplicates duplicates</p>
+            @if (result.Warning is { } warning)
+            {
+                <p role="alert">@warning</p>
+            }
+            <Button OnClick="CloseAsync">Done</Button>
+        </Card>
+    </ModalDialog>
+}
+
+@code {
+    [Parameter] public EventCallback<CollectionImportResult?> Closed { get; set; }
+    private IReadOnlyList<GalleryLocation> knownGalleries = [];
+    private IReadOnlyDictionary<string, string> knownGalleryNames = new Dictionary<string, string>();
+    private string directory = "", credential = "", collectionId = "", error = "";
+    private bool busy, useRecovery;
+    private CollectionImportMode mode = CollectionImportMode.MediaOnly;
+    private CollectionImportPending? pending;
+    private CollectionImportSource? source;
+    private CollectionImportPreview? preview;
+    private CollectionImportProgress? progress;
+    private CollectionImportResult? result;
+
+    private string ActionLabel => source is null ? (pending is null ? "Unlock source" : "Resume import")
+        : preview is null ? "Review import" : "Import and remove source collection";
+    private string BusyLabel => source is null ? "Unlocking…" : preview is null ? "Checking media…" : "Importing…";
+    private bool CanSubmit => source is null
+        ? !string.IsNullOrWhiteSpace(directory) && !string.IsNullOrWhiteSpace(credential)
+        : collectionId.Length > 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        busy = true;
+        try
+        {
+            pending = await GalleryCollections.ReadPendingCollectionImportAsync();
+            directory = pending?.Directory ?? "";
+            knownGalleries = GalleryVault.KnownGalleries.Where(gallery => gallery.Directory != GalleryVault.VaultRoot).ToArray();
+            knownGalleryNames = knownGalleries.ToDictionary(gallery => gallery.Directory, gallery => gallery.Name);
+        }
+        catch (Exception exception) { error = exception.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task ContinueAsync()
+    {
+        if (busy || !CanSubmit) return;
+        busy = true;
+        error = "";
+        try
+        {
+            if (source is null)
+            {
+                source = await GalleryCollections.InspectCollectionImportAsync(directory, credential, useRecovery);
+                directory = source.Directory;
+                pending = source.Pending;
+                collectionId = source.Collections.Count == 1 ? source.Collections[0].Id : "";
+                if (pending is not null) mode = pending.Mode;
+                if (pending?.DestinationCommitted == true)
+                {
+                    preview = await PreviewAsync();
+                    await ImportAsync();
+                }
+            }
+            else if (preview is null) preview = await PreviewAsync();
+            else await ImportAsync();
+        }
+        catch (OperationCanceledException) { error = "The import was interrupted. Reopen Import collection to check its status."; }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            preview = null;
+            if (pending?.DestinationCommitted == true) ResetSource();
+        }
+        finally { busy = false; }
+    }
+
+    private Task<CollectionImportPreview> PreviewAsync() =>
+        GalleryCollections.PreviewCollectionImportAsync(directory, credential, useRecovery, collectionId, mode);
+
+    private async Task ImportAsync()
+    {
+        var updates = new Progress<CollectionImportProgress>(value =>
+        {
+            progress = value;
+            StateHasChanged();
+        });
+        progress = null;
+        result = await GalleryCollections.ImportCollectionAsync(directory, credential, useRecovery, collectionId, mode,
+            preview!.Version, updates);
+        credential = "";
+    }
+
+    private void ChangeMode(string value) => mode = Enum.Parse<CollectionImportMode>(value);
+    private void ReviewAgain() => preview = null;
+
+    private void ResetSource()
+    {
+        source = null;
+        collectionId = credential = "";
+    }
+
+    private Task CloseAsync() => Closed.InvokeAsync(result);
+}

@@ -21,7 +21,7 @@ internal sealed partial class GalleryStore
         transaction.Commit();
     }
 
-    public async Task CommitCollectionSplitAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+    public async Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key)
     {
         await using var connection = await OpenAsync();
@@ -31,6 +31,38 @@ internal sealed partial class GalleryStore
         await EnqueueAsync(connection, transaction, deletions);
         await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
             EncodeSetting(remainingCatalog, CollectionCatalog.SettingPurpose, key));
+        transaction.Commit();
+    }
+
+    public async Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key)
+    {
+        await using var connection = await OpenAsync();
+        using var transaction = connection.BeginTransaction();
+        await foreach (var entry in newMedia)
+            await InsertImportCatalogEntryAsync(connection, transaction, entry, key);
+        await foreach (var edit in edits)
+        {
+            if (edit.Existing) await WriteUpdatedRecordAsync(connection, transaction, edit.Record, key, CancellationToken.None);
+            if (edit.Analysis is { } analysis)
+                await SaveVisionAnalysisAsync(connection, transaction, edit.Record.Id,
+                    EncodeSetting(analysis, $"vision-analysis:v1:{edit.Record.Id}", key));
+            else if (edit.Existing)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM vision_analysis WHERE image_id = $id";
+                command.Parameters.AddWithValue("$id", edit.Record.Id);
+                await command.ExecuteNonQueryAsync();
+            }
+        }
+        if (catalog is not null)
+            await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
+                EncodeSetting(catalog, CollectionCatalog.SettingPurpose, key));
+        if (tags is not null)
+            await SaveCatalogSettingAsync(connection, transaction, TagCatalog.SettingId, EncodeSetting(tags, TagCatalog.SettingPurpose, key));
+        await SaveCatalogSettingAsync(connection, transaction, CollectionImportReceipt.SettingId,
+            EncodeSetting(receipt, CollectionImportReceipt.Purpose, key));
         transaction.Commit();
     }
 

@@ -8,8 +8,20 @@ using Gallery.Core.Services;
 namespace Gallery.Core.Features.Collections;
 
 internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, VaultSession vaultSession,
-    CollectionSplitter splitter) : IGalleryCollections
+    CollectionSplitter splitter, CollectionImporter importer) : IGalleryCollections
 {
+    public Task<CollectionImportPending?> ReadPendingCollectionImportAsync() => importer.ReadPendingAsync();
+
+    public Task<CollectionImportSource> InspectCollectionImportAsync(string directory, string credential, bool useRecovery) =>
+        importer.InspectAsync(directory, credential, useRecovery);
+
+    public Task<CollectionImportPreview> PreviewCollectionImportAsync(string directory, string credential, bool useRecovery,
+        string collectionId, CollectionImportMode mode) => importer.PreviewAsync(directory, credential, useRecovery, collectionId, mode);
+
+    public Task<CollectionImportResult> ImportCollectionAsync(string directory, string credential, bool useRecovery,
+        string collectionId, CollectionImportMode mode, string previewVersion, IProgress<CollectionImportProgress>? progress = null) =>
+        importer.ImportAsync(directory, credential, useRecovery, collectionId, mode, previewVersion, progress);
+
     public Task<CollectionSplitResult> SplitCollectionAsync(string collectionId, string directory, string passphrase,
         string confirmation, IProgress<CollectionSplitProgress>? progress = null) =>
         splitter.SplitAsync(collectionId, directory, passphrase, confirmation, progress);

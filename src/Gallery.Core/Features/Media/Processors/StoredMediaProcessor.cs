@@ -76,4 +76,37 @@ internal static class StoredMediaProcessor
         var plain = await ReadAsync(path, imageId, key);
         CryptographicOperations.ZeroMemory(plain);
     }
+
+    internal static async Task VerifyContentAsync(ImageRecord record, byte[] key)
+    {
+        var plain = await ReadAsync(record, key);
+        try { VerifyContentHash(record, plain); }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    internal static async Task CopyEncryptedAsync(ImageRecord source, string targetId, string targetPath,
+        byte[] sourceKey, byte[] targetKey, bool verifyContentHash = false)
+    {
+        var plain = await ReadAsync(source, sourceKey);
+        byte[] encrypted;
+        try
+        {
+            if (verifyContentHash) VerifyContentHash(source, plain);
+            encrypted = VaultCrypto.Encrypt(plain, targetKey, $"image:{targetId}");
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+        await using (var file = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            await file.WriteAsync(encrypted);
+            file.Flush(flushToDisk: true);
+        }
+        await VerifyCiphertextAsync(targetPath, targetId, targetKey);
+    }
+
+    private static void VerifyContentHash(ImageRecord record, byte[] plain)
+    {
+        if (!Convert.ToHexString(SHA256.HashData(plain)).Equals(record.ContentSha256, StringComparison.OrdinalIgnoreCase))
+            throw new CryptographicException($"Stored media '{record.Name}' does not match its catalog fingerprint.");
+    }
 }

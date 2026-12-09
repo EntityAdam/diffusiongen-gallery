@@ -10,7 +10,7 @@ internal sealed partial class TursoGalleryStore
         IReadOnlyList<SavedView>? views, byte[] key) =>
         ExecuteAsync(key, connection => CommitCollectionCatalogAsync(connection, records, catalog, views));
 
-    public Task CommitCollectionSplitAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+    public Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key) => ExecuteAsync(key, async connection =>
     {
         using var transaction = connection.BeginTransaction();
@@ -20,6 +20,27 @@ internal sealed partial class TursoGalleryStore
         await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, remainingCatalog);
         transaction.Commit();
     });
+
+    public Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key) =>
+        ExecuteAsync(key, async connection =>
+        {
+            using var transaction = connection.BeginTransaction();
+            await foreach (var entry in newMedia)
+                await WriteImportEntryAsync(connection, transaction, entry, key);
+            await foreach (var edit in edits)
+            {
+                if (edit.Existing) await WriteRecordAsync(connection, transaction, edit.Record, RecordWriteMode.Update);
+                if (edit.Analysis is { } analysis)
+                    await UpsertVisionAnalysisAsync(connection, transaction, edit.Record.Id, analysis);
+                else if (edit.Existing)
+                    await NonQueryAsync(connection, "DELETE FROM vision_analysis WHERE image_id=$id", transaction, ("$id", edit.Record.Id));
+            }
+            if (catalog is not null) await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, catalog);
+            if (tags is not null) await UpsertSettingAsync(connection, transaction, TagCatalog.SettingId, tags);
+            await UpsertSettingAsync(connection, transaction, CollectionImportReceipt.SettingId, receipt);
+            transaction.Commit();
+        });
 
     private static async Task CommitCollectionCatalogAsync(DbConnection connection, IReadOnlyList<ImageRecord> records,
         CollectionCatalog catalog, IReadOnlyList<SavedView>? views)

@@ -20,4 +20,10 @@ public interface IGalleryCollections
     Task UndoCollectionChangeAsync(CollectionUndo undo);
     Task<CollectionSplitResult> SplitCollectionAsync(string collectionId, string directory, string passphrase,
         string confirmation, IProgress<CollectionSplitProgress>? progress = null);
+    Task<CollectionImportPending?> ReadPendingCollectionImportAsync();
+    Task<CollectionImportSource> InspectCollectionImportAsync(string directory, string credential, bool useRecovery);
+    Task<CollectionImportPreview> PreviewCollectionImportAsync(string directory, string credential, bool useRecovery,
+        string collectionId, CollectionImportMode mode);
+    Task<CollectionImportResult> ImportCollectionAsync(string directory, string credential, bool useRecovery,
+        string collectionId, CollectionImportMode mode, string previewVersion, IProgress<CollectionImportProgress>? progress = null);
 }
