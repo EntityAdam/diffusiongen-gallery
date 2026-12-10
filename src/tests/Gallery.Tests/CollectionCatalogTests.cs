@@ -17,7 +17,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task SplitMovesTheWholeCollectionToAnIndependentlyEncryptedGallery(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var source = fixture.Scope;
         var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
@@ -65,8 +65,9 @@ public sealed class CollectionCatalogTests
         Assert.True(File.Exists(other.StoredPath));
         Assert.Equal(png, await File.ReadAllBytesAsync(original));
 
-        using var target = GalleryScope.Create(result.Directory,
+        var target = GalleryScope.Create(result.Directory,
             new GalleryRuntimeOptions { StateDirectory = Path.Combine(parent, "shard-state") }, new HttpClient());
+        await using var targetCleanup = target.CloseOnDispose();
         await target.Vault.UnlockWithRecoveryPhraseAsync(result.RecoveryPhrase);
         var targetCatalog = await target.Collections.LoadCollectionCatalogAsync();
         Assert.Equal(collection.Id, Assert.Single(targetCatalog.Collections).Id);
@@ -85,7 +86,6 @@ public sealed class CollectionCatalogTests
         var destinationCiphertext = await File.ReadAllBytesAsync(movedActive.StoredPath);
         Assert.False(sourceCiphertext.SequenceEqual(destinationCiphertext));
         await target.Ingestion.VerifyImportedAsync(active.Id);
-        await target.Vault.CloseVaultAsync();
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task SplitWithMissingMediaLeavesSourceIntactAndCanRetryAtTheSameDestination(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var source = fixture.Scope;
         var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
@@ -126,7 +126,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task SplitWithContentHashMismatchLeavesSourceIntactAndCanRetry(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var source = fixture.Scope;
         var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
@@ -162,7 +162,7 @@ public sealed class CollectionCatalogTests
     [Fact]
     public async Task PublishedSplitRemainsOpenableWhenSourceRemovalRollsBack()
     {
-        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         var source = fixture.Scope;
         var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
@@ -190,17 +190,17 @@ public sealed class CollectionCatalogTests
         Assert.True(File.Exists(image.StoredPath));
         Assert.Equal(image.Id, Assert.Single(await source.Catalog.ListAsync()).Id);
         Assert.Equal(collection.Id, Assert.Single((await source.Collections.LoadCollectionCatalogAsync()).Collections).Id);
-        using var target = GalleryScope.Create(result.Directory,
+        var target = GalleryScope.Create(result.Directory,
             new GalleryRuntimeOptions { StateDirectory = Path.Combine(parent, "shard-state") }, new HttpClient());
+        await using var targetCleanup = target.CloseOnDispose();
         await target.Vault.UnlockWithPassphraseAsync(SplitPassphrase);
         await target.Ingestion.VerifyImportedAsync(image.Id);
-        await target.Vault.CloseVaultAsync();
     }
 
     [Fact]
     public async Task SplitRejectsExistingAndNestedDestinationsAndSupportsEmptyCollections()
     {
-        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         var source = fixture.Scope;
         var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
@@ -228,8 +228,8 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task CollectionCommandsUseTheSelectedVaultAfterSwitching(CatalogBackend backend)
     {
-        using var source = new ServiceFixture(backend);
-        using var destination = new ServiceFixture(backend);
+        await using var source = new ServiceFixture(backend);
+        await using var destination = new ServiceFixture(backend);
         await source.InitializeAsync();
         var sourceRoot = source.Scope.Vault.VaultRoot;
         var sourceCollection = await source.Scope.Collections.CreateCollectionAsync("Source");
@@ -260,8 +260,8 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task UndoCannotReplaceAnotherVaultsCollectionCatalog(CatalogBackend backend)
     {
-        using var source = new ServiceFixture(backend);
-        using var destination = new ServiceFixture(backend);
+        await using var source = new ServiceFixture(backend);
+        await using var destination = new ServiceFixture(backend);
         await source.InitializeAsync();
         await destination.InitializeAsync();
         var sourceCollection = await source.Scope.Collections.CreateCollectionAsync("Source");
@@ -279,7 +279,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task FailedDestinationMoveLeavesNoContainersAndExistingDestinationsAreReused(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             fixture.Scope.Collections.MoveMediaToDestinationAsync(["missing"], "New", "Set"));
@@ -301,7 +301,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task DestinationMoveIgnoresInvalidNamesWhenBothDestinationIdsAreProvided(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("Collection");
@@ -317,7 +317,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task EmptyHierarchySurvivesReopeningAndNamesAreUniqueWithinParents(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var first = await fixture.Scope.Collections.CreateCollectionAsync("Series");
         var other = await fixture.Scope.Collections.CreateCollectionAsync("Portraits");
         var set = await fixture.Scope.Collections.CreateSetAsync(first.Id, "Season 1");
@@ -335,7 +335,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task MovesReplaceOwnershipAndUndoPreservesLaterTagAndRatingEdits(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
         var a = await fixture.Scope.Collections.CreateCollectionAsync("A");var b = await fixture.Scope.Collections.CreateCollectionAsync("B");
         var sa = await fixture.Scope.Collections.CreateSetAsync(a.Id, "First");var sb = await fixture.Scope.Collections.CreateSetAsync(b.Id, "Second");
@@ -354,7 +354,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task DeleteCollectionReturnsMediaToInboxAndUndoRestoresHierarchy(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "safe", Rating = 4, IsFavorite = true });
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("Series");var set = await fixture.Scope.Collections.CreateSetAsync(collection.Id, "First");
@@ -372,7 +372,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task RenameAndSetMoveCascadeWithoutChangingTagsAndMissingBatchMemberRollsBack(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
         var a = await fixture.Scope.Collections.CreateCollectionAsync("Old");var b = await fixture.Scope.Collections.CreateCollectionAsync("Other");var set = await fixture.Scope.Collections.CreateSetAsync(a.Id, "First");
         await fixture.Scope.Collections.MoveMediaToSetAsync([image.Id], set.Id);
@@ -399,7 +399,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task UndoRenameRejectsSavedViewCollectionChangesMadeAfterRename(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("Old");
         await fixture.Scope.Settings.SaveViewAsync("Saved", new GalleryFilter { Collection = "Old" });
@@ -430,7 +430,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task LegacySingleMembershipMigratesAndAmbiguousMembershipIsPreservedForReview(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var one = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "one.png", "folder");
         var many = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4,4)), "many.png", "folder");
         await fixture.Scope.Records.UpdateAsync(one.Id, edit => edit with { Collections = ["Series"] });
@@ -447,7 +447,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task SequenceAndSetOrderingAreDeterministic(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var a = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "one.png", "folder");var b = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4,4)), "two.png", "folder");
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("Series");var first = await fixture.Scope.Collections.CreateSetAsync(collection.Id, "First");var second = await fixture.Scope.Collections.CreateSetAsync(collection.Id, "Second");
         await fixture.Scope.Collections.ReorderSetAsync(second.Id, -1);Assert.Equal(second.Id, (await fixture.Scope.Collections.LoadCollectionCatalogAsync()).Sets.OrderBy(set => set.Order).First().Id);
@@ -476,7 +476,7 @@ public sealed class CollectionCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task LegacyEditCannotBypassSingleDestinationAfterHierarchyIsInitialized(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
+        await using var fixture = new ServiceFixture(backend);await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "one.png", "folder");
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("Collection");
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { Collections = ["Other"] }));
@@ -485,7 +485,7 @@ public sealed class CollectionCatalogTests
         Assert.Equal(set.Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).SetId);
     }
 
-    private sealed class ServiceFixture : IDisposable
+    private sealed class ServiceFixture : IAsyncDisposable
     {
         private readonly string root = Path.Combine(TemporaryRoot(), "tag-library-" + Guid.NewGuid().ToString("N"));
         private static string TemporaryRoot()
@@ -497,10 +497,9 @@ public sealed class CollectionCatalogTests
         public ServiceFixture(CatalogBackend backend, HttpClient? client = null) => Scope = GalleryScope.Create(Path.Combine(root, "vault"),
             new GalleryRuntimeOptions { CatalogBackend = backend, StateDirectory = Path.Combine(root, "state") }, client ?? new HttpClient());
         public Task<string> InitializeAsync() => Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }

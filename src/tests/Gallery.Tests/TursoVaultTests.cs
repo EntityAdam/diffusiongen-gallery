@@ -17,7 +17,7 @@ public sealed class TursoVaultTests
     [Fact]
     public async Task Closing_a_vault_drains_catalog_operations_before_releasing_the_native_handle()
     {
-        using var fixture = new VaultFixture(CatalogBackend.Turso);
+        await using var fixture = new VaultFixture(CatalogBackend.Turso);
         var service = fixture.Scope;
         await service.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         await service.DriveOperations.PauseDriveOperationsAsync();
@@ -37,7 +37,7 @@ public sealed class TursoVaultTests
     [Fact]
     public async Task Catalog_relocation_drains_a_retained_connection_and_preserves_encrypted_media()
     {
-        using var fixture = new VaultFixture(CatalogBackend.Turso);
+        await using var fixture = new VaultFixture(CatalogBackend.Turso);
         var service = fixture.Scope;
         await service.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         await service.DriveOperations.PauseDriveOperationsAsync();
@@ -60,7 +60,7 @@ public sealed class TursoVaultTests
     [Fact]
     public async Task Turso_vault_supports_import_browse_edit_incremental_backup_restore_and_recovery()
     {
-        using var fixture = new VaultFixture(CatalogBackend.Turso);
+        await using var fixture = new VaultFixture(CatalogBackend.Turso);
         var service = fixture.Scope;
         var words = await service.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "Experimental");
         await service.DriveOperations.PauseDriveOperationsAsync();
@@ -272,10 +272,10 @@ public sealed class TursoVaultTests
     [Fact]
     public async Task Factory_routes_existing_formats_independently_of_new_vault_preference()
     {
-        using var sqlite = new VaultFixture(CatalogBackend.Sqlite);
+        await using var sqlite = new VaultFixture(CatalogBackend.Sqlite);
         await sqlite.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         Assert.IsType<GalleryStore>(new GalleryStoreFactory(CatalogBackend.Turso).Create(sqlite.VaultRoot));
-        using var turso = new VaultFixture(CatalogBackend.Turso);
+        await using var turso = new VaultFixture(CatalogBackend.Turso);
         await turso.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         Assert.IsType<TursoGalleryStore>(new GalleryStoreFactory(CatalogBackend.Sqlite).Create(turso.VaultRoot));
         using var header = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(turso.VaultRoot, "vault.json")));
@@ -353,17 +353,16 @@ public sealed class TursoVaultTests
         }
     }
 
-    private sealed class VaultFixture : IDisposable
+    private sealed class VaultFixture : IAsyncDisposable
     {
         public string Root { get; } = Path.Combine(TemporaryRoot(), "gallery-turso-vault-" + Guid.NewGuid().ToString("N"));
         public string VaultRoot => Path.Combine(Root, "vault");
         public GalleryScope Scope { get; }
         public VaultFixture(CatalogBackend backend) => Scope = GalleryScope.Create(VaultRoot,
             new GalleryRuntimeOptions { CatalogBackend = backend, StateDirectory = Path.Combine(Root, "state") }, new HttpClient());
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
         }
     }

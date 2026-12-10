@@ -171,7 +171,7 @@ public sealed class StructuredVisionTests
     [Fact]
     public async Task FirstPassWithCustomPromptAndEmptyCatalog_RequestsBothGalleryTagArrays()
     {
-        using var fixture = new Fixture(CatalogBackend.Sqlite);
+        await using var fixture = new Fixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         var image = await fixture.ImportAsync();
         var settings = Settings() with { SystemPrompt = "Describe the scene and its entities as JSON." };
@@ -210,7 +210,7 @@ public sealed class StructuredVisionTests
     [InlineData(false, false, "")]
     public async Task TagPolicy_IsIndependentOfModelAdherenceAndCatalogIsOmittedWhenDisabled(bool existing, bool novel, string expected)
     {
-        using var fixture = new Fixture(CatalogBackend.Sqlite);
+        await using var fixture = new Fixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         await fixture.Scope.Tags.AddTagAsync("Portrait"); // unused definitions must still be candidates
         var image = await fixture.ImportAsync();
@@ -242,7 +242,7 @@ public sealed class StructuredVisionTests
     [InlineData(CatalogBackend.Turso)]
     public async Task AcceptedAnalysis_RoundTripsSeparatelyBacksUpAndDeletesWithImage(CatalogBackend backend)
     {
-        using var fixture = new Fixture(backend);
+        await using var fixture = new Fixture(backend);
         var recovery = await fixture.InitializeAsync();
         var image = await fixture.ImportAsync();
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { UserDescription = "Manual notes", Tags = "keep", Rating = 3 });
@@ -293,7 +293,7 @@ public sealed class StructuredVisionTests
     [InlineData(CatalogBackend.Turso)]
     public async Task Approval_WhenCheckpointWriteFails_RollsBackAndCanBeRetriedAfterReopen(CatalogBackend backend)
     {
-        using var fixture = new Fixture(backend);
+        await using var fixture = new Fixture(backend);
         await fixture.InitializeAsync();
         var image = await fixture.ImportAsync();
         var result = await fixture.Scope.Vision.AnalyzeForDraftAsync(image.Id, Settings());
@@ -389,7 +389,7 @@ public sealed class StructuredVisionTests
     [Fact]
     public async Task StaleDraft_IsRejectedAndTagOnlyApprovalPreservesDescriptionAndAnalysis()
     {
-        using var fixture = new Fixture(CatalogBackend.Sqlite);
+        await using var fixture = new Fixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         var image = await fixture.ImportAsync();
         var result = await fixture.Scope.Vision.AnalyzeForDraftAsync(image.Id, Settings());
@@ -420,7 +420,7 @@ public sealed class StructuredVisionTests
             return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Document } } } })) };
         }
     }
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture : IAsyncDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "structured-vision-" + Guid.NewGuid().ToString("N"));
         public string VaultPath => Path.Combine(Root, "vault");
@@ -435,10 +435,9 @@ public sealed class StructuredVisionTests
         public IGalleryStore Store(string root) => backend == CatalogBackend.Sqlite ? new GalleryStore(Path.Combine(root, "gallery.db")) : new Gallery.Core.Infrastructure.Persistence.Turso.TursoGalleryStore(Path.Combine(root, "gallery.db"));
         public Task<string> InitializeAsync() => Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         public Task<ImageRecord> ImportAsync() => Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "scene.png", "test");
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             Handler.Dispose();
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
         }

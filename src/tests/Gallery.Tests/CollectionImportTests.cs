@@ -19,7 +19,7 @@ public sealed class CollectionImportTests
     public async Task ImportConsumesOnlyTheSelectedCollectionAndAppliesTheChosenDuplicatePolicy(
         CollectionImportMode mode, CatalogBackend sourceBackend, CatalogBackend targetBackend)
     {
-        using var fixture = new ImportFixture(sourceBackend, targetBackend);
+        await using var fixture = new ImportFixture(sourceBackend, targetBackend);
         await fixture.InitializeAsync();
         var source = fixture.Source;
         var target = fixture.Target;
@@ -114,7 +114,7 @@ public sealed class CollectionImportTests
     [Fact]
     public async Task CollisionOrStalePreviewLeavesBothGalleriesIntact()
     {
-        using var fixture = new ImportFixture();
+        await using var fixture = new ImportFixture();
         await fixture.InitializeAsync();
         var collection = await fixture.Source.Collections.CreateCollectionAsync("Series");
         await fixture.Source.Collections.CreateSetAsync(collection.Id, "Empty set");
@@ -134,7 +134,7 @@ public sealed class CollectionImportTests
     [Fact]
     public async Task FailedDestinationCommitRollsBackRecordsAndFilesBeforeConsumingSource()
     {
-        using var fixture = new ImportFixture();
+        await using var fixture = new ImportFixture();
         await fixture.InitializeAsync();
         var (collection, image) = await PrepareOneAsync(fixture);
         await ExecuteSqlAsync(fixture.TargetRoot, """
@@ -159,7 +159,7 @@ public sealed class CollectionImportTests
     [InlineData(true, CatalogBackend.Turso)]
     public async Task CleanupResumesFromCommittedReceiptAfterReopenOrRelocation(bool relocate, CatalogBackend targetBackend)
     {
-        using var fixture = new ImportFixture(targetBackend: targetBackend);
+        await using var fixture = new ImportFixture(targetBackend: targetBackend);
         await fixture.InitializeAsync();
         var (collection, sourceImage) = await PrepareOneAsync(fixture);
         await ExecuteSqlAsync(fixture.SourceRoot, """
@@ -212,7 +212,7 @@ public sealed class CollectionImportTests
     [Fact]
     public async Task RetryClearsReceiptWhenSourceRemovalAlreadyCommitted()
     {
-        using var fixture = new ImportFixture();
+        await using var fixture = new ImportFixture();
         await fixture.InitializeAsync();
         var (collection, sourceImage) = await PrepareOneAsync(fixture);
         await ExecuteSqlAsync(fixture.TargetRoot, """
@@ -304,7 +304,7 @@ public sealed class CollectionImportTests
         await command.ExecuteNonQueryAsync();
     }
 
-    private sealed class ImportFixture : IDisposable
+    private sealed class ImportFixture : IAsyncDisposable
     {
         public string Root { get; } = Directory.CreateTempSubdirectory("gallery-collection-import-").FullName;
         public string SourceRoot => Path.Combine(Root, "source");
@@ -334,12 +334,9 @@ public sealed class CollectionImportTests
         private static GalleryScope CreateScope(string root, CatalogBackend backend) =>
             GalleryScope.Create(root, new GalleryRuntimeOptions { StateDirectory = root + "-state", CatalogBackend = backend }, new HttpClient());
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Source.Dispose();
-            Target.Dispose();
-            Source.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
-            Target.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Task.WhenAll(Source.CloseAndDisposeAsync(), Target.CloseAndDisposeAsync());
             Directory.Delete(Root, recursive: true);
         }
     }

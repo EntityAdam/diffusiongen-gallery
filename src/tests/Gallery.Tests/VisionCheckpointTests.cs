@@ -605,14 +605,16 @@ public sealed class VisionCheckpointTests
         var options = new GalleryRuntimeOptions { CatalogBackend = backend, StateDirectory = root + "-state" };
         try
         {
-            using (var gallery = GalleryScope.Create(root, options, new HttpClient()))
             {
+                var gallery = GalleryScope.Create(root, options, new HttpClient());
+                await using var galleryCleanup = gallery.CloseOnDispose();
                 await gallery.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
                 var checkpoint = await gallery.Vision.OpenVisionCheckpointAsync();
                 Assert.False(checkpoint.State.AutoAcceptVisionAnalysis);
                 await checkpoint.UpdateAsync(state => state with { AutoAcceptVisionAnalysis = true });
             }
-            using var reopened = GalleryScope.Create(root, options, new HttpClient());
+            var reopened = GalleryScope.Create(root, options, new HttpClient());
+            await using var reopenedCleanup = reopened.CloseOnDispose();
             await reopened.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
             Assert.True((await reopened.Vision.OpenVisionCheckpointAsync()).State.AutoAcceptVisionAnalysis);
         }

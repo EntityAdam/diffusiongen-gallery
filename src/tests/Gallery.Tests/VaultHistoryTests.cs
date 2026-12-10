@@ -98,7 +98,8 @@ public sealed class VaultHistoryTests : IDisposable
     {
         var source = Path.Combine(root, "source");
         var options = new GalleryRuntimeOptions { StateDirectory = Path.Combine(root, "state") };
-        using var gallery = GalleryScope.Create(source, options, new HttpClient());
+        var gallery = GalleryScope.Create(source, options, new HttpClient());
+        await using var galleryCleanup = gallery.CloseOnDispose();
         await gallery.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "Source gallery");
         var collection = await gallery.Collections.CreateCollectionAsync("Shard gallery");
 
@@ -119,7 +120,8 @@ public sealed class VaultHistoryTests : IDisposable
     {
         var first = Path.Combine(root, "first");
         var options = new GalleryRuntimeOptions { StateDirectory = Path.Combine(root, "state") };
-        using var gallery = GalleryScope.Create(first, options, new HttpClient());
+        var gallery = GalleryScope.Create(first, options, new HttpClient());
+        await using var galleryCleanup = gallery.CloseOnDispose();
         await gallery.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "First gallery");
         var second = Path.Combine(first, "second");
         await gallery.Vault.SelectNewVaultAsync(second);

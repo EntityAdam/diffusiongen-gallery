@@ -153,7 +153,7 @@ public sealed class UiConsistencyTests
     [Fact]
     public async Task QuickFilters_SaveAnEncryptedSnapshotAndClearOnLock()
     {
-        using var vault = new TestVault();
+        await using var vault = new TestVault();
         await vault.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         await using var fixture = ComponentRenderFixture.Create(vault.Scope);
         var (host, root) = await Render<Home>(fixture, new());

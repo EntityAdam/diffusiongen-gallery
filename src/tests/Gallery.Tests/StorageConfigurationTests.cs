@@ -36,8 +36,9 @@ public sealed class StorageConfigurationTests
 
         // Act - reopen the persisted catalog through a fresh public boundary
         await fixture.Scope.Vault.CloseVaultAsync();
-        using var reopened = GalleryScope.Create(fixture.Root,
+        var reopened = GalleryScope.Create(fixture.Root,
             new GalleryRuntimeOptions { StateDirectory = fixture.Root + "-state" }, new HttpClient());
+        await using var reopenedCleanup = reopened.CloseOnDispose();
         await reopened.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
 
         // Assert - gather the setting from the new service instance

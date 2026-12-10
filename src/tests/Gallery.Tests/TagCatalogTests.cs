@@ -20,7 +20,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task Rename_PreservesOtherSelectedTagsAndDeduplicatesMergedSavedFilters(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         await fixture.Scope.Tags.AddTagAsync("old");
         await fixture.Scope.Tags.AddTagAsync("target");
@@ -38,7 +38,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task UnusedTags_AreIndependentOfMediaAndSurviveReopening(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         await Task.WhenAll(fixture.Scope.Tags.AddTagAsync("Cinematic"), fixture.Scope.Tags.AddTagAsync("Landscapes"));
         await fixture.Scope.Tags.AddTagAsync("cinematic");
@@ -56,7 +56,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task Rename_MergesEveryAssignmentAndSavedFilter_DeleteRemovesAssignmentsOnly(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var first = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "first.png", "folder");
         var second = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4, 4)), "second.png", "folder");
@@ -102,7 +102,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task RecordEditorRejectsNewTagNamesOutsideTheSharedContract(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
 
@@ -120,7 +120,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso, true)]
     public async Task InvalidCsvDoesNotInitializeCatalogOrChangeRecordsAndViews(CatalogBackend backend, bool defaultCatalog)
     {
-        using var fixture = new SnapshotFixture(backend);
+        await using var fixture = new SnapshotFixture(backend);
         await fixture.InitializeAsync(defaultCatalog);
         var image = await fixture.AddRecordAsync();
         await fixture.Store.SaveViewAsync("Saved", new GalleryFilter { Tag = "legacy" }, fixture.Key);
@@ -141,7 +141,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso, true)]
     public async Task InvalidEditDoesNotInitializeCatalogOrChangeRecord(CatalogBackend backend, bool defaultCatalog)
     {
-        using var fixture = new SnapshotFixture(backend);
+        await using var fixture = new SnapshotFixture(backend);
         await fixture.InitializeAsync(defaultCatalog);
         var image = await fixture.AddRecordAsync();
 
@@ -158,7 +158,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task EmptyCsvInitializesMissingCatalog(CatalogBackend backend)
     {
-        using var fixture = new SnapshotFixture(backend);
+        await using var fixture = new SnapshotFixture(backend);
         await fixture.InitializeAsync(false);
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("tag\n"));
 
@@ -175,7 +175,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task CsvImportReconcilesUninitializedCatalogAndCommitsNewNames(CatalogBackend backend)
     {
-        using var fixture = new SnapshotFixture(backend);
+        await using var fixture = new SnapshotFixture(backend);
         await fixture.InitializeAsync(false);
         await fixture.AddRecordAsync();
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("tag\nlegacy\nnew\n"));
@@ -192,7 +192,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task ValidEditCommitsRecordAndReconciledUninitializedCatalog(CatalogBackend backend)
     {
-        using var fixture = new SnapshotFixture(backend);
+        await using var fixture = new SnapshotFixture(backend);
         await fixture.InitializeAsync(false);
         var image = await fixture.AddRecordAsync();
 
@@ -262,7 +262,7 @@ public sealed class TagCatalogTests
     public async Task VisionReceivesAllRegisteredTagsIncludingUnusedAndOtherMediaTags()
     {
         using var handler = new CaptureHandler();
-        using var fixture = new ServiceFixture(CatalogBackend.Sqlite, new HttpClient(handler));
+        await using var fixture = new ServiceFixture(CatalogBackend.Sqlite, new HttpClient(handler));
         await fixture.InitializeAsync();
         var first = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "first.png", "folder");
         var other = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4, 4)), "other.png", "folder");
@@ -290,7 +290,7 @@ public sealed class TagCatalogTests
     [InlineData("one\ntwo")]
     public async Task InvalidTagNames_DoNotChangeTheCatalog(string name)
     {
-        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Tags.AddTagAsync(name));
         Assert.Empty(await fixture.Scope.Tags.LoadTagCatalogAsync());
@@ -301,7 +301,7 @@ public sealed class TagCatalogTests
     [InlineData(CatalogBackend.Turso)]
     public async Task CsvImportAndExport_RoundTripDefinitionsPreserveAssignmentsAndSkipDuplicates(CatalogBackend backend)
     {
-        using var fixture = new ServiceFixture(backend);
+        await using var fixture = new ServiceFixture(backend);
         await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "Existing", Rating = 4 });
@@ -349,7 +349,7 @@ public sealed class TagCatalogTests
     [InlineData("")]
     public async Task InvalidTagCsv_DoesNotImportAnyRows(string csv)
     {
-        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         await fixture.Scope.Tags.AddTagAsync("Keep");
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(csv));
@@ -362,7 +362,7 @@ public sealed class TagCatalogTests
     [Fact]
     public async Task TagCsv_RejectsInvalidEncodingAndOversizedFilesAndAcceptsAnEmptyCatalog()
     {
-        using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
+        await using var fixture = new ServiceFixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync();
         using var invalid = new MemoryStream([.. Encoding.UTF8.GetBytes("tag\n"), 0xff]);
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Tags.ImportTagsCsvAsync(invalid));
@@ -381,7 +381,7 @@ public sealed class TagCatalogTests
     [Fact]
     public async Task TagCsvExport_AcceptsLimitAndRejectsOneAdditionalUtf8Byte()
     {
-        using var fixture = new SnapshotFixture(CatalogBackend.Sqlite);
+        await using var fixture = new SnapshotFixture(CatalogBackend.Sqlite);
         await fixture.InitializeAsync(false);
         var names = Enumerable.Range(0, 100824)
             .Select(index => $"{index:D6}{new string('a', 94)}")
@@ -410,7 +410,7 @@ public sealed class TagCatalogTests
         Assert.Equal(names.Length, (await fixture.Scope.Tags.LoadTagNamesAsync()).Count);
     }
 
-    private sealed class SnapshotFixture : IDisposable
+    private sealed class SnapshotFixture : IAsyncDisposable
     {
         private readonly string root = Path.Combine(Path.GetTempPath(), "tag-snapshot-" + Guid.NewGuid().ToString("N"));
         private readonly VaultSession session = new();
@@ -452,10 +452,9 @@ public sealed class TagCatalogTests
             else Assert.Null(catalog);
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             CryptographicOperations.ZeroMemory(Key);
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
@@ -472,7 +471,7 @@ public sealed class TagCatalogTests
         }
     }
 
-    private sealed class ServiceFixture : IDisposable
+    private sealed class ServiceFixture : IAsyncDisposable
     {
         private readonly string root = Path.Combine(TemporaryRoot(), "tag-library-" + Guid.NewGuid().ToString("N"));
         private static string TemporaryRoot()
@@ -484,10 +483,9 @@ public sealed class TagCatalogTests
         public ServiceFixture(CatalogBackend backend, HttpClient? client = null) => Scope = GalleryScope.Create(Path.Combine(root, "vault"),
             new GalleryRuntimeOptions { CatalogBackend = backend, StateDirectory = Path.Combine(root, "state") }, client ?? new HttpClient());
         public Task<string> InitializeAsync() => Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
