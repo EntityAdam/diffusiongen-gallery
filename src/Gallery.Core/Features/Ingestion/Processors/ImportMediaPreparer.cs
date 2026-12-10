@@ -26,8 +26,6 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
     private const string ImagesStorageDirectoryName = "images";
     private const int ThumbnailMaxDimensionPixels = 384;
 
-    public const long MaxFileBytes = 50 * 1024 * 1024;
-    public const long MaxVideoBytes = 256 * 1024 * 1024;
     public bool VideoToolsAvailable => videoTools?.IsAvailable == true;
 
     public static async Task<PreparedImport> PrepareImageAsync(

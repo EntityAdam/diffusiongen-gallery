@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Gallery.Core.Features.Ingestion.Processors;
 using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Models;
 
@@ -10,7 +9,7 @@ internal static class StoredMediaProcessor
     internal const string EncryptedPngExtension = ".dpng";
     internal const string EncryptedMp4Extension = ".dmp4";
     private const long MaximumUnclassifiedEnvelopeBytes =
-        ImportMediaPreparer.MaxVideoBytes + VaultCrypto.EnvelopeHeaderSizeBytes;
+        MediaSizeLimits.MaxVideoBytes + VaultCrypto.EnvelopeHeaderSizeBytes;
 
     public static string RelativePath(ImageRecord record)
     {
@@ -25,7 +24,7 @@ internal static class StoredMediaProcessor
 
     public static Task<byte[]> ReadAsync(ImageRecord record, byte[] key) =>
         ReadAsync(record.StoredPath, record.Id, key,
-            (record.IsVideo ? ImportMediaPreparer.MaxVideoBytes : ImportMediaPreparer.MaxFileBytes)
+            (record.IsVideo ? MediaSizeLimits.MaxVideoBytes : MediaSizeLimits.MaxImageBytes)
             + VaultCrypto.EnvelopeHeaderSizeBytes);
 
     public static Task<byte[]> ReadAsync(string path, string imageId, byte[] key) =>

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Gallery.Core.Features.Ingestion;
-using Gallery.Core.Features.Ingestion.Processors;
+using Gallery.Core.Features.Media;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
 using Gallery.Stress.Cli;
@@ -72,14 +72,14 @@ internal static class LargeImageSuiteCommand
                 var path = Path.Combine(staging, index.ToString("D6") + ".png");
                 var png = await SyntheticPngWriter.WriteAsync(path,
                     options.Int("seed", 42), index, distribution, cancellationToken: token);
-                for (var retry = 0; png.Bytes > ImportMediaPreparer.MaxFileBytes && retry < 2; retry++)
+                for (var retry = 0; png.Bytes > MediaSizeLimits.MaxImageBytes && retry < 2; retry++)
                 {
                     // The L5 tolerance must never cross the production 50 MiB import ceiling.
                     var adjusted = (long)(distribution.MaxBytes * (retry == 0 ? .96 : .92));
                     png = await SyntheticPngWriter.WriteAsync(path, options.Int("seed", 42), index,
                         new SizeDistribution(adjusted, adjusted, tier.Width, tier.Height), cancellationToken: token);
                 }
-                if (png.Bytes > ImportMediaPreparer.MaxFileBytes || Math.Abs(png.Bytes - distribution.MaxBytes) > distribution.MaxBytes * .10)
+                if (png.Bytes > MediaSizeLimits.MaxImageBytes || Math.Abs(png.Bytes - distribution.MaxBytes) > distribution.MaxBytes * .10)
                     throw new InvalidOperationException("Generated tier image exceeded its size tolerance or the production import ceiling.");
                 generatedBytes += png.Bytes;
             }
@@ -253,7 +253,7 @@ internal static class LargeImageSuiteCommand
                     using var image = new Image<Rgb24>(1, 1);
                     await image.SaveAsPngAsync(path, token);
                     await using var file = new FileStream(path, FileMode.Open, FileAccess.Write);
-                    file.SetLength(ImportMediaPreparer.MaxFileBytes + 1);
+                    file.SetLength(MediaSizeLimits.MaxImageBytes + 1);
                 }
                 else
                 {
