@@ -116,7 +116,7 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
             await galleryStore.CommitCollectionCatalogAsync(changedRecords, nextCatalog, savedViewRename?.Views, key.Bytes);
             var undo = BuildUndo(galleryStore, beforeCatalog, nextCatalog, records, changedRecords, renamedCollectionId,
                 savedViewRename?.Changes ?? []);
-            return new(nextCatalog, undo);
+            return new(nextCatalog, undo) { ChangedRecords = [.. changedRecords] };
         }
         finally { galleryStore.Gate.Release(); }
     }
@@ -307,13 +307,13 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         return (catalog, ordered.Select((image, index) => image with { SetOrder = index }).ToArray());
     });
 
-    public async Task UndoCollectionChangeAsync(CollectionUndo undo)
+    public async Task<CollectionMutation> UndoCollectionChangeAsync(CollectionUndo undo)
     {
         var resourceIdentity = undo.ResourceIdentity
             ?? throw new InvalidOperationException("This collection change was not issued by an active gallery.");
         if (undo.RenamedCollectionId is not null && undo.RenamedViewChanges is null)
             throw new InvalidOperationException("This collection rename does not contain its saved-view changes.");
-        await MutateCollectionsAsync((catalog, records) =>
+        return await MutateCollectionsAsync((catalog, records) =>
         {
             if (catalog.Revision != undo.ExpectedRevision) throw new InvalidOperationException("Organization changed since this action. Refresh before making another move.");
             var placementsToRestoreByMediaId = undo.BeforeMedia.ToDictionary(image => image.Id);

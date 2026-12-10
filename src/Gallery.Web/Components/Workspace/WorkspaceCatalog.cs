@@ -87,17 +87,35 @@ public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalo
 
     public Task UpdateAsync(ImageRecord updated) => UpdateAsync([updated], reloadThumbnails: false);
 
-    internal async Task UpdateAsync(IReadOnlyList<ImageRecord> updated, bool reloadThumbnails)
+    public Task ApplyCollectionMutationAsync(CollectionMutation mutation) =>
+        UpdateAsync(mutation.ChangedRecords, reloadThumbnails: false, collections: mutation.Catalog);
+
+    internal Task UpdateAsync(IReadOnlyList<ImageRecord> updated, bool reloadThumbnails) =>
+        UpdateAsync(updated, reloadThumbnails, collections: null);
+
+    private async Task UpdateAsync(IReadOnlyList<ImageRecord> updated, bool reloadThumbnails, CollectionCatalog? collections)
     {
-        if (!CanRead || updated.Count == 0) return;
+        if (!CanRead || (updated.Count == 0 && collections is null)) return;
+        if (updated.Count > 0) ApplyRecordUpdates(updated);
+        if (collections is not null) Collections = collections;
+        if (IsPartial) StartLoad();
+        var revision = generation;
+        if (collections is not null) await NotifyAsync(revision);
+        if (updated.Count > 0) await NotifyRecordsAsync(updated, reloadThumbnails, revision);
+    }
+
+    private void ApplyRecordUpdates(IReadOnlyList<ImageRecord> updated)
+    {
         Tags = AllTags.Concat(updated.SelectMany(image => SplitTags(image.Tags))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var edits = updated.ToDictionary(image => image.Id);
         Images = Images.Select(image => edits.GetValueOrDefault(image.Id, image)).ToArray();
         var updatedIndex = ImagesById.ToDictionary(pair => pair.Key, pair => pair.Value);
         foreach (var image in updated) updatedIndex[image.Id] = image;
         ImagesById = updatedIndex;
-        if (IsPartial) StartLoad();
-        var revision = generation;
+    }
+
+    private async Task NotifyRecordsAsync(IReadOnlyList<ImageRecord> updated, bool reloadThumbnails, long revision)
+    {
         if (RecordsChanged is not { } handlers) return;
         foreach (Func<IReadOnlyList<ImageRecord>, bool, Task> handler in handlers.GetInvocationList())
         {

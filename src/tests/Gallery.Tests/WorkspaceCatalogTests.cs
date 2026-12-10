@@ -6,6 +6,36 @@ namespace Gallery.Tests;
 public sealed class WorkspaceCatalogTests
 {
     [Fact]
+    public async Task OrganizationMoveAndUndoPublishRecordsWithTheirHierarchy()
+    {
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        var scope = vault.Scope;
+        var image = await scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
+        using var catalog = new WorkspaceCatalog(scope.Vault, scope.Catalog, scope.Collections, scope.Tags, NullLogger.Instance, action => action());
+        await catalog.ReloadAsync();
+        var published = new List<string>();
+        catalog.RecordsChanged += (records, _) =>
+        {
+            var committed = Assert.Single(records);
+            Assert.Same(committed, catalog.ImagesById[image.Id]);
+            Assert.Same(committed, Assert.Single(catalog.Images));
+            published.Add(catalog.Collections.PathOf(committed));
+            return Task.CompletedTask;
+        };
+
+        var move = await scope.Collections.MoveMediaToDestinationAsync([image.Id], "Series", "Set");
+        await catalog.ApplyCollectionMutationAsync(move);
+        await scope.Records.UpdateAsync(image.Id, edit => edit with { Rating = 4 });
+        var undo = await scope.Collections.UndoCollectionChangeAsync(move.Undo);
+        await catalog.ApplyCollectionMutationAsync(undo);
+
+        Assert.Equal(new[] { "Series / Set", "Unorganized" }, published);
+        Assert.Empty(catalog.Collections.Collections);
+        Assert.Equal(4, catalog.ImagesById[image.Id].Rating);
+    }
+
+    [Fact]
     public async Task InitialPageLoadsInBackgroundAndPublishesTheFullCatalog()
     {
         using var vault = new TestVault();

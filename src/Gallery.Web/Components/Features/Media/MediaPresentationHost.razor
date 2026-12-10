@@ -19,7 +19,7 @@
 {
     <FullscreenViewer KnownTags="Catalog.AllTags" Images="State.ViewerImages" InitialId="@State.ViewerInitialId" InitialPreview="@State.ViewerInitialPreview"
                       ReviewMode="State.ReviewMode" OrderedGallery="State.OrderedGalleryViewer" OnClose="CloseViewerAsync"
-                      OnImageChanged="Catalog.UpdateAsync" OnImagesChanged="UpdateImagesAsync"
+                      OnImageChanged="Catalog.UpdateAsync" OnCollectionChanged="Catalog.ApplyCollectionMutationAsync"
                       Suggestions="Suggestions" ApproveSuggestion="Analysis.ApproveAsync" DismissSuggestion="Analysis.DismissAsync" />
 }
 
@@ -59,7 +59,6 @@
     }
 
     private async Task CloseDetail() { State.CloseDetail(); await Changed.InvokeAsync(); }
-    private Task UpdateImagesAsync(IReadOnlyList<ImageRecord> records) => Catalog.UpdateAsync(records, reloadThumbnails: false);
 
     private Task CloseViewerAsync((string Id, int Index) position)
     {

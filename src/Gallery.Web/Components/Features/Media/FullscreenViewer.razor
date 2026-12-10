@@ -2,7 +2,6 @@
 @using Gallery.Web.Components.Features.Tags
 @using Gallery.Web.Components.Features.Vision
 @implements IAsyncDisposable
-@inject IGalleryCatalog GalleryCatalog
 @inject IGalleryMedia GalleryMedia
 @inject IGalleryRecordEditor GalleryRecords
 @inject OrganizationHistory OrganizationHistory
@@ -103,7 +102,7 @@
     [Parameter] public string InitialId { get; set; } = "";
     [Parameter] public EventCallback<(string Id, int Index)> OnClose { get; set; }
     [Parameter] public EventCallback<ImageRecord> OnImageChanged { get; set; }
-    [Parameter] public EventCallback<IReadOnlyList<ImageRecord>> OnImagesChanged { get; set; }
+    [Parameter] public EventCallback<CollectionMutation> OnCollectionChanged { get; set; }
     [Parameter] public bool OrderedGallery { get; set; }
     [Parameter] public bool ReviewMode { get; set; }
     [Parameter] public IReadOnlyDictionary<string, OrganizationSuggestion> Suggestions { get; set; } = new Dictionary<string, OrganizationSuggestion>();
@@ -356,31 +355,20 @@
     private async Task CollectionMovedAsync(CollectionMutation result)
     {
         OrganizationHistory.Record(result.Undo);
-        var current = (await GalleryCatalog.ListAsync()).First(image => image.Id == Current.Id);
-        latestImagesById[current.Id] = current;
-        await OnImageChanged.InvokeAsync(current);
+        await ApplyCollectionMutationAsync(result);
         quickEdit = null;
     }
     private Task UndoCollectionAsync() => RunAsync(async () =>
     {
-        if (OrganizationHistory.Current is not { } undo) return;
-        await OrganizationHistory.UndoAsync();
-        if (OrderedGallery)
-        {
-            var ids = undo.BeforeMedia.Select(media => media.Id).Concat(undo.AfterMedia.Select(media => media.Id)).Distinct();
-            var changed = await GalleryCatalog.ReloadRecordsAsync(ids);
-            foreach (var updated in changed) latestImagesById[updated.Id] = updated;
-            await OnImagesChanged.InvokeAsync(changed);
-            return;
-        }
-        var records = (await GalleryCatalog.ListAsync()).ToDictionary(image => image.Id);
-        foreach (var image in Images)
-        {
-            if (!records.TryGetValue(image.Id, out var updated)) continue;
-            latestImagesById[image.Id] = updated;
-            await OnImageChanged.InvokeAsync(updated);
-        }
+        if (await OrganizationHistory.UndoAsync() is { } mutation)
+            await ApplyCollectionMutationAsync(mutation);
     });
+    private Task ApplyCollectionMutationAsync(CollectionMutation mutation)
+    {
+        foreach (var updated in mutation.ChangedRecords)
+            latestImagesById[updated.Id] = updated;
+        return OnCollectionChanged.InvokeAsync(mutation);
+    }
     private Task SaveQuickEditAsync(TagEdit edit) => RunAsync(async () =>
     {
         if (quickEdit != "tag") return;
