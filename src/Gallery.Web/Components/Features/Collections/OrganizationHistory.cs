@@ -22,15 +22,16 @@ public sealed class OrganizationHistory(IGalleryCollections gallery)
         Changed?.Invoke();
     }
 
-    public async Task UndoAsync()
+    public async Task<CollectionMutation?> UndoAsync()
     {
-        if (IsBusy || Current is not { } undo) return;
+        if (IsBusy || Current is not { } undo) return null;
         IsBusy = true;
         Changed?.Invoke();
         try
         {
-            await gallery.UndoCollectionChangeAsync(undo);
+            var mutation = await gallery.UndoCollectionChangeAsync(undo);
             if (ReferenceEquals(Current, undo)) Clear();
+            return mutation;
         }
         finally
         {

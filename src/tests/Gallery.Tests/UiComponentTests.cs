@@ -778,7 +778,12 @@ public sealed class UiComponentTests
             builder.AddAttribute(2, nameof(FullscreenViewer.ReviewMode), ReviewMode);
             builder.AddAttribute(3, nameof(FullscreenViewer.OnImageChanged), EventCallback.Factory.Create<ImageRecord>(this,
                 value => Changed?.Invoke(value)));
-            builder.AddComponentReferenceCapture(4, instance => Capture?.Invoke((FullscreenViewer)instance));
+            builder.AddAttribute(4, nameof(FullscreenViewer.OnCollectionChanged), EventCallback.Factory.Create<CollectionMutation>(this,
+                mutation =>
+                {
+                    foreach (var record in mutation.ChangedRecords) Changed?.Invoke(record);
+                }));
+            builder.AddComponentReferenceCapture(5, instance => Capture?.Invoke((FullscreenViewer)instance));
             builder.CloseComponent();
         }
     }

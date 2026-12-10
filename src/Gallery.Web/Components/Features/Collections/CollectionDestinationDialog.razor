@@ -38,15 +38,17 @@
     private MediaSet? suggestedSet;
     private string suggestionNotice = "";
     private CollectionCatalog catalog = CollectionCatalog.Empty;
-    private IReadOnlyList<ImageRecord> allMedia = [];
+    private IReadOnlyDictionary<string, int> collectionCounts = new Dictionary<string, int>();
+    private IReadOnlyDictionary<string, Dictionary<string, int>> setCountsByCollection = new Dictionary<string, Dictionary<string, int>>();
+    private static readonly IReadOnlyDictionary<string, int> EmptyCounts = new Dictionary<string, int>();
     private string collectionName = "", setName = "", error = "";
     private bool loading = true, working;
     private CollectionDefinition? Collection => catalog.Collections.FirstOrDefault(item => item.Name.Equals(collectionName.Trim(), StringComparison.OrdinalIgnoreCase));
     private IEnumerable<MediaSet> Sets => catalog.Sets.Where(item => item.CollectionId == Collection?.Id);
     private MediaSet? Set => Sets.FirstOrDefault(item => item.Name.Equals(setName.Trim(), StringComparison.OrdinalIgnoreCase));
-    private IReadOnlyDictionary<string, int> CollectionCounts => catalog.Collections.ToDictionary(item => item.Name,
-        item => allMedia.Count(image => catalog.Sets.Any(set => set.CollectionId == item.Id && set.Id == image.SetId)));
-    private IReadOnlyDictionary<string, int> SetCounts => Sets.ToDictionary(item => item.Name, item => allMedia.Count(image => image.SetId == item.Id));
+    private IReadOnlyDictionary<string, int> CollectionCounts => collectionCounts;
+    private IReadOnlyDictionary<string, int> SetCounts => Collection is { } collection
+        && setCountsByCollection.TryGetValue(collection.Id, out var counts) ? counts : EmptyCounts;
     private string CurrentLocation => Images.Select(catalog.PathOf).Distinct().Take(2).ToArray() is var paths && paths.Length == 1 ? paths[0] : "Multiple locations";
     protected override async Task OnInitializedAsync()
     {
@@ -61,7 +63,17 @@
     private async Task LoadAsync()
     {
         loading = true; error = "";
-        try { catalog = await GalleryCollections.LoadCollectionCatalogAsync();allMedia = await GalleryCatalog.ListAsync(); }
+        try
+        {
+            var hierarchy = await GalleryCollections.LoadCollectionCatalogAsync();
+            var media = await GalleryCatalog.ListAsync();
+            var index = CollectionBrowsingIndex.Create(hierarchy, media, includeTrash: true);
+            collectionCounts = hierarchy.Collections.ToDictionary(collection => collection.Name,
+                collection => index.MediaByCollection[collection.Id].Count());
+            setCountsByCollection = index.SetsByCollection.ToDictionary(sets => sets.Key,
+                sets => sets.ToDictionary(set => set.Name, set => index.MediaBySet[set.Id].Count()));
+            catalog = hierarchy;
+        }
         catch (Exception exception) { error = exception.Message; }
         finally { loading = false; }
     }

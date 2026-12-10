@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using Gallery.Core.Features.Vaults;
+using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Infrastructure.Persistence;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
@@ -117,6 +119,44 @@ public sealed class CollectionCatalogTests
         var result = await source.Collections.SplitCollectionAsync(collection.Id, destination, SplitPassphrase, SplitPassphrase);
         Assert.True(result.RemovedFromSource, result.Warning);
         Assert.Empty(await source.Catalog.ListAsync());
+    }
+
+    [Theory]
+    [InlineData(CatalogBackend.Sqlite)]
+    [InlineData(CatalogBackend.Turso)]
+    public async Task SplitWithContentHashMismatchLeavesSourceIntactAndCanRetry(CatalogBackend backend)
+    {
+        using var fixture = new ServiceFixture(backend);
+        await fixture.InitializeAsync();
+        var source = fixture.Scope;
+        var parent = Path.GetDirectoryName(source.Vault.VaultRoot)!;
+        var destination = Path.Combine(parent, "shard");
+        var image = await source.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", parent);
+        var collection = await source.Collections.CreateCollectionAsync("Series");
+        var set = await source.Collections.CreateSetAsync(collection.Id, "Set");
+        await source.Collections.MoveMediaToSetAsync([image.Id], set.Id);
+        var originalCiphertext = await File.ReadAllBytesAsync(image.StoredPath);
+        var key = await new VaultStore(source.Vault.VaultRoot).UnlockWithPassphraseAsync(TestVault.Passphrase);
+        try
+        {
+            var differentImage = GalleryTests.MakePng(18, 24);
+            await File.WriteAllBytesAsync(image.StoredPath, VaultCrypto.Encrypt(differentImage, key, $"image:{image.Id}"));
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+
+        var error = await Assert.ThrowsAsync<CryptographicException>(() =>
+            source.Collections.SplitCollectionAsync(collection.Id, destination, SplitPassphrase, SplitPassphrase));
+
+        Assert.Contains("does not match its catalog fingerprint", error.Message);
+        Assert.False(Directory.Exists(destination));
+        Assert.Empty(Directory.EnumerateDirectories(parent, ".gallery-split-*"));
+        Assert.True(File.Exists(image.StoredPath));
+        Assert.Equal(set.Id, Assert.Single(await source.Catalog.ListAsync()).SetId);
+        Assert.Equal(collection.Id, Assert.Single((await source.Collections.LoadCollectionCatalogAsync()).Collections).Id);
+
+        await File.WriteAllBytesAsync(image.StoredPath, originalCiphertext);
+        var result = await source.Collections.SplitCollectionAsync(collection.Id, destination, SplitPassphrase, SplitPassphrase);
+        Assert.True(result.RemovedFromSource, result.Warning);
     }
 
     [Fact]

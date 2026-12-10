@@ -147,8 +147,8 @@ public sealed class WorkspaceSession : IDisposable
     internal Task UndoOrganizationAsync() => IsBusy ? Task.CompletedTask
         : Commands.RunLibraryChangeAsync("Restoring organization...", async () =>
         {
-            await history.UndoAsync();
-            await Catalog.ReloadAsync();
+            if (await history.UndoAsync() is { } mutation)
+                await Catalog.ApplyCollectionMutationAsync(mutation);
             if (!disposed) Activity.Message = "Organization restored.";
         });
 

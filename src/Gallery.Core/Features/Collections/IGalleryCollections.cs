@@ -17,7 +17,7 @@ public interface IGalleryCollections
     Task<CollectionMutation> MoveSetAsync(string setId, string collectionId);
     Task<CollectionMutation> ReorderSetAsync(string id, int offset);
     Task<CollectionMutation> ReorderMediaAsync(string setId, string mediaId, int offset);
-    Task UndoCollectionChangeAsync(CollectionUndo undo);
+    Task<CollectionMutation> UndoCollectionChangeAsync(CollectionUndo undo);
     Task<CollectionSplitResult> SplitCollectionAsync(string collectionId, string directory, string passphrase,
         string confirmation, IProgress<CollectionSplitProgress>? progress = null);
     Task<CollectionImportPending?> ReadPendingCollectionImportAsync();

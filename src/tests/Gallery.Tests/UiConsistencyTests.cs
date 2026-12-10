@@ -494,6 +494,40 @@ public sealed class UiConsistencyTests
         Assert.Empty(catalog.Sets);
     }
 
+    [Fact]
+    public async Task DestinationCountsIncludeTrashAndAreScopedToTheSelectedCollection()
+    {
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        var scope = vault.Scope;
+        var active = await scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "active.png", "folder");
+        var trash = await scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(17, 19)), "trash.png", "folder");
+        var other = await scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(21, 23)), "other.png", "folder");
+        var first = await scope.Collections.CreateCollectionAsync("First");
+        var second = await scope.Collections.CreateCollectionAsync("Second");
+        var firstSet = await scope.Collections.CreateSetAsync(first.Id, "Shared name");
+        var secondSet = await scope.Collections.CreateSetAsync(second.Id, "Shared name");
+        await scope.Collections.CreateSetAsync(first.Id, "Empty");
+        await scope.Collections.MoveMediaToSetAsync([active.Id, trash.Id], firstSet.Id);
+        await scope.Collections.MoveMediaToSetAsync([other.Id], secondSet.Id);
+        await scope.Records.UpdateAsync(trash.Id, edit => edit with { IsMarkedForDeletion = true });
+        await using var fixture = ComponentRenderFixture.Create(scope);
+        var (dialog, _) = await Render<CollectionDestinationDialog>(fixture, new()
+        {
+            [nameof(CollectionDestinationDialog.InitialCollectionId)] = first.Id
+        });
+        var counts = (IReadOnlyDictionary<string, int>)typeof(CollectionDestinationDialog)
+            .GetProperty("CollectionCounts", Private)!.GetValue(dialog)!;
+        var setSelect = fixture.LatestComponent<AdvancedSelect>();
+
+        Assert.Equal(2, counts["First"]);
+        Assert.Equal(1, counts["Second"]);
+        Assert.Equal(2, setSelect.Counts!["Shared name"]);
+        Assert.Equal(0, setSelect.Counts["Empty"]);
+        await Invoke(fixture, dialog, "SelectCollectionAsync", "Second");
+        Assert.Equal(1, Assert.Single(setSelect.Counts!).Value);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

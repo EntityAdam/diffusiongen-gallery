@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Gallery.Core.Features.Collections;
 using Gallery.Core.Infrastructure.Persistence;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
@@ -150,10 +153,13 @@ public sealed class CollectionImportTests
         Assert.Equal(image.Id, Assert.Single(await fixture.Source.Catalog.ListAsync()).Id);
     }
 
-    [Fact]
-    public async Task CleanupResumesFromCommittedReceiptAfterDestinationReopens()
+    [Theory]
+    [InlineData(false, CatalogBackend.Sqlite)]
+    [InlineData(true, CatalogBackend.Sqlite)]
+    [InlineData(true, CatalogBackend.Turso)]
+    public async Task CleanupResumesFromCommittedReceiptAfterReopenOrRelocation(bool relocate, CatalogBackend targetBackend)
     {
-        using var fixture = new ImportFixture();
+        using var fixture = new ImportFixture(targetBackend: targetBackend);
         await fixture.InitializeAsync();
         var (collection, sourceImage) = await PrepareOneAsync(fixture);
         await ExecuteSqlAsync(fixture.SourceRoot, """
@@ -167,10 +173,21 @@ public sealed class CollectionImportTests
         var imported = Assert.Single(await fixture.Target.Catalog.ListAsync());
         Assert.True(File.Exists(sourceImage.StoredPath));
 
-        await fixture.Target.Vault.CloseVaultAsync();
-        await fixture.Target.Vault.OpenExistingVaultAsync(fixture.TargetRoot);
+        if (relocate)
+        {
+            var relocatedCatalog = Path.Combine(fixture.Root, "relocated");
+            await fixture.Target.Vault.RelocateCatalogAsync(relocatedCatalog);
+            Assert.Equal(relocatedCatalog, fixture.Target.Vault.VaultRoot);
+            Assert.False(File.Exists(Path.Combine(fixture.TargetRoot, "gallery.db")));
+        }
+        else
+        {
+            await fixture.Target.Vault.CloseVaultAsync();
+            await fixture.Target.Vault.OpenExistingVaultAsync(fixture.TargetRoot);
+        }
         await fixture.Target.Vault.UnlockWithPassphraseAsync(Passphrase);
-        Assert.True((await fixture.Target.Collections.ReadPendingCollectionImportAsync())!.DestinationCommitted);
+        var pending = Assert.IsType<CollectionImportPending>(await fixture.Target.Collections.ReadPendingCollectionImportAsync());
+        Assert.True(pending.DestinationCommitted);
         await ExecuteSqlAsync(fixture.SourceRoot, "DROP TRIGGER reject_import_cleanup");
 
         var ciphertext = await File.ReadAllBytesAsync(imported.StoredPath);
@@ -183,10 +200,70 @@ public sealed class CollectionImportTests
         var resumed = await RunImportAsync(fixture, collection);
         Assert.True(resumed.SourceConsumed, resumed.Warning);
         Assert.Null(await fixture.Target.Collections.ReadPendingCollectionImportAsync());
-        Assert.Equal(imported.Id, Assert.Single(await fixture.Target.Catalog.ListAsync()).Id);
+        var destinationRecord = Assert.Single(await fixture.Target.Catalog.ListAsync());
+        Assert.Equal(imported.Id, destinationRecord.Id);
+        Assert.Equal(imported.StoredPath, destinationRecord.StoredPath);
+        await fixture.Target.Ingestion.VerifyImportedAsync(destinationRecord.Id);
         Assert.False(File.Exists(sourceImage.StoredPath));
         await fixture.ReopenSourceAsync();
         Assert.Empty(await fixture.Source.Catalog.ListAsync());
+    }
+
+    [Fact]
+    public async Task RetryClearsReceiptWhenSourceRemovalAlreadyCommitted()
+    {
+        using var fixture = new ImportFixture();
+        await fixture.InitializeAsync();
+        var (collection, sourceImage) = await PrepareOneAsync(fixture);
+        await ExecuteSqlAsync(fixture.TargetRoot, """
+            CREATE TRIGGER reject_receipt_deletion BEFORE DELETE ON settings
+            WHEN OLD.id = 'collection-import'
+            BEGIN SELECT RAISE(ABORT, 'test receipt deletion failure'); END;
+            """);
+
+        var first = await RunImportAsync(fixture, collection);
+        Assert.True(first.SourceConsumed, first.Warning);
+        Assert.Contains("test receipt deletion failure", first.Warning);
+        Assert.False(File.Exists(sourceImage.StoredPath));
+        Assert.NotNull(await fixture.Target.Collections.ReadPendingCollectionImportAsync());
+        var imported = Assert.Single(await fixture.Target.Catalog.ListAsync());
+        await ExecuteSqlAsync(fixture.TargetRoot, "DROP TRIGGER reject_receipt_deletion");
+
+        var inspected = await fixture.Target.Collections.InspectCollectionImportAsync(fixture.SourceRoot, Passphrase, false);
+        Assert.Equal(collection.Id, Assert.Single(inspected.Collections).Id);
+        var resumed = await RunImportAsync(fixture, collection);
+        Assert.True(resumed.SourceConsumed, resumed.Warning);
+        Assert.Null(resumed.Warning);
+        Assert.Null(await fixture.Target.Collections.ReadPendingCollectionImportAsync());
+        Assert.Equal(imported.Id, Assert.Single(await fixture.Target.Catalog.ListAsync()).Id);
+    }
+
+    [Fact]
+    public void SourceFingerprintPreservesTheOriginalReceiptFormat()
+    {
+        var time = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var collection = new CollectionDefinition("collection", "Series", time);
+        var sets = new[] { new MediaSet("set", collection.Id, "Set", 0) };
+        var records = new[]
+        {
+            new ImageRecord { Id = "one", ImportedAt = time, SetId = "set", ContentSha256 = "hash" },
+            new ImageRecord
+            {
+                Id = "two", ImportedAt = time, SetId = "set", IsFavorite = true, IsReviewed = true,
+                OriginalDeletion = new(OriginalSourceDeletionMethod.Ingestion, time),
+                Generation = new() { Prompt = "prompt", Steps = 20 },
+                VisionFacts = new()
+                {
+                    RunId = "run",
+                    Entities = [new("item", "object", "subject", [new("color", "blue")])],
+                    Relationships = [new("item", "near", "other")]
+                }
+            }
+        };
+
+        var input = new { collection, sets, records };
+        var current = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input, CollectionSourceFingerprint.V1)));
+        Assert.Equal("D1982CB8C3792DE327D3F3BAF0673E52B8858894ADFF0D5B6987D21D6E36A94E", current);
     }
 
     private static async Task<(CollectionDefinition Collection, ImageRecord Image)> PrepareOneAsync(ImportFixture fixture)
