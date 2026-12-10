@@ -179,8 +179,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         await ReportFolderProgressAsync("Importing media...", ProgressReportMode.Immediate, null);
         foreach (var indices in Enumerable.Range(0, mediaPaths.Length).Chunk(options.CatalogBatchSize))
         {
-            var pending = indices.Select((index, batchSlot) =>
-                new PendingImport(index, batchSlot, mediaPaths[index])).ToArray();
+            var pending = indices.Select(index => new PendingImport(index, mediaPaths[index])).ToArray();
             Exception? interruption = null;
             try
             {
@@ -317,30 +316,27 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     {
         await Parallel.ForEachAsync(pending, parallelism, async (item, _) =>
         {
-            var current = item;
             try
             {
                 await reportFolderProgress($"Importing {item.Name}...", ProgressReportMode.Throttled, item.Name);
                 var start = Stopwatch.GetTimestamp();
-                current = PendingImportOperations.OpenSource(current, sourceRetention);
-                pending[current.BatchSlot] = current;
+                var source = item.OpenSource(sourceRetention);
                 timings?.Record(IngestionStage.OpenSource, start);
                 ValidateImportName(item.Name);
-                var prepared = await PrepareImportAsync(current.OpenedSource!.Stream, item.Name, Path.GetDirectoryName(item.Path)!,
+                var prepared = await PrepareImportAsync(source.Stream, item.Name, Path.GetDirectoryName(item.Path)!,
                     item.Path, key, timings, mediaRoot);
                 if (prepared is null)
                 {
-                    pending[current.BatchSlot] = current with { WasSkipped = true };
+                    item.WasSkipped = true;
                     return;
                 }
                 start = Stopwatch.GetTimestamp();
-                current = await PendingImportOperations.StageAsync(current, prepared);
-                pending[current.BatchSlot] = current;
+                await item.StageAsync(prepared);
                 timings?.Record(IngestionStage.WriteMedia, start);
             }
             catch (Exception exception) when (IsImportFailure(exception))
             {
-                pending[current.BatchSlot] = current with { Failure = exception };
+                item.RecordFailure(exception);
             }
         });
     }
@@ -351,160 +347,92 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         Func<string, ProgressReportMode, string?, Task> reportFolderProgress, Exception?[] failuresByPathIndex) =>
         await Parallel.ForEachAsync(pending, parallelism, async (item, _) =>
         {
-            var current = item;
-            void Update(PendingImport updated)
-            {
-                current = updated;
-                pending[updated.BatchSlot] = updated;
-            }
-
             try
             {
-                if (current.CommittedRecord is { } record && sourceRetention == SourceRetention.DeleteAfterVerification)
-                {
-                    var start = Stopwatch.GetTimestamp();
-                    await VerifyImportedAsync(record.Id, key);
-                    timings?.Record(IngestionStage.Verify, start);
-
-                    start = Stopwatch.GetTimestamp();
-                    await catalogGate.WaitAsync();
-                    try
-                    {
-                        var latest = await galleryStore.ReadRecordAsync(record.Id, key);
-                        var deletion = new OriginalSourceDeletionRecorder(galleryStore, latest, OriginalSourceDeletionMethod.Ingestion, key);
-                        if (current.OpenedSource is { CanDeleteByHandle: true } openedSource)
-                        {
-                            await deletion.TrackAsync(async () =>
-                            {
-                                openedSource.DeleteVerified();
-                                deletion.MarkDeletionRequestedByHandle();
-                                current = await PendingImportOperations.CloseSourceAsync(current, Update, timings);
-                                await deletion.ConfirmAsync();
-                            });
-                        }
-                        else
-                        {
-                            current = await PendingImportOperations.CloseSourceAsync(current, Update, timings);
-                            await deletion.DeletePathAsync();
-                        }
-                    }
-                    finally { catalogGate.Release(); }
-                    timings?.Record(IngestionStage.DeleteSource, start);
-                }
+                if (item.CommittedRecord is { } record && sourceRetention == SourceRetention.DeleteAfterVerification)
+                    await DeleteVerifiedSourceAsync(item, record.Id, key, timings);
             }
             catch (Exception exception) when (IsImportFailure(exception))
             {
-                current = current with { Failure = exception };
-                pending[current.BatchSlot] = current;
-            }
-            finally
-            {
-                try { current = await PendingImportOperations.CloseSourceAsync(current, Update, timings); }
-                catch (IOException exception) { Update(current with { Failure = exception }); }
+                item.RecordFailure(exception);
             }
 
-            try { current = PendingImportOperations.RemoveUncommittedMedia(current, Update); }
-            catch (Exception cleanupFailure) when (cleanupFailure is IOException or UnauthorizedAccessException)
+            await item.CleanupAsync(timings);
+            if (item.Failure is { } failure)
+                failuresByPathIndex[item.Index] = new IOException($"Failed to import '{item.Path}'.", failure);
+            await recordCompletion(item);
+            await reportFolderProgress($"Processed {item.Name}",
+                item.Failure is not null ? ProgressReportMode.Immediate : ProgressReportMode.Throttled, null);
+            timings?.Record(IngestionStage.File, item.Started);
+        });
+
+    private async Task DeleteVerifiedSourceAsync(PendingImport item, string id, byte[] key, IngestionTimings? timings)
+    {
+        var start = Stopwatch.GetTimestamp();
+        await VerifyImportedAsync(id, key);
+        timings?.Record(IngestionStage.Verify, start);
+
+        start = Stopwatch.GetTimestamp();
+        await catalogGate.WaitAsync();
+        try
+        {
+            var latest = await galleryStore.ReadRecordAsync(id, key);
+            var deletion = new OriginalSourceDeletionRecorder(galleryStore, latest, OriginalSourceDeletionMethod.Ingestion, key);
+            if (item.OpenedSource is { CanDeleteByHandle: true } source)
             {
-                Update(current with
+                await deletion.TrackAsync(async () =>
                 {
-                    Failure = current.Failure is { } importFailure
-                        ? new AggregateException("Import failed and its uncommitted ciphertext could not be removed.",
-                            importFailure, cleanupFailure)
-                        : new IOException("Uncommitted ciphertext could not be removed.", cleanupFailure)
+                    source.DeleteVerified();
+                    deletion.MarkDeletionRequestedByHandle();
+                    await item.CloseSourceAsync(timings);
+                    await deletion.ConfirmAsync();
                 });
             }
-
-            pending[current.BatchSlot] = current;
-            if (current.Failure is not null)
-                failuresByPathIndex[current.Index] = new IOException($"Failed to import '{current.Path}'.", current.Failure);
-            await recordCompletion(current);
-            await reportFolderProgress($"Processed {current.Name}",
-                current.Failure is not null ? ProgressReportMode.Immediate : ProgressReportMode.Throttled, null);
-            timings?.Record(IngestionStage.File, current.Started);
-        });
+            else
+            {
+                await item.CloseSourceAsync(timings);
+                await deletion.DeletePathAsync();
+            }
+        }
+        finally { catalogGate.Release(); }
+        timings?.Record(IngestionStage.DeleteSource, start);
+    }
 
     private async Task CommitBatchAsync(PendingImport[] pending, byte[] key, IngestionTimings? timings)
     {
-        var ready = CollectCommitCandidates(pending);
-        if (ready.Count == 0) return;
+        var ready = pending.Where(item => item.Failure is null && item.StagedEntry is not null).ToArray();
+        if (ready.Length == 0) return;
 
         var start = Stopwatch.GetTimestamp();
         try
         {
-            var result = await galleryStore.CommitImportsAsync(
-                ready.Select(candidate => candidate.Staged.Entry).ToArray(), key);
+            var result = await galleryStore.CommitImportsAsync(ready.Select(item => item.StagedEntry!).ToArray(), key);
             timings?.Record(IngestionStage.CatalogCommit, start);
-            if (ApplyCommitResult(pending, ready, result.DuplicateIds) > 0)
+            foreach (var item in ready)
+            {
+                if (result.DuplicateIds.Contains(item.StagedEntry!.Record.Id))
+                    item.WasSkipped = true;
+                else
+                    item.AcceptCommit();
+            }
+            if (ready.Any(item => item.CommittedRecord is not null))
                 timings?.Record(IngestionStage.CatalogInsert, start);
         }
         catch (Exception exception) when (IsImportFailure(exception))
         {
-            foreach (var candidate in ready)
-            {
-                var item = pending[candidate.Item.BatchSlot];
-                pending[item.BatchSlot] = item with { Failure = item.Failure ?? exception };
-            }
+            foreach (var item in ready)
+                item.RecordFailure(exception);
         }
-    }
-
-    private static List<(PendingImport Item, StagedImport Staged)> CollectCommitCandidates(PendingImport[] pending)
-    {
-        var candidates = new List<(PendingImport Item, StagedImport Staged)>();
-        foreach (var item in pending)
-            if (item.Failure is null && item.UncommittedStagedImport is { } stagedImport)
-                candidates.Add((item, stagedImport));
-        return candidates;
-    }
-
-    private static int ApplyCommitResult(
-        PendingImport[] pending, List<(PendingImport Item, StagedImport Staged)> candidates,
-        ImmutableArray<string> duplicateIds)
-    {
-        var committedCount = 0;
-        foreach (var candidate in candidates)
-        {
-            var item = candidate.Item;
-            StagedImport stagedImport = candidate.Staged;
-            ImportCatalogEntry entry = stagedImport.Entry;
-            if (duplicateIds.Contains(entry.Record.Id))
-            {
-                pending[item.BatchSlot] = item with { WasSkipped = true };
-            }
-            else
-            {
-                pending[item.BatchSlot] = PendingImportOperations.AcceptCommit(item, stagedImport);
-                committedCount++;
-            }
-        }
-        return committedCount;
     }
 
     private static async Task CleanupBatchAsync(
         PendingImport[] pending, IngestionTimings? timings, Exception? interruption)
     {
         var failures = new List<Exception>();
-        foreach (var initialItem in pending)
-        {
-            var item = initialItem;
-            void Update(PendingImport updated)
-            {
-                item = updated;
-                pending[updated.BatchSlot] = updated;
-            }
+        foreach (var item in pending)
+            if (await item.CleanupAsync(timings) is { } failure)
+                failures.Add(failure);
 
-            try { item = await PendingImportOperations.CloseSourceAsync(item, Update, timings); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                failures.Add(exception);
-            }
-
-            try { item = PendingImportOperations.RemoveUncommittedMedia(item, Update); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                failures.Add(exception);
-            }
-        }
         if (failures.Count == 0) return;
         if (interruption is not null) failures.Insert(0, interruption);
         throw new AggregateException("Import cleanup failed; inspect any remaining uncommitted ciphertext.", failures);
@@ -535,49 +463,4 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     }
 
     private sealed record TimingObserverFailureEvent(DateTimeOffset TimestampUtc, string ExceptionType);
-
-    private sealed record PendingImport(int Index, int BatchSlot, string Path)
-    {
-        public string Name => System.IO.Path.GetFileName(Path);
-        public long Started { get; init; } = Stopwatch.GetTimestamp();
-        public StagedImport? UncommittedStagedImport { get; init; }
-        public ImportSource? OpenedSource { get; init; }
-        public ImageRecord? CommittedRecord { get; init; }
-        public bool WasSkipped { get; init; }
-        public Exception? Failure { get; init; }
-    }
-
-    private static class PendingImportOperations
-    {
-        public static PendingImport OpenSource(PendingImport item, SourceRetention retention) =>
-            item with { OpenedSource = new ImportSource(item.Path, retention == SourceRetention.DeleteAfterVerification) };
-
-        public static async Task<PendingImport> StageAsync(PendingImport item, PreparedImport prepared) =>
-            item with { UncommittedStagedImport = await StagedImportWriter.WriteAsync(prepared) };
-
-        public static PendingImport AcceptCommit(PendingImport item, StagedImport stagedImport) =>
-            item with { UncommittedStagedImport = null, CommittedRecord = stagedImport.Entry.Record };
-
-        public static async Task<PendingImport> CloseSourceAsync(
-            PendingImport item, Action<PendingImport> update, IngestionTimings? timings)
-        {
-            if (item.OpenedSource is not { } openedSource) return item;
-            var closed = item with { OpenedSource = null };
-            update(closed);
-            var start = Stopwatch.GetTimestamp();
-            try { await openedSource.DisposeAsync(); }
-            finally { timings?.Record(IngestionStage.CloseSource, start); }
-            return closed;
-        }
-
-        public static PendingImport RemoveUncommittedMedia(PendingImport item, Action<PendingImport> update)
-        {
-            if (item.UncommittedStagedImport is not { } stagedImport)
-                return item;
-            var removed = item with { UncommittedStagedImport = null };
-            update(removed);
-            StagedImportWriter.RemoveUncommitted(stagedImport);
-            return removed;
-        }
-    }
 }

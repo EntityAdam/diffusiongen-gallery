@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using Gallery.Core.Exceptions;
+using Gallery.Core.Features.Ingestion.Managers;
+using Gallery.Core.Features.Ingestion.Processors;
 using Gallery.Core.Features.Vaults;
 using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Features.Vaults.Session;
@@ -19,6 +21,34 @@ namespace Gallery.Tests;
 [Trait("Category", "acceptance")]
 public sealed class GalleryIngestionTests
 {
+    [Fact]
+    public async Task BatchItemCleanupPreservesThePrimaryFailureAndReleasesItsResources()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var original = Path.Combine(directory.FullName, "source.png");
+            await File.WriteAllBytesAsync(original, MakePng());
+            var item = new PendingImport(0, original);
+            item.OpenSource(SourceRetention.Retain);
+            var staged = Path.Combine(directory.FullName, "staged.dpng");
+            await item.StageAsync(new PreparedImport(new ImageRecord { StoredPath = staged }, [1], []));
+            File.Delete(staged);
+            Directory.CreateDirectory(staged);
+            var primary = new IOException("catalog commit failed");
+            item.RecordFailure(primary);
+
+            var cleanup = Assert.IsType<IOException>(await item.CleanupAsync(timings: null));
+            var failure = Assert.IsType<AggregateException>(item.Failure);
+            Assert.Collection(failure.InnerExceptions, error => Assert.Same(primary, error), error => Assert.Same(cleanup, error));
+            Assert.Null(item.OpenedSource);
+            Assert.Null(item.StagedEntry);
+            Assert.Null(await item.CleanupAsync(timings: null));
+            Assert.Same(failure, item.Failure);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task Import_WhenImageHasMetadata_EncryptsImageAndThumbnailAndSurvivesRestart()
     {
