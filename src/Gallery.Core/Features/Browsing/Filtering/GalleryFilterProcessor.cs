@@ -9,34 +9,65 @@ internal static class GalleryFilterProcessor
         IReadOnlySet<string>? awaitingApprovalIds = null)
     {
         var tags = filter.Tag.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return OrderImages(records.Where(imageRecord => Matches(filter, imageRecord, awaitingApprovalIds, tags)), filter.Sort);
+        var diffusionModel = filter.DiffusionModel?.Trim() ?? "";
+        var searchCanCrossFields = filter.Search.Contains(' ');
+        var matchingImages = records.Where(imageRecord =>
+            Matches(filter, imageRecord, awaitingApprovalIds, tags, diffusionModel, searchCanCrossFields));
+        return OrderImages(matchingImages, filter.Sort);
     }
 
-    private static bool Matches(GalleryFilter galleryFilter, ImageRecord imageRecord, IReadOnlySet<string>? awaitingApprovalIds, string[] tags) =>
-        (galleryFilter.Media == GalleryFilter.AnyValue || imageRecord.MediaType == galleryFilter.Media)
-        && StructuredVision.Matches(imageRecord.VisionFacts, imageRecord.ContentSha256, galleryFilter.Vision)
-        && (galleryFilter.Prompt.Length == 0 || imageRecord.Prompt == galleryFilter.Prompt)
-        && MatchesSearchText(galleryFilter, imageRecord)
+    private static bool Matches(GalleryFilter galleryFilter, ImageRecord imageRecord,
+        IReadOnlySet<string>? awaitingApprovalIds, string[] tags, string diffusionModel, bool searchCanCrossFields) =>
+        MatchesRecordProperties(galleryFilter, imageRecord)
+        && MatchesAnalysisState(galleryFilter, imageRecord, awaitingApprovalIds)
+        && MatchesImportDate(galleryFilter, imageRecord)
+        && MatchesSearchText(galleryFilter.Search, imageRecord, searchCanCrossFields)
+        && (galleryFilter.Collection.Length == 0 || imageRecord.Collections.Contains(galleryFilter.Collection, StringComparer.OrdinalIgnoreCase))
+        && (galleryFilter.Model.Length == 0 || imageRecord.AnalysisModel.Contains(galleryFilter.Model, StringComparison.OrdinalIgnoreCase))
+        && (diffusionModel.Length == 0 || imageRecord.Generation?.Model.Contains(diffusionModel, StringComparison.OrdinalIgnoreCase) == true)
         && MatchesFolder(galleryFilter, imageRecord)
         && MatchesTags(tags, imageRecord)
-        && (galleryFilter.Model.Length == 0 || imageRecord.AnalysisModel.Contains(galleryFilter.Model, StringComparison.OrdinalIgnoreCase))
-        && (string.IsNullOrWhiteSpace(galleryFilter.DiffusionModel) || imageRecord.Generation?.Model.Contains(
-            galleryFilter.DiffusionModel.Trim(), StringComparison.OrdinalIgnoreCase) == true)
+        && StructuredVision.Matches(imageRecord.VisionFacts, imageRecord.ContentSha256, galleryFilter.Vision);
+
+    private static bool MatchesRecordProperties(GalleryFilter galleryFilter, ImageRecord imageRecord) =>
+        (galleryFilter.Deletion == GalleryFilter.AnyValue || imageRecord.IsMarkedForDeletion == (galleryFilter.Deletion == "marked"))
         && (!galleryFilter.IncludesFavoritesOnly || imageRecord.IsFavorite)
-        && (galleryFilter.Collection.Length == 0 || imageRecord.Collections.Contains(galleryFilter.Collection, StringComparer.OrdinalIgnoreCase))
         && imageRecord.Rating >= galleryFilter.MinRating
         && (galleryFilter.Review == GalleryFilter.AnyValue || imageRecord.IsReviewed == (galleryFilter.Review == "reviewed"))
-        && (!galleryFilter.IncludesUnorganizedOnly || imageRecord.Collections.IsEmpty)
-        && (galleryFilter.Deletion == GalleryFilter.AnyValue || imageRecord.IsMarkedForDeletion == (galleryFilter.Deletion == "marked"))
-        && MatchesAnalysisState(galleryFilter, imageRecord, awaitingApprovalIds)
-        && MatchesOrientation(galleryFilter, imageRecord)
+        && (galleryFilter.Media == GalleryFilter.AnyValue || imageRecord.MediaType == galleryFilter.Media)
         && imageRecord.Width >= galleryFilter.MinWidth && imageRecord.Height >= galleryFilter.MinHeight
-        && (galleryFilter.From is null || imageRecord.ImportedAt.LocalDateTime.Date >= galleryFilter.From.Value.Date)
-        && (galleryFilter.To is null || imageRecord.ImportedAt.LocalDateTime.Date <= galleryFilter.To.Value.Date);
+        && MatchesOrientation(galleryFilter, imageRecord)
+        && (!galleryFilter.IncludesUnorganizedOnly || imageRecord.Collections.IsEmpty)
+        && (galleryFilter.Prompt.Length == 0 || imageRecord.Prompt == galleryFilter.Prompt);
 
-    private static bool MatchesSearchText(GalleryFilter galleryFilter, ImageRecord imageRecord) =>
-        galleryFilter.Search.Length == 0 || $"{imageRecord.Name} {imageRecord.OriginalName} {imageRecord.Metadata} {imageRecord.Description} {imageRecord.UserDescription} {imageRecord.Tags}"
-            .Contains(galleryFilter.Search, StringComparison.OrdinalIgnoreCase);
+    private static bool MatchesImportDate(GalleryFilter galleryFilter, ImageRecord imageRecord)
+    {
+        var from = galleryFilter.From;
+        var to = galleryFilter.To;
+        if (from is null && to is null) return true;
+
+        var importedDate = imageRecord.ImportedAt.LocalDateTime.Date;
+        return (from is null || importedDate >= from.Value.Date)
+            && (to is null || importedDate <= to.Value.Date);
+    }
+
+    private static bool MatchesSearchText(string search, ImageRecord imageRecord, bool searchCanCrossFields)
+    {
+        if (search.Length == 0) return true;
+
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        // A match spanning fields must include the space used to join them.
+        if (searchCanCrossFields)
+            return $"{imageRecord.Name} {imageRecord.OriginalName} {imageRecord.Metadata} {imageRecord.Description} {imageRecord.UserDescription} {imageRecord.Tags}"
+                .Contains(search, comparison);
+
+        return imageRecord.Name?.Contains(search, comparison) == true
+            || imageRecord.OriginalName?.Contains(search, comparison) == true
+            || imageRecord.Description?.Contains(search, comparison) == true
+            || imageRecord.UserDescription?.Contains(search, comparison) == true
+            || imageRecord.Tags?.Contains(search, comparison) == true
+            || imageRecord.Metadata?.Contains(search, comparison) == true;
+    }
 
     private static bool MatchesFolder(GalleryFilter galleryFilter, ImageRecord imageRecord) =>
         galleryFilter.Folder.Length == 0 || imageRecord.SourceFolder.Contains(galleryFilter.Folder, StringComparison.OrdinalIgnoreCase)

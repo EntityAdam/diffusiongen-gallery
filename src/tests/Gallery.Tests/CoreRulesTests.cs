@@ -98,6 +98,17 @@ public sealed class CoreRulesTests
     }
 
     [Fact]
+    public void TextFiltering_MatchesCaseInsensitivePhraseAcrossAdjacentFields()
+    {
+        var match = new ImageRecord { Name = "Portrait of a Red", OriginalName = "Fox.png" };
+        var differentPhrase = new ImageRecord { Name = "Portrait of a Red", OriginalName = "Arctic Fox.png" };
+
+        var filtered = GalleryFilterProcessor.Filter(new() { Search = "red FOX" }, [match, differentPhrase]);
+
+        Assert.Same(match, Assert.Single(filtered));
+    }
+
+    [Fact]
     public void DiffusionModelFilteringAndGrouping_UseEmbeddedModelNames()
     {
         var first = new ImageRecord { Id = "first", Generation = new() { Model = "Flux Dev" } };
