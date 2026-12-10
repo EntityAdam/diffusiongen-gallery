@@ -85,13 +85,13 @@ internal static class StoredMediaProcessor
     }
 
     internal static async Task CopyEncryptedAsync(ImageRecord source, string targetId, string targetPath,
-        byte[] sourceKey, byte[] targetKey, bool verifyContentHash = false)
+        byte[] sourceKey, byte[] targetKey)
     {
         var plain = await ReadAsync(source, sourceKey);
         byte[] encrypted;
         try
         {
-            if (verifyContentHash) VerifyContentHash(source, plain);
+            VerifyContentHash(source, plain);
             encrypted = VaultCrypto.Encrypt(plain, targetKey, $"image:{targetId}");
         }
         finally { CryptographicOperations.ZeroMemory(plain); }

@@ -236,7 +236,7 @@ internal sealed class CollectionImporter(GalleryLifetime lifetime, VaultSession 
             {
                 var stagedPath = item.Counterpart.StagingPath!;
                 await StoredMediaProcessor.CopyEncryptedAsync(item.Source, item.Target.Id, stagedPath,
-                    access.SourceKey, access.TargetKey, verifyContentHash: true);
+                    access.SourceKey, access.TargetKey);
                 File.Move(stagedPath, item.Target.StoredPath, overwrite: false);
             }
             if ((index + 1) % 25 == 0 || index + 1 == prepared.Items.Length)
@@ -358,6 +358,17 @@ internal sealed class CollectionImporter(GalleryLifetime lifetime, VaultSession 
 
     private static Task<CollectionImportReceipt?> ReadTargetReceiptAsync(ImportAccess access) =>
         ReadReceiptAsync(access.Target.GalleryStore, access.TargetKey, access.TargetDirectory);
+
+    internal static async Task RelocateReceiptAsync(IGalleryStore stagedStore, byte[] key,
+        string previousDirectory, string destinationDirectory)
+    {
+        var receipt = await ReadReceiptAsync(stagedStore, key, StorageFileSystem.ResolveDirectoryLinks(previousDirectory));
+        if (receipt is null) return;
+
+        // Catalog-only relocation keeps the staged and published media paths in place.
+        var relocated = receipt with { TargetDirectory = StorageFileSystem.ResolveDirectoryLinks(destinationDirectory) };
+        await stagedStore.SaveSettingsAsync(relocated, CollectionImportReceipt.SettingId, CollectionImportReceipt.Purpose, key);
+    }
 
     private static async Task<CollectionImportReceipt?> ReadReceiptAsync(IGalleryStore store, byte[] key, string directory)
     {

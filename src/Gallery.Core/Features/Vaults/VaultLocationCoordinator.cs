@@ -2,6 +2,7 @@ using Gallery.Core.Features.Media.Processors;
 using System.Security.Cryptography;
 using Gallery.Core.Features.Backups.Targets;
 using Gallery.Core.Features.Backups;
+using Gallery.Core.Features.Collections;
 using Gallery.Core.Features.Media;
 using Gallery.Core.Features.Settings;
 using Gallery.Core.Features.Storage.DriveOperations;
@@ -180,6 +181,7 @@ internal sealed class VaultLocationCoordinator(
         var stagedStore = galleryLifetime.StoreFactory.Create(staging);
         await stagedStore.SaveSettingsAsync(new MediaStorageOptions { MediaDirectory = mediaDirectory },
             MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose, key);
+        await CollectionImporter.RelocateReceiptAsync(stagedStore, key, sourceRoot, location.Destination);
         await stagedStore.DeleteSettingsAsync(key, StorageOverview.SettingId);
         var copiedRecords = await stagedStore.ReadRecordsAsync(key);
         var sourceRecords = await galleryStore.ReadRecordsAsync(key);

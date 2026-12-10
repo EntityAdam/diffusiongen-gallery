@@ -150,10 +150,13 @@ public sealed class CollectionImportTests
         Assert.Equal(image.Id, Assert.Single(await fixture.Source.Catalog.ListAsync()).Id);
     }
 
-    [Fact]
-    public async Task CleanupResumesFromCommittedReceiptAfterDestinationReopens()
+    [Theory]
+    [InlineData(false, CatalogBackend.Sqlite)]
+    [InlineData(true, CatalogBackend.Sqlite)]
+    [InlineData(true, CatalogBackend.Turso)]
+    public async Task CleanupResumesFromCommittedReceiptAfterReopenOrRelocation(bool relocate, CatalogBackend targetBackend)
     {
-        using var fixture = new ImportFixture();
+        using var fixture = new ImportFixture(targetBackend: targetBackend);
         await fixture.InitializeAsync();
         var (collection, sourceImage) = await PrepareOneAsync(fixture);
         await ExecuteSqlAsync(fixture.SourceRoot, """
@@ -167,10 +170,21 @@ public sealed class CollectionImportTests
         var imported = Assert.Single(await fixture.Target.Catalog.ListAsync());
         Assert.True(File.Exists(sourceImage.StoredPath));
 
-        await fixture.Target.Vault.CloseVaultAsync();
-        await fixture.Target.Vault.OpenExistingVaultAsync(fixture.TargetRoot);
+        if (relocate)
+        {
+            var relocatedCatalog = Path.Combine(fixture.Root, "relocated");
+            await fixture.Target.Vault.RelocateCatalogAsync(relocatedCatalog);
+            Assert.Equal(relocatedCatalog, fixture.Target.Vault.VaultRoot);
+            Assert.False(File.Exists(Path.Combine(fixture.TargetRoot, "gallery.db")));
+        }
+        else
+        {
+            await fixture.Target.Vault.CloseVaultAsync();
+            await fixture.Target.Vault.OpenExistingVaultAsync(fixture.TargetRoot);
+        }
         await fixture.Target.Vault.UnlockWithPassphraseAsync(Passphrase);
-        Assert.True((await fixture.Target.Collections.ReadPendingCollectionImportAsync())!.DestinationCommitted);
+        var pending = Assert.IsType<CollectionImportPending>(await fixture.Target.Collections.ReadPendingCollectionImportAsync());
+        Assert.True(pending.DestinationCommitted);
         await ExecuteSqlAsync(fixture.SourceRoot, "DROP TRIGGER reject_import_cleanup");
 
         var ciphertext = await File.ReadAllBytesAsync(imported.StoredPath);
@@ -183,7 +197,10 @@ public sealed class CollectionImportTests
         var resumed = await RunImportAsync(fixture, collection);
         Assert.True(resumed.SourceConsumed, resumed.Warning);
         Assert.Null(await fixture.Target.Collections.ReadPendingCollectionImportAsync());
-        Assert.Equal(imported.Id, Assert.Single(await fixture.Target.Catalog.ListAsync()).Id);
+        var destinationRecord = Assert.Single(await fixture.Target.Catalog.ListAsync());
+        Assert.Equal(imported.Id, destinationRecord.Id);
+        Assert.Equal(imported.StoredPath, destinationRecord.StoredPath);
+        await fixture.Target.Ingestion.VerifyImportedAsync(destinationRecord.Id);
         Assert.False(File.Exists(sourceImage.StoredPath));
         await fixture.ReopenSourceAsync();
         Assert.Empty(await fixture.Source.Catalog.ListAsync());
