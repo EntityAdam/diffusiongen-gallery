@@ -108,6 +108,32 @@ public sealed class CoreRulesTests
         Assert.Same(match, Assert.Single(filtered));
     }
 
+    [Theory]
+    [InlineData("workflow settings", true)]
+    [InlineData("settings  summary", true)]
+    [InlineData("settings summary", false)]
+    [InlineData("  ", true)]
+    [InlineData("   ", false)]
+    public void TextFiltering_PreservesSpacesAroundEmptyFields(string search, bool expectedMatch)
+    {
+        var record = new ImageRecord { Metadata = "Workflow settings", UserDescription = "Summary" };
+
+        var filtered = GalleryFilterProcessor.Filter(new() { Search = search }, [record]);
+
+        Assert.Equal(expectedMatch, filtered.Any());
+    }
+
+    [Fact]
+    public void TextFiltering_MatchesLongPhraseAcrossAdjacentFields()
+    {
+        var description = new string('x', 300) + "end";
+        var record = new ImageRecord { Metadata = "workflow start", Description = description };
+
+        var filtered = GalleryFilterProcessor.Filter(new() { Search = $"start {description}" }, [record]);
+
+        Assert.Same(record, Assert.Single(filtered));
+    }
+
     [Fact]
     public void DiffusionModelFilteringAndGrouping_UseEmbeddedModelNames()
     {

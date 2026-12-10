@@ -1,3 +1,4 @@
+using System.Buffers;
 using Gallery.Core.Models;
 using Gallery.Core.Services.Processors;
 
@@ -56,10 +57,8 @@ internal static class GalleryFilterProcessor
         if (search.Length == 0) return true;
 
         const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        // A match spanning fields must include the space used to join them.
         if (searchCanCrossFields)
-            return $"{imageRecord.Name} {imageRecord.OriginalName} {imageRecord.Metadata} {imageRecord.Description} {imageRecord.UserDescription} {imageRecord.Tags}"
-                .Contains(search, comparison);
+            return MatchesSearchPhrase(search, imageRecord);
 
         return imageRecord.Name?.Contains(search, comparison) == true
             || imageRecord.OriginalName?.Contains(search, comparison) == true
@@ -67,6 +66,67 @@ internal static class GalleryFilterProcessor
             || imageRecord.UserDescription?.Contains(search, comparison) == true
             || imageRecord.Tags?.Contains(search, comparison) == true
             || imageRecord.Metadata?.Contains(search, comparison) == true;
+    }
+
+    private static bool MatchesSearchPhrase(ReadOnlySpan<char> search, ImageRecord imageRecord)
+    {
+        ReadOnlySpan<string?> fields =
+            [imageRecord.Name, imageRecord.OriginalName, imageRecord.Metadata, imageRecord.Description, imageRecord.UserDescription, imageRecord.Tags];
+        long joinedLength = fields.Length - 1;
+        foreach (var field in fields)
+            joinedLength += field?.Length ?? 0;
+        if (search.Length > joinedLength) return false;
+
+        // A boundary match starts in the last search.Length - 1 characters of a field or at the separator.
+        // Reserve one extra character at each end so the window can include whole surrogate pairs.
+        var windowLength = (int)Math.Min(joinedLength, 2L * search.Length + 1);
+        char[]? rented = null;
+        Span<char> window = windowLength <= 256
+            ? stackalloc char[windowLength]
+            : (rented = ArrayPool<char>.Shared.Rent(windowLength)).AsSpan(0, windowLength);
+        try
+        {
+            for (var index = 0; index < fields.Length - 1; index++)
+            {
+                var field = fields[index].AsSpan();
+                if (field.Contains(search, StringComparison.OrdinalIgnoreCase)) return true;
+
+                var start = Math.Max(0, field.Length - (search.Length - 1));
+                if (start > 0 && start < field.Length && char.IsSurrogatePair(field[start - 1], field[start]))
+                    start--;
+
+                var tail = field[start..];
+                tail.CopyTo(window);
+                var length = tail.Length;
+                var remaining = search.Length;
+                for (var next = index + 1; next < fields.Length && remaining > 0; next++)
+                {
+                    window[length++] = ' ';
+                    remaining--;
+                    var nextField = fields[next].AsSpan();
+                    var prefixLength = Math.Min(remaining, nextField.Length);
+                    if (prefixLength > 0 && prefixLength < nextField.Length
+                        && char.IsSurrogatePair(nextField[prefixLength - 1], nextField[prefixLength]))
+                        prefixLength++;
+
+                    nextField[..prefixLength].CopyTo(window[length..]);
+                    length += prefixLength;
+                    remaining -= prefixLength;
+                }
+
+                if (window[..length].Contains(search, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            return fields[^1].AsSpan().Contains(search, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                window.Clear();
+                ArrayPool<char>.Shared.Return(rented);
+            }
+        }
     }
 
     private static bool MatchesFolder(GalleryFilter galleryFilter, ImageRecord imageRecord) =>
