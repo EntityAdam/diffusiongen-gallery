@@ -1,6 +1,5 @@
-using System.Collections.Immutable;
+using System.Collections.Concurrent;
 using System.IO.Compression;
-using System.Net.Sockets;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -8,6 +7,7 @@ using System.Text.Json;
 using System.Text;
 using Gallery.Core.Features.Vaults;
 using Gallery.Core.Features.Vaults.Session;
+using Gallery.Core.Models;
 using Gallery.Core.Services;
 using Gallery.Web.Composition;
 using Microsoft.Data.Sqlite;
@@ -370,80 +370,43 @@ public sealed class VaultManagementTests
     [Fact]
     public async Task Restore_FromAzure_ListsAndDownloadsArchivesUsingTheSpecifiedStorageAccount()
     {
-        using var fixture = new TestVault();
+        await using var fixture = new TestVault();
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(32, 24)), "azure.png", "folder");
         var backups = NewTemporaryDirectory();
         var destination = NewTemporaryDirectory();
-        using var listener = StartLoopbackListener(out var endpoint);
-        Task? server = null;
-        var requests = new System.Collections.Concurrent.ConcurrentQueue<AzureRequest>();
         try
         {
             await fixture.Scope.Backup.SaveBackupOptionsAsync("local", backups, "", "", "");
             var full = await fixture.Scope.Backup.CreateFullBackupAsync();
             var bytes = await File.ReadAllBytesAsync(Path.Combine(backups, full.BackupName));
-            server = Task.Run(async () =>
-            {
-                while (listener.IsListening)
-                {
-                    HttpListenerContext context;
-                    try { context = await listener.GetContextAsync(); }
-                    catch (Exception exception) when (!listener.IsListening && exception is HttpListenerException or ObjectDisposedException) { break; }
-                    var response = context.Response;
-                    try
-                    {
-                        requests.Enqueue(new AzureRequest(context.Request.HttpMethod, context.Request.Url!.AbsolutePath,
-                            context.Request.QueryString.AllKeys.Where(key => key is not null)
-                                .ToImmutableDictionary(key => key!, key => context.Request.QueryString[key] ?? "", StringComparer.Ordinal),
-                            context.Request.Headers["x-ms-version"]));
-                        var listing = context.Request.QueryString["comp"] == "list";
-                        var body = listing ? Encoding.UTF8.GetBytes($"""
-                            <?xml version="1.0" encoding="utf-8"?>
-                            <EnumerationResults ServiceEndpoint="{endpoint}" ContainerName="gallery-backups">
-                            <Prefix>nightly/</Prefix><Blobs><Blob><Name>nightly/{full.BackupName}</Name>
-                            <Properties><Last-Modified>Mon, 12 Oct 2026 12:00:00 GMT</Last-Modified>
-                            <Etag>"test"</Etag><Content-Length>{bytes.Length}</Content-Length>
-                            <Content-Type>application/octet-stream</Content-Type><BlobType>BlockBlob</BlobType>
-                            </Properties></Blob></Blobs><NextMarker /></EnumerationResults>
-                            """) : bytes;
-                        if (!listing && Uri.UnescapeDataString(context.Request.Url!.AbsolutePath) != $"/testaccount/gallery-backups/nightly/{full.BackupName}")
-                            response.StatusCode = 404;
-                        response.ContentType = listing ? "application/xml" : "application/octet-stream";
-                        response.ContentLength64 = body.Length;
-                        response.Headers["ETag"] = "\"test\"";
-                        response.Headers["Last-Modified"] = "Mon, 12 Oct 2026 12:00:00 GMT";
-                        response.Headers["x-ms-blob-type"] = "BlockBlob";
-                        response.Headers["x-ms-request-id"] = Guid.NewGuid().ToString("N");
-                        if (context.Request.HttpMethod != "HEAD") await response.OutputStream.WriteAsync(body);
-                    }
-                    finally { response.Close(); }
-                }
-            });
-            var connection = $"DefaultEndpointsProtocol=http;AccountName=testaccount;AccountKey={Convert.ToBase64String(new byte[32])};BlobEndpoint={endpoint}testaccount";
-            Assert.Contains(full.BackupName, await fixture.Scope.Restore.ListRestoreBackupsAsync("azure", "", "gallery-backups", "nightly", connection));
-            var error = await Record.ExceptionAsync(() => fixture.Scope.Restore.RestoreVaultAsync("azure", "", "gallery-backups", "nightly", connection,
+            var handler = new AzureBackupHandler(full.BackupName, bytes);
+            var restoreScope = GalleryScope.Create(Path.Combine(fixture.Root, "azure-client"),
+                new GalleryRuntimeOptions { StateDirectory = Path.Combine(fixture.Root, "azure-client-state") }, new HttpClient(handler));
+            await using var restoreCleanup = restoreScope.CloseOnDispose();
+            var connection = $"DefaultEndpointsProtocol=http;AccountName=testaccount;AccountKey={Convert.ToBase64String(new byte[32])};BlobEndpoint={AzureBackupHandler.Endpoint}/testaccount";
+
+            Assert.Contains(full.BackupName, await restoreScope.Restore.ListRestoreBackupsAsync("azure", "", "gallery-backups", "nightly", connection));
+            var error = await Record.ExceptionAsync(() => restoreScope.Restore.RestoreVaultAsync("azure", "", "gallery-backups", "nightly", connection,
                 full.BackupName, destination, TestVault.Passphrase));
-            var observedRequests = requests.ToArray().ToImmutableArray();
+            var observedRequests = handler.Requests.ToArray();
             Assert.True(error is null, $"Expected no restore exception; Actual: {error?.ToString() ?? "<none>"}. Requests: {JsonSerializer.Serialize(observedRequests)}.");
             Assert.True(observedRequests.Any(request => request.Method == "GET"
                 && request.Path == "/testaccount/gallery-backups"
-                && request.Query.GetValueOrDefault("comp") == "list"
-                && request.Query.GetValueOrDefault("prefix") == "nightly/"),
+                && request.Component == "list"
+                && request.Prefix == "nightly/"),
                 $"Expected a GET listing for testaccount/gallery-backups with prefix nightly/; Actual: {JsonSerializer.Serialize(observedRequests)}.");
             Assert.True(observedRequests.Any(request => request.Method == "GET"
-                && Uri.UnescapeDataString(request.Path) == $"/testaccount/gallery-backups/nightly/{full.BackupName}"
-                && !string.IsNullOrEmpty(request.Version)),
-                $"Expected a versioned GET download for backup '{full.BackupName}'; Actual: {JsonSerializer.Serialize(observedRequests)}.");
-            await fixture.Scope.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
-            Assert.Equal(image.Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).Id);
-            Assert.StartsWith("data:image/", await fixture.Scope.Media.PreviewAsync(image.Id));
+                && request.Path == $"/testaccount/gallery-backups/nightly/{full.BackupName}"
+                && !string.IsNullOrEmpty(request.Version)
+                && request.SignedForTestAccount),
+                $"Expected a versioned GET download signed for testaccount for backup '{full.BackupName}'; Actual: {JsonSerializer.Serialize(observedRequests)}.");
+            await restoreScope.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
+            Assert.Equal(image.Id, Assert.Single(await restoreScope.Catalog.ListAsync()).Id);
+            Assert.StartsWith("data:image/", await restoreScope.Media.PreviewAsync(image.Id));
         }
         finally
         {
-            listener.Stop();
-            if (server is not null) await server.WaitAsync(TimeSpan.FromSeconds(10));
-            await fixture.Scope.Vault.CloseVaultAsync();
             DeleteTemporaryDirectory(destination);
             DeleteTemporaryDirectory(backups);
         }
@@ -482,38 +445,6 @@ public sealed class VaultManagementTests
     }
 
     private static string NewTemporaryDirectory() => Path.Combine(Path.GetTempPath(), "gallery-vault-tests-" + Guid.NewGuid().ToString("N"));
-    private static HttpListener StartLoopbackListener(out string endpoint)
-    {
-        for (var attempt = 0; attempt < 10; attempt++)
-        {
-            using var portReservation = new TcpListener(IPAddress.Loopback, 0);
-            portReservation.Start();
-            var port = ((IPEndPoint)portReservation.LocalEndpoint).Port;
-            portReservation.Stop();
-
-            var listener = new HttpListener();
-            var candidate = $"http://127.0.0.1:{port}/";
-            try
-            {
-                listener.Prefixes.Add(candidate);
-                listener.Start();
-                endpoint = candidate;
-                return listener;
-            }
-            catch (HttpListenerException) when (attempt < 9)
-            {
-                listener.Close();
-            }
-            catch
-            {
-                listener.Close();
-                throw;
-            }
-        }
-
-        throw new InvalidOperationException("Could not bind the Azure test listener.");
-    }
-
     private static async Task<VaultCheckout> WaitForCheckoutReleaseAsync(string root)
     {
         var timeout = DateTime.UtcNow.AddSeconds(5);
@@ -527,6 +458,53 @@ public sealed class VaultManagementTests
     {
         if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
-    private sealed record AzureRequest(string Method, string Path, ImmutableDictionary<string, string> Query, string? Version);
+    private sealed record AzureRequest(string Method, string Path, string? Component, string? Prefix, string? Version, bool SignedForTestAccount);
 
+    private sealed class AzureBackupHandler(string archiveName, byte[] archive) : HttpMessageHandler
+    {
+        // The IP endpoint gives the Azure SDK an account path. The handler services it in-process.
+        internal const string Endpoint = "http://127.0.0.1:32123";
+        internal ConcurrentQueue<AzureRequest> Requests { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var uri = request.RequestUri!;
+            var path = Uri.UnescapeDataString(uri.AbsolutePath);
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var authorization = request.Headers.Authorization;
+            var signedForTestAccount = authorization?.Scheme == "SharedKey"
+                && authorization.Parameter?.StartsWith("testaccount:", StringComparison.Ordinal) == true;
+            var version = request.Headers.TryGetValues("x-ms-version", out var versions) ? versions.Single() : null;
+            Requests.Enqueue(new(request.Method.Method, path, query["comp"], query["prefix"], version, signedForTestAccount));
+
+            var listing = request.Method == HttpMethod.Get && path == "/testaccount/gallery-backups" && query["comp"] == "list";
+            var download = path == $"/testaccount/gallery-backups/nightly/{archiveName}"
+                && (request.Method == HttpMethod.Get || request.Method == HttpMethod.Head);
+            if (uri.GetLeftPart(UriPartial.Authority) != Endpoint || (!listing && !download))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+            var body = listing ? Encoding.UTF8.GetBytes($"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <EnumerationResults ServiceEndpoint="{Endpoint}/testaccount/" ContainerName="gallery-backups">
+                <Prefix>nightly/</Prefix><Blobs><Blob><Name>nightly/{archiveName}</Name>
+                <Properties><Last-Modified>Mon, 12 Oct 2026 12:00:00 GMT</Last-Modified>
+                <Etag>"test"</Etag><Content-Length>{archive.Length}</Content-Length>
+                <Content-Type>application/octet-stream</Content-Type><BlobType>BlockBlob</BlobType>
+                </Properties></Blob></Blobs><NextMarker /></EnumerationResults>
+                """) : archive;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new ByteArrayContent(request.Method == HttpMethod.Head ? [] : body)
+            };
+            response.Content.Headers.ContentLength = body.Length;
+            response.Content.Headers.ContentType = new(listing ? "application/xml" : "application/octet-stream");
+            response.Content.Headers.LastModified = new DateTimeOffset(2026, 10, 12, 12, 0, 0, TimeSpan.Zero);
+            response.Headers.ETag = new("\"test\"");
+            response.Headers.Add("x-ms-blob-type", "BlockBlob");
+            response.Headers.Add("x-ms-request-id", Guid.NewGuid().ToString("N"));
+            return Task.FromResult(response);
+        }
+    }
 }
