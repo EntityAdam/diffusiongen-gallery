@@ -274,10 +274,12 @@ public sealed class TursoVaultTests
     {
         await using var sqlite = new VaultFixture(CatalogBackend.Sqlite);
         await sqlite.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        Assert.IsType<GalleryStore>(new GalleryStoreFactory(CatalogBackend.Turso).Create(sqlite.VaultRoot));
+        Assert.IsType<GalleryStore>(Assert.IsType<DedicatedThreadGalleryStore>(
+            new GalleryStoreFactory(CatalogBackend.Turso).Create(sqlite.VaultRoot)).Inner);
         await using var turso = new VaultFixture(CatalogBackend.Turso);
         await turso.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        Assert.IsType<TursoGalleryStore>(new GalleryStoreFactory(CatalogBackend.Sqlite).Create(turso.VaultRoot));
+        Assert.IsType<TursoGalleryStore>(Assert.IsType<DedicatedThreadGalleryStore>(
+            new GalleryStoreFactory(CatalogBackend.Sqlite).Create(turso.VaultRoot)).Inner);
         using var header = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(turso.VaultRoot, "vault.json")));
         Assert.Equal(2, header.RootElement.GetProperty("Version").GetInt32());
         Assert.Equal("turso-v1", header.RootElement.GetProperty("CatalogFormat").GetString());

@@ -226,8 +226,9 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
     }
 
     private Task ExecuteAsync(byte[]? key, Func<DbConnection, Task> operation,
-        CatalogOpenMode openMode = CatalogOpenMode.UpgradeExisting) =>
-        ExecuteAsync(key, async connection => { await operation(connection); return true; }, openMode);
+        CatalogOpenMode openMode = CatalogOpenMode.UpgradeExisting, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(key, async connection => { await operation(connection); return true; }, openMode,
+            cancellationToken: cancellationToken);
 
     private static DbCommand Command(DbConnection connection, string sql, DbTransaction? transaction = null,
         params (string Name, object? Value)[] parameters)
@@ -256,7 +257,8 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
 
     public Task InitializeAsync(byte[]? key = null) =>
         ExecuteAsync(key, _ => Task.CompletedTask, CatalogOpenMode.CreateOrUpgrade);
-    public Task<long> ReadStorageRevisionAsync(byte[]? key = null) => ExecuteAsync(key, connection => ReadRevisionAsync(connection));
+    public Task<long> ReadStorageRevisionAsync(byte[]? key = null, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(key, connection => ReadRevisionAsync(connection), cancellationToken: cancellationToken);
     private static async Task<long> ReadRevisionAsync(DbConnection connection, DbTransaction? transaction = null) =>
         Convert.ToInt64(await ScalarAsync(connection, "SELECT revision FROM storage_overview_state WHERE id=1", transaction));
 
@@ -356,7 +358,8 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
             ("$hash", NormalizeSourceHash(sourceSha256)))) != 0;
 
     private static string NormalizeSourceHash(string hash) => Convert.ToHexString(SourceFingerprintValidator.Decode(hash));
-    public Task BackfillFingerprintsAsync(byte[] key) => ExecuteAsync(key, _ => Task.CompletedTask);
+    public Task BackfillFingerprintsAsync(byte[] key, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(key, _ => Task.CompletedTask, cancellationToken: cancellationToken);
 
     public Task<ImageThumbnail> ReadThumbnailAsync(string id, byte[] key) => ExecuteAsync(key, async connection =>
         new ImageThumbnail(await ReadThumbnailBytesAsync(connection, id)));

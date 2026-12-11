@@ -65,8 +65,8 @@ internal static class BrowsingWorkspaceFixture
         }
 
         public Task<long> CountRecordsAsync(CancellationToken cancellationToken) => Task.FromResult((long)Records.Count);
-        public Task<List<ImageRecord>> ListAsync() => Task.FromResult(Records);
-        public Task<List<ImageRecord>> LoadAsync() => ListAsync();
+        public Task<List<ImageRecord>> ListAsync(CancellationToken cancellationToken) => Task.FromResult(Records);
+        public Task<List<ImageRecord>> LoadAsync(CancellationToken cancellationToken) => ListAsync(cancellationToken);
 
         public List<ImageRecord> Filter(IEnumerable<ImageRecord> records, GalleryFilter filter, IReadOnlySet<string>? awaitingApprovalIds) =>
             projections.Filter(records, filter, awaitingApprovalIds);

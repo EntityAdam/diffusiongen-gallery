@@ -92,7 +92,8 @@ public sealed class FirstPageBrowsingTests
             }
         };
         ActivitySource.AddActivityListener(listener);
-        var load = fixture.Scope.Catalog.LoadCatalogAsync();
+        // The listener blocks the thread that starts the activity; keep that off the test thread.
+        var load = Task.Run(() => fixture.Scope.Catalog.LoadCatalogAsync());
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));

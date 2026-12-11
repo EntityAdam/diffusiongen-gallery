@@ -36,10 +36,10 @@ internal sealed class MediaStorageIndex(
     }
 
     /// <summary>Schedules the one-time scan that seeds the media index; later loads read the index instead of the drive.</summary>
-    internal async Task ScheduleAsync(IReadOnlyCollection<ImageRecord> records, byte[] key)
+    internal async Task ScheduleAsync(IReadOnlyCollection<ImageRecord> records, byte[] key, CancellationToken cancellationToken = default)
     {
         var store = galleryLifetime.Current.GalleryStore;
-        await store.Gate.WaitAsync();
+        await store.Gate.WaitAsync(cancellationToken);
         try { await ScheduleUnderGateAsync(records, key); }
         finally { store.Gate.Release(); }
     }
