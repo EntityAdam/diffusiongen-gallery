@@ -14,7 +14,7 @@ public sealed class VisionConnectionSelectionContracts
         // Arrange
         var visionRequestRecorder = new VisionRequestRecorder();
         using var httpClient = new HttpClient(visionRequestRecorder);
-        using var fixture = new VisionGalleryFixture(httpClient);
+        await using var fixture = new VisionGalleryFixture(httpClient);
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         var galleryService = fixture.Scope;
         var firstSettings = new VisionSettings { ApiKey = "first-token", Model = "first-model", RequestTimeoutSeconds = 10 };
@@ -36,16 +36,15 @@ public sealed class VisionConnectionSelectionContracts
         Assert.Equal(new[] { "available" }, await galleryService.Vision.GetVisionModelsAsync(new VisionSettings { RequestTimeoutSeconds = 10 }));
     }
 
-    private sealed class VisionGalleryFixture : IDisposable
+    private sealed class VisionGalleryFixture : IAsyncDisposable
     {
         private readonly string root = Path.Combine(Path.GetTempPath(), "vision-connection-" + Guid.NewGuid().ToString("N"));
         public GalleryScope Scope { get; }
         public VisionGalleryFixture(HttpClient client) => Scope = GalleryScope.Create(Path.Combine(root, "vault"),
             new GalleryRuntimeOptions { StateDirectory = Path.Combine(root, "state") }, client);
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }

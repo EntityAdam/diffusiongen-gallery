@@ -8,7 +8,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace Gallery.Tests;
 
-internal sealed class TestVault : IDisposable
+internal sealed class TestVault : IDisposable, IAsyncDisposable
 {
     public const string Passphrase = "a strong unique test passphrase";
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "gallery-tests-" + Guid.NewGuid().ToString("N"));
@@ -38,12 +38,11 @@ internal sealed class TestVault : IDisposable
         Session.Unlock(created.Key);
     }
 
-    public void Dispose()
+    public void Dispose() => Task.Run(async () => await DisposeAsync()).GetAwaiter().GetResult();
+
+    public async ValueTask DisposeAsync()
     {
-        Scope.Dispose();
-        // Wait for background operations to release their database handles before deleting the vault.
-        Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
-        Session.WhenDrainedAsync().GetAwaiter().GetResult();
+        await Scope.CloseAndDisposeAsync();
         if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
         if (Directory.Exists(Root + "-state")) Directory.Delete(Root + "-state", recursive: true);
     }

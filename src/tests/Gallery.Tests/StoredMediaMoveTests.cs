@@ -138,7 +138,7 @@ public sealed class StoredMediaMoveTests
     public async Task Move_WhenOldDeleteFailedAndCiphertextIsRestored_ThenReusesAndSupersedesFailedDelete(
         CatalogBackend backend)
     {
-        using var fixture = new MoveTestVault(backend);
+        await using var fixture = new MoveTestVault(backend);
         var scope = fixture.Scope;
         scope.DriveRetryDelay = TimeSpan.FromMilliseconds(1);
         await scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
@@ -219,7 +219,7 @@ public sealed class StoredMediaMoveTests
         Assert.False(File.Exists(Path.Combine(fixture.Root, "escaped.dpng")));
     }
 
-    private sealed class MoveTestVault : IDisposable
+    private sealed class MoveTestVault : IAsyncDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "gallery-move-tests-" + Guid.NewGuid().ToString("N"));
         public GalleryScope Scope { get; }
@@ -229,10 +229,9 @@ public sealed class StoredMediaMoveTests
                 new GalleryRuntimeOptions { CatalogBackend = backend, StateDirectory = Path.Combine(Root, "state") },
                 new HttpClient());
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Scope.Dispose();
-            Scope.DriveOperations.WaitForDriveOperationsAsync().GetAwaiter().GetResult();
+            await Scope.CloseAndDisposeAsync();
             if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
         }
     }

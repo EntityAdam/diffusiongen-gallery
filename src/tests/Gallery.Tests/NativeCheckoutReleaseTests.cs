@@ -83,6 +83,28 @@ public sealed class NativeCheckoutReleaseTests
     }
 
     [Fact]
+    public async Task FixtureCleanup_WhenAKeyLeaseIsHeld_ThenClosesBeforeDisposingTheScope()
+    {
+        await using var fixture = new TestVault();
+        await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
+        var lifetime = Lifetime(fixture.Scope);
+        Task cleanup;
+        using (fixture.Session.AcquireUnlockedSession().Borrow())
+        {
+            cleanup = fixture.Scope.CloseAndDisposeAsync();
+            Assert.False(cleanup.IsCompleted);
+            Assert.False(lifetime.IsDisposed);
+            Assert.Throws<IOException>(() => { using var competingCheckout = VaultCheckout.Acquire(fixture.Root); });
+        }
+
+        await cleanup.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(lifetime.IsDisposed);
+        Assert.Null(lifetime.Current.Checkout);
+        using var checkout = VaultCheckout.Acquire(fixture.Root);
+    }
+
+    [Fact]
     public async Task CheckoutRelease_WhenInitialPublicationIsStillUnderTheGate_ThenObservesThePublishedCheckout()
     {
         using var fixture = new TestVault();

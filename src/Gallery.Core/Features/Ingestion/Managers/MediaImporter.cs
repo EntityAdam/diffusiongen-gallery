@@ -76,7 +76,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     {
         var stageStart = Stopwatch.GetTimestamp();
         var original = await ImportContentValidator.ReadAsync(input,
-            isVideo ? ImportMediaPreparer.MaxVideoBytes : ImportMediaPreparer.MaxFileBytes,
+            isVideo ? MediaSizeLimits.MaxVideoBytes : MediaSizeLimits.MaxImageBytes,
             isVideo ? "Video exceeds the 256 MiB limit." : "Image exceeds the 50 MiB limit.");
         timings?.Record(IngestionStage.ReadSource, stageStart);
         timings?.AddSourceBytes(original.Length);

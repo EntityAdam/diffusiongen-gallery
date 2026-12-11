@@ -20,8 +20,9 @@ public sealed class CollectionSplitTests
 
         try
         {
-            using var gallery = GalleryScope.Create(Path.Combine(root, "source"),
+            var gallery = GalleryScope.Create(Path.Combine(root, "source"),
                 new GalleryRuntimeOptions { StateDirectory = Path.Combine(root, "state") }, new HttpClient());
+            await using var galleryCleanup = gallery.CloseOnDispose();
             await gallery.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "Source gallery");
             var collection = await gallery.Collections.CreateCollectionAsync("Travel");
             await gallery.Collections.CreateSetAsync(collection.Id, "Japan");

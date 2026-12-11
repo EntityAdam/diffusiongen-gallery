@@ -2,7 +2,6 @@ using Gallery.Core.Features.Media.Processors;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using Gallery.Core.Features.Ingestion;
-using Gallery.Core.Features.Ingestion.Processors;
 using Gallery.Core.Features.Media;
 using Gallery.Core.Features.Media.Export.Composers;
 using Gallery.Core.Features.Media.Export.Composers.Formatters;
@@ -52,7 +51,7 @@ public sealed class MediaConfirmedFindingsTests
         {
             await using var fileStream = new FileStream(record.StoredPath, FileMode.Create, FileAccess.Write, FileShare.None);
             await fileStream.WriteAsync(validEnvelope.AsMemory(0, VaultCrypto.EnvelopeHeaderSizeBytes));
-            fileStream.SetLength(ImportMediaPreparer.MaxFileBytes + VaultCrypto.EnvelopeHeaderSizeBytes + 1);
+            fileStream.SetLength(MediaSizeLimits.MaxImageBytes + VaultCrypto.EnvelopeHeaderSizeBytes + 1);
         }
         finally { CryptographicOperations.ZeroMemory(validEnvelope); }
 
