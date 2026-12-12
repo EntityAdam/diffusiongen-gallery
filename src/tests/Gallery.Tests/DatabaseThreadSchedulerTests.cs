@@ -11,14 +11,14 @@ public sealed class DatabaseThreadSchedulerTests
 
         var (started, resumed) = await scheduler.RunAsync(async () =>
         {
-            var before = (Thread.CurrentThread.IsThreadPoolThread, scheduler.IsCurrentThread);
+            var before = (Thread.CurrentThread.IsThreadPoolThread, scheduler.OwnsCurrentThread);
             await Task.Yield();
-            return (before, (Thread.CurrentThread.IsThreadPoolThread, scheduler.IsCurrentThread));
+            return (before, (Thread.CurrentThread.IsThreadPoolThread, scheduler.OwnsCurrentThread));
         });
 
         Assert.Equal((false, true), started);
         Assert.Equal((false, true), resumed);
-        Assert.False(scheduler.IsCurrentThread);
+        Assert.False(scheduler.OwnsCurrentThread);
     }
 
     [Fact]

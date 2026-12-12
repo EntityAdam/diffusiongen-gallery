@@ -134,8 +134,8 @@ internal sealed class VideoTools
         ReadString(jsonElement, "codec_type") == "video" && !IsAttachedPicture(jsonElement);
 
     private static int ReadStreamIndex(JsonElement jsonElement) =>
-        jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetInt32(out int parsed) && parsed >= 0
-            ? parsed
+        jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetInt32(out int streamIndex) && streamIndex >= 0
+            ? streamIndex
             : throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
                 InvalidProbeValueFormat, "index", jsonElement.GetRawText()));
 

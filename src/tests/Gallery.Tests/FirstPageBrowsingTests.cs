@@ -23,16 +23,16 @@ public sealed class FirstPageBrowsingTests
         await fixture.InitializeAsync();
         var all = await SeedAsync(fixture);
         var bootstrap = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
-        Assert.False(bootstrap.CacheHit);
+        Assert.False(bootstrap.WasServedFromCache);
         Assert.True(bootstrap.IsComplete);
         var first = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
-        Assert.True(first.CacheHit);
+        Assert.True(first.WasServedFromCache);
         Assert.False(first.IsComplete);
         Assert.Equal(all.Count, first.TotalRecords);
         Assert.Equal(fixture.Scope.Catalog.Filter(all, new()).Take(12).Select(r => r.Id), first.ImageRecords.Select(r => r.Id));
         var changed = await fixture.Scope.Records.UpdateAsync(first.ImageRecords[0].Id, edit => edit with { Rating = 5, UserDescription = "private city notes" });
         var fresh = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
-        Assert.True(fresh.CacheHit);
+        Assert.True(fresh.WasServedFromCache);
         Assert.Equal(5, fresh.ImageRecords[0].Rating);
         Assert.Equal(changed.UserDescription, fresh.ImageRecords[0].UserDescription);
         var trash = await fixture.Scope.Catalog.LoadInitialPageAsync(12, markedOnly: true);
@@ -60,14 +60,14 @@ public sealed class FirstPageBrowsingTests
         var first = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
         await fixture.Scope.Records.UpdateAsync(first.ImageRecords[0].Id, edit => edit with { IsMarkedForDeletion = true });
         var rebuilt = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
-        Assert.False(rebuilt.CacheHit);
+        Assert.False(rebuilt.WasServedFromCache);
         var page = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
         Assert.DoesNotContain(page.ImageRecords, r => r.Id == first.ImageRecords[0].Id);
         await fixture.Store.DeleteAsync(page.ImageRecords[0].Id);
-        Assert.False((await fixture.Scope.Catalog.LoadInitialPageAsync(12)).CacheHit);
+        Assert.False((await fixture.Scope.Catalog.LoadInitialPageAsync(12)).WasServedFromCache);
         var extra = await SeedAsync(fixture, 1, 10000);
         var afterImport = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
-        Assert.False(afterImport.CacheHit);
+        Assert.False(afterImport.WasServedFromCache);
         Assert.Equal(extra[0].Id, (await fixture.Scope.Catalog.LoadInitialPageAsync(12)).ImageRecords[0].Id);
     }
 
@@ -152,7 +152,7 @@ public sealed class FirstPageBrowsingTests
         Assert.True(bootstrap.IsCurrent);
         Assert.All(bootstrap.ImageRecords, record => Assert.Equal(ComfyMetadata.Version, record.MetadataVersion));
         var cached = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
-        Assert.True(cached.CacheHit);
+        Assert.True(cached.WasServedFromCache);
         Assert.True(cached.IsComplete);
         Assert.Equal(8, cached.TotalRecords);
         Assert.Equal(bootstrap.Revision, cached.Revision);
@@ -291,7 +291,7 @@ public sealed class FirstPageBrowsingTests
 
         Assert.NotNull(page);
         Assert.True(page.IsComplete);
-        Assert.True(page.CacheHit);
+        Assert.True(page.WasServedFromCache);
         Assert.Equal(orderedIds, page.ImageRecords.Select(record => record.Id));
     }
 
@@ -352,9 +352,9 @@ public sealed class FirstPageBrowsingTests
         await fixture.Store.UpdateAsync(record with { Rating = 5 }, fixture.Session.Key);
         var fallback = await fixture.Scope.Catalog.LoadInitialPageAsync(12);
 
-        Assert.False(fallback.CacheHit);
+        Assert.False(fallback.WasServedFromCache);
         Assert.Equal(5, Assert.Single(fallback.ImageRecords).Rating);
-        Assert.True((await fixture.Scope.Catalog.LoadInitialPageAsync(12)).CacheHit);
+        Assert.True((await fixture.Scope.Catalog.LoadInitialPageAsync(12)).WasServedFromCache);
 
         await MakeBrowseIndexUnreadableAsync(fixture);
         await fixture.RawStore.UpdateAsync(record.Id, new byte[40]);

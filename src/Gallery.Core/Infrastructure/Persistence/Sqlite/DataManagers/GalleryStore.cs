@@ -139,8 +139,8 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         using var sqliteCommand = sqliteConnection.CreateCommand();
         sqliteCommand.CommandText = "PRAGMA journal_mode";
         var mode = (string?)await sqliteCommand.ExecuteScalarAsync();
-        var expected = IsNetworkDirectory(Path.GetDirectoryName(databasePath)!) ? "delete" : "wal";
-        return string.Equals(mode, expected, StringComparison.OrdinalIgnoreCase);
+        var expectedJournalMode = IsNetworkDirectory(Path.GetDirectoryName(databasePath)!) ? "delete" : "wal";
+        return string.Equals(mode, expectedJournalMode, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsNetworkDirectory(string directory) => CatalogDirectoryRules.IsNetworkDirectory(directory);
@@ -340,20 +340,20 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
     {
         await using var sqliteConnection = await OpenAsync();
         using var sqliteTransaction = sqliteConnection.BeginTransaction();
-        var imported = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>();
-        var duplicates = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>();
+        var importedImageRecordIds = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>();
+        var duplicateImageRecordIds = System.Collections.Immutable.ImmutableArray.CreateBuilder<string>();
         foreach (var importCatalogEntry in importCatalogEntries)
         {
             if (await ContainsFingerprintAsync(sqliteConnection, importCatalogEntry.ImageRecord.Sha256, key, sqliteTransaction))
             {
-                duplicates.Add(importCatalogEntry.ImageRecord.Id);
+                duplicateImageRecordIds.Add(importCatalogEntry.ImageRecord.Id);
                 continue;
             }
             await InsertImportCatalogEntryAsync(sqliteConnection, sqliteTransaction, importCatalogEntry, key);
-            imported.Add(importCatalogEntry.ImageRecord.Id);
+            importedImageRecordIds.Add(importCatalogEntry.ImageRecord.Id);
         }
         sqliteTransaction.Commit();
-        return new(imported.ToImmutable(), duplicates.ToImmutable());
+        return new(importedImageRecordIds.ToImmutable(), duplicateImageRecordIds.ToImmutable());
     }
 
     private static async Task InsertImportCatalogEntryAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction,
@@ -468,9 +468,9 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         using var sqliteTransaction = sqliteConnection.BeginTransaction();
         using var sqliteCommand = GalleryStoreCommandFactory.CreateReadRecord(sqliteConnection, imageRecord.Id);
         sqliteCommand.Transaction = sqliteTransaction;
-        var previous = DecodeRecord(imageRecord.Id, await ReadRequiredEncryptedRecordAsync(sqliteCommand, imageRecord.Id), key);
+        var storedImageRecord = DecodeRecord(imageRecord.Id, await ReadRequiredEncryptedRecordAsync(sqliteCommand, imageRecord.Id), key);
         await WriteUpdatedRecordAsync(sqliteConnection, sqliteTransaction, imageRecord, key, CancellationToken.None);
-        await PreserveBrowseIndexAsync(sqliteConnection, sqliteTransaction, previous, imageRecord, key, CancellationToken.None);
+        await PreserveBrowseIndexAsync(sqliteConnection, sqliteTransaction, storedImageRecord, imageRecord, key, CancellationToken.None);
         sqliteTransaction.Commit();
     }
 
@@ -482,9 +482,9 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         {
             using var sqliteCommand = GalleryStoreCommandFactory.CreateReadRecord(sqliteConnection, imageRecord.Id);
             sqliteCommand.Transaction = sqliteTransaction;
-            var previous = DecodeRecord(imageRecord.Id, await ReadRequiredEncryptedRecordAsync(sqliteCommand, imageRecord.Id), key);
+            var storedImageRecord = DecodeRecord(imageRecord.Id, await ReadRequiredEncryptedRecordAsync(sqliteCommand, imageRecord.Id), key);
             await WriteUpdatedRecordAsync(sqliteConnection, sqliteTransaction, imageRecord, key, CancellationToken.None);
-            await PreserveBrowseIndexAsync(sqliteConnection, sqliteTransaction, previous, imageRecord, key, CancellationToken.None);
+            await PreserveBrowseIndexAsync(sqliteConnection, sqliteTransaction, storedImageRecord, imageRecord, key, CancellationToken.None);
         }
         sqliteTransaction.Commit();
     }

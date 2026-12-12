@@ -275,9 +275,9 @@ internal sealed partial class GalleryStore
     // Rating, notes, names, and tags do not change newest-first membership. Preserve a valid index
     // atomically for those edits; ranking/deletion changes and other write paths invalidate via the revision trigger.
     private static async Task PreserveBrowseIndexAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction,
-        ImageRecord previous, ImageRecord updated, byte[] key, CancellationToken cancellationToken)
+        ImageRecord storedImageRecord, ImageRecord updated, byte[] key, CancellationToken cancellationToken)
     {
-        if (AffectsBrowseIndex(previous, updated)) return;
+        if (AffectsBrowseIndex(storedImageRecord, updated)) return;
         var revision = await ReadBrowseRevisionAsync(sqliteConnection, sqliteTransaction, cancellationToken);
         var cachedBrowseIndex = await ReadBrowseIndexAsync(sqliteConnection, sqliteTransaction, key, cancellationToken);
         if (!CanAdvanceBrowseIndex(cachedBrowseIndex, revision)) return;
@@ -288,8 +288,8 @@ internal sealed partial class GalleryStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private static bool AffectsBrowseIndex(ImageRecord previous, ImageRecord updated) =>
-        previous.ImportedAt != updated.ImportedAt || previous.IsMarkedForDeletion != updated.IsMarkedForDeletion;
+    private static bool AffectsBrowseIndex(ImageRecord storedImageRecord, ImageRecord updated) =>
+        storedImageRecord.ImportedAt != updated.ImportedAt || storedImageRecord.IsMarkedForDeletion != updated.IsMarkedForDeletion;
 
     private static bool CanAdvanceBrowseIndex(BrowseIndex? browseIndex, long revision) =>
         browseIndex is not null && browseIndex.Revision == revision - 1 && browseIndex.Version == BrowseIndexVersion;

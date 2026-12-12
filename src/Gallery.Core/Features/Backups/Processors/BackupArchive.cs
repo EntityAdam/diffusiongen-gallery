@@ -66,17 +66,17 @@ internal static class BackupArchive
         if (manifest.Media.Count != mediaEntriesByRecordId.Count) return false;
         foreach (var (recordId, entry) in mediaEntriesByRecordId)
         {
-            if (!manifest.Media.TryGetValue(recordId, out var previousEntry)
-                || !AreMediaEntriesEquivalent(previousEntry, entry))
+            if (!manifest.Media.TryGetValue(recordId, out var manifestMediaEntry)
+                || !AreMediaEntriesEquivalent(manifestMediaEntry, entry))
                 return false;
         }
         return true;
     }
 
-    internal static bool AreMediaEntriesEquivalent(MediaEntry? previous, MediaEntry current) =>
-        previous is not null
-        && previous.Sha256 == current.Sha256
-        && previous.Extension == current.Extension;
+    internal static bool AreMediaEntriesEquivalent(MediaEntry? manifestMediaEntry, MediaEntry capturedMediaEntry) =>
+        manifestMediaEntry is not null
+        && manifestMediaEntry.Sha256 == capturedMediaEntry.Sha256
+        && manifestMediaEntry.Extension == capturedMediaEntry.Extension;
 
     internal static bool IsValidSha256(string? sha256Digest) =>
         sha256Digest is { Length: 64 } && sha256Digest.All(char.IsAsciiHexDigit);

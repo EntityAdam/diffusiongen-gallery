@@ -30,10 +30,10 @@ internal sealed partial class TursoGalleryStore
                 await WriteImportEntryAsync(connection, transaction, importCatalogEntry, key);
             await foreach (var collectionImportEdit in edits)
             {
-                if (collectionImportEdit.Existing) await WriteRecordAsync(connection, transaction, collectionImportEdit.ImageRecord, RecordWriteMode.Update);
+                if (collectionImportEdit.ImageRecordExists) await WriteRecordAsync(connection, transaction, collectionImportEdit.ImageRecord, RecordWriteMode.Update);
                 if (collectionImportEdit.VisionAnalysis is { } analysis)
                     await UpsertVisionAnalysisAsync(connection, transaction, collectionImportEdit.ImageRecord.Id, analysis);
-                else if (collectionImportEdit.Existing)
+                else if (collectionImportEdit.ImageRecordExists)
                     await NonQueryAsync(connection, "DELETE FROM vision_analysis WHERE image_id=$id", transaction, ("$id", collectionImportEdit.ImageRecord.Id));
             }
             if (collectionCatalog is not null) await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, collectionCatalog);

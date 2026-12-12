@@ -38,7 +38,7 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
 
     public override int MaximumConcurrencyLevel => maxThreads;
 
-    internal bool IsCurrentThread => ReferenceEquals(currentThreadOwner, this);
+    internal bool OwnsCurrentThread => ReferenceEquals(currentThreadOwner, this);
 
     internal int ThreadCount => Volatile.Read(ref threadCount);
 
@@ -46,22 +46,22 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Nested catalog calls already run here; queueing them again would only add a hop.
-        if (IsCurrentThread) return await operation();
-        var work = factory.StartNew(operation, cancellationToken).Unwrap();
+        if (OwnsCurrentThread) return await operation();
+        var task = factory.StartNew(operation, cancellationToken).Unwrap();
         // ForceYielding keeps the caller's continuation off this scheduler's threads.
-        return await work.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+        return await task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
     }
 
     internal async Task RunAsync(Func<Task> operation, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (IsCurrentThread)
+        if (OwnsCurrentThread)
         {
             await operation();
             return;
         }
-        var work = factory.StartNew(operation, cancellationToken).Unwrap();
-        await work.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+        var task = factory.StartNew(operation, cancellationToken).Unwrap();
+        await task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
     }
 
     protected override void QueueTask(Task task)
@@ -84,7 +84,7 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
     }
 
     protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) =>
-        IsCurrentThread && TryExecuteTask(task);
+        OwnsCurrentThread && TryExecuteTask(task);
 
     protected override IEnumerable<Task> GetScheduledTasks() => queue.ToArray();
 

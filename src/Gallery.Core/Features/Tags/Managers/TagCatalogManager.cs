@@ -39,7 +39,7 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
     {
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
         var store = galleryLifetime.Current.GalleryStore;
-        return await TagCatalogStore.LoadNamesAsync(store, key.Bytes);
+        return await TagCatalogStore.LoadTagNamesAsync(store, key.Bytes);
     }
 
     public Task AddTagAsync(string name) => ChangeTagCatalogAsync(null, ValidateTagName(name));
@@ -111,13 +111,13 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
         try
         {
             var records = await store.ReadRecordsAsync(key.Bytes);
-            var (catalog, isInitialized) = await TagCatalogStore.ReadSnapshotAsync(store, key.Bytes, records);
+            var (catalog, isTagCatalogInitialized) = await TagCatalogStore.ReadSnapshotAsync(store, key.Bytes, records);
             var names = TagCatalogStore.ReconcileNames(catalog, records);
             var validatedTagNames = TagCsvProcessor.ValidateRows(importedRows, names);
             var mergedTagNames = TagCatalogStore.NormalizeTagNames(names.Concat(validatedTagNames));
             var added = mergedTagNames.Length - names.Length;
             unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
-            if (!isInitialized || !mergedTagNames.SequenceEqual(catalog.Names))
+            if (!isTagCatalogInitialized || !mergedTagNames.SequenceEqual(catalog.Names))
                 await store.CommitTagCatalogAsync([], new(mergedTagNames), null, key.Bytes);
             return (added, validatedTagNames.Length - added);
         }
@@ -153,7 +153,7 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
         IGalleryStore galleryStore, ImageRecord imageRecordForTagRetention, ImageRecord imageRecordToCommit, byte[] key)
     {
         var (catalog, _) = await TagCatalogStore.ReadSnapshotAsync(galleryStore, key);
-        var nextCatalog = TagCatalogStore.MergeEditedTags(catalog, imageRecordForTagRetention, imageRecordToCommit);
-        await galleryStore.CommitTagCatalogAsync([imageRecordToCommit], nextCatalog, null, key);
+        var mergedTagCatalog = TagCatalogStore.MergeEditedTags(catalog, imageRecordForTagRetention, imageRecordToCommit);
+        await galleryStore.CommitTagCatalogAsync([imageRecordToCommit], mergedTagCatalog, null, key);
     }
 }

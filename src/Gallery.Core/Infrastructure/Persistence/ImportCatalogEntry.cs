@@ -11,7 +11,7 @@ internal sealed record ImportCatalogEntry(ImageRecord ImageRecord, ImmutableArra
 
 internal sealed record ImportCommitResult(ImmutableArray<string> ImportedIds, ImmutableArray<string> DuplicateIds);
 
-internal sealed record CollectionImportEdit(ImageRecord ImageRecord, VisionAnalysis? VisionAnalysis, bool Existing);
+internal sealed record CollectionImportEdit(ImageRecord ImageRecord, VisionAnalysis? VisionAnalysis, bool ImageRecordExists);
 
 internal sealed record CatalogImportSource(string Id, string SourcePath, string Sha256, long OriginalBytes,
     OriginalSourceDeletion? OriginalSourceDeletion = null);

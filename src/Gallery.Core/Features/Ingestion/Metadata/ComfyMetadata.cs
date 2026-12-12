@@ -77,15 +77,15 @@ internal static partial class ComfyMetadata
         return new(prompt, workflow);
     }
 
-    private static void Classify(string value, ref string? prompt, ref string? workflow, int depth)
+    private static void Classify(string candidateMetadata, ref string? prompt, ref string? workflow, int depth)
     {
         if (depth > 2) return;
-        var text = NormalizeCandidateText(value);
-        if (!text.StartsWith('{')) return;
-        var jsonObject = ParseCandidateDocument(text);
+        var normalizedCandidateMetadata = NormalizeCandidateText(candidateMetadata);
+        if (!normalizedCandidateMetadata.StartsWith('{')) return;
+        var jsonObject = ParseCandidateDocument(normalizedCandidateMetadata);
 
-        if (IsWorkflow(jsonObject)) { workflow ??= text; return; }
-        if (IsApiPrompt(jsonObject)) { prompt ??= text; return; }
+        if (IsWorkflow(jsonObject)) { workflow ??= normalizedCandidateMetadata; return; }
+        if (IsApiPrompt(jsonObject)) { prompt ??= normalizedCandidateMetadata; return; }
         foreach (var name in new[] { "prompt", "workflow" })
         {
             var jsonNode = jsonObject[name];
@@ -96,22 +96,22 @@ internal static partial class ComfyMetadata
         }
     }
 
-    private static string NormalizeCandidateText(string value)
+    private static string NormalizeCandidateText(string candidateMetadata)
     {
-        var text = value.Trim();
-        var match = PrefixedJson().Match(text);
-        return match.Success ? text[match.Length..] : text;
+        var trimmedCandidateMetadata = candidateMetadata.Trim();
+        var match = PrefixedJson().Match(trimmedCandidateMetadata);
+        return match.Success ? trimmedCandidateMetadata[match.Length..] : trimmedCandidateMetadata;
     }
 
     // Candidate metadata that starts with '{' is treated as JSON and must be valid.
-    private static JsonObject ParseCandidateDocument(string text)
+    private static JsonObject ParseCandidateDocument(string candidateMetadata)
     {
         try
         {
-            using var jsonDocument = JsonDocument.Parse(text);
+            using var jsonDocument = JsonDocument.Parse(candidateMetadata);
             if (ContainsDuplicateProperties(jsonDocument.RootElement))
                 throw new JsonException("Embedded generation metadata contains duplicate JSON properties.");
-            return JsonNode.Parse(text) as JsonObject
+            return JsonNode.Parse(candidateMetadata) as JsonObject
                 ?? throw new JsonException("Embedded generation metadata is not a JSON object.");
         }
         catch (JsonException jsonException)

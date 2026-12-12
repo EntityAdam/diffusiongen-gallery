@@ -36,12 +36,12 @@ internal static class TagCatalogStore
 
     public static async Task<TagCatalog> ReadAsync(IGalleryStore store, byte[] key, IReadOnlyList<ImageRecord>? records = null)
     {
-        var (catalog, isInitialized) = await ReadSnapshotAsync(store, key, records);
-        if (!isInitialized) await store.CommitTagCatalogAsync([], catalog, null, key);
+        var (catalog, isTagCatalogInitialized) = await ReadSnapshotAsync(store, key, records);
+        if (!isTagCatalogInitialized) await store.CommitTagCatalogAsync([], catalog, null, key);
         return catalog;
     }
 
-    public static async Task<IReadOnlyList<string>> LoadNamesAsync(IGalleryStore store, byte[] key)
+    public static async Task<IReadOnlyList<string>> LoadTagNamesAsync(IGalleryStore store, byte[] key)
     {
         await store.Gate.WaitAsync();
         try { return (await ReadAsync(store, key)).Names; }

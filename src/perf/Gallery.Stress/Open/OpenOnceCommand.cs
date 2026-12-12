@@ -99,7 +99,7 @@ public static class OpenOnceCommand
         {
             env = results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), MediaDrive = ResultWriter.DescribeDrive(mediaDirectory), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") }, label = options.Get("label", "unlabelled"), run = options.Int("run", 1), pid = Environment.ProcessId,
             cache = options.Get("cache", "warm"), cachePurge = options.Get("cache-purge", "none"), simulated,
-            records = initial.TotalRecords, loadedRecords = records.Count, firstPageCacheHit = initial.CacheHit, catalogCompleteAtOpen = initial.IsComplete, catalogBytes = FileSize(Path.Combine(vault, "gallery.db")), walBytes = FileSize(Path.Combine(vault, "gallery.db-wal")),
+            records = initial.TotalRecords, loadedRecords = records.Count, firstPageCacheHit = initial.WasServedFromCache, catalogCompleteAtOpen = initial.IsComplete, catalogBytes = FileSize(Path.Combine(vault, "gallery.db")), walBytes = FileSize(Path.Combine(vault, "gallery.db-wal")),
             recordBytes = listener.Tags.GetValueOrDefault("gallery.first_page.record_bytes") ?? listener.Tags.GetValueOrDefault("gallery.load.record_bytes"), steps, milestones, pageSize,
             measurementTarget = "passphrase_to_gallery_ready",
             telemetry = listener.Tags, metrics = listener.Metrics(),

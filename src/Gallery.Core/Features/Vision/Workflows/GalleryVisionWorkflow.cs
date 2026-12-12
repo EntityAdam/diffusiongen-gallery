@@ -46,7 +46,7 @@ internal sealed class GalleryVisionWorkflow(
         var visionManager = RequiredVisionManager();
         IReadOnlyList<string> existingTagNames;
         using (var keyLease = vaultSession.AcquireUnlockedSession().Borrow())
-            existingTagNames = await TagCatalogStore.LoadNamesAsync(galleryStore, keyLease.Bytes);
+            existingTagNames = await TagCatalogStore.LoadTagNamesAsync(galleryStore, keyLease.Bytes);
         cancellationToken.ThrowIfCancellationRequested();
         var result = await visionManager.AnalyzeImageAsync(visionSettings, imageData, existingTagNames, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -196,15 +196,15 @@ internal sealed class GalleryVisionWorkflow(
     }
 
     private static VisionAnalysisResult EnrichDraftAnalysis(VisionAnalysisResult visionAnalysisResult, ImageRecord source,
-        IReadOnlyList<string> names, VisionSettings visionSettings)
+        IReadOnlyList<string> existingTagNames, VisionSettings visionSettings)
     {
-        var tags = FilterVisionTags(visionAnalysisResult.Tags, names, TagSources(visionSettings.UseExistingTags, visionSettings.SuggestNewTags));
+        var tags = FilterVisionTags(visionAnalysisResult.Tags, existingTagNames, TagSources(visionSettings.UseExistingTags, visionSettings.SuggestNewTags));
         var warning = tags == visionAnalysisResult.Tags
             ? visionAnalysisResult.Warning
             : (visionAnalysisResult.Warning + " Tag assignments were filtered/canonicalized using the selected tag settings.").Trim();
         var analysis = visionAnalysisResult.VisionAnalysis is null ? null : visionAnalysisResult.VisionAnalysis with
         {
-            ExistingTagCandidates = visionSettings.UseExistingTags ? names.ToImmutableArray() : [],
+            ExistingTagCandidates = visionSettings.UseExistingTags ? existingTagNames.ToImmutableArray() : [],
             ImageInput = source.IsVideo ? "video-thumbnail" : "fit-preview",
             SourceContentHash = source.ContentSha256,
             SourceDescription = source.Description,
@@ -253,12 +253,12 @@ internal sealed class GalleryVisionWorkflow(
             var catalog = await TagCatalogStore.ReadAsync(store, keyLease.Bytes);
             if (approvalMode == VisionApprovalMode.Full && visionAnalysis is not null && IsStaleAnalysis(record, visionAnalysis))
                 throw new InvalidOperationException("This analysis is stale. The image, vision notes or accepted analysis changed. Analyze again before approval.");
-            var updated = BuildApprovedRecord(record, description, tags, model, visionAnalysis, approvalMode, tagSources, catalog.Names);
-            var nextCatalog = BuildApprovedTagCatalog(catalog, updated);
+            var approvedImageRecord = BuildApprovedRecord(record, description, tags, model, visionAnalysis, approvalMode, tagSources, catalog.Names);
+            var approvedTagCatalog = BuildApprovedTagCatalog(catalog, approvedImageRecord);
             unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
-            await store.CommitVisionApprovalAsync(updated, nextCatalog,
+            await store.CommitVisionApprovalAsync(approvedImageRecord, approvedTagCatalog,
                 approvalMode == VisionApprovalMode.Full ? visionAnalysis : null, visionCheckpoint, keyLease.Bytes);
-            return updated;
+            return approvedImageRecord;
         }
         finally { store.Gate.Release(); }
     }

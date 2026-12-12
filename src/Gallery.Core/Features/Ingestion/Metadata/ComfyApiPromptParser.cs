@@ -108,13 +108,13 @@ internal static class ComfyApiPromptParser
                 && node["class_type"] is JsonValue classType && classType.TryGetValue<string>(out var name)
                 ? CreateNode(id, name, inputs) : null;
 
-        private static Node CreateNode(string id, string classType, JsonObject inputs) =>
+        private static Node CreateNode(string id, string classType, JsonObject inputValuesByName) =>
             new(id, classType,
-                inputs.ToImmutableDictionary(
+                inputValuesByName.ToImmutableDictionary(
                     input => input.Key,
                     input => JsonSerializer.SerializeToElement(input.Value),
                     StringComparer.Ordinal),
-                inputs.Select(input => input.Key).ToImmutableArray());
+                inputValuesByName.Select(input => input.Key).ToImmutableArray());
 
         public static JsonNode? Input(Node? node, string key) =>
             node is not null && node.InputValuesByName.TryGetValue(key, out var input) ? JsonNode.Parse(input.GetRawText()) : null;
@@ -173,7 +173,7 @@ internal static class ComfyApiPromptParser
             if (!activeNodeIds.Add(node.Id)) return new(null, false);
             try
             {
-                var isComplete = true;
+                var textTraversalIsComplete = true;
                 string? resolvedText = null;
                 foreach (var input in TextInputs(node, role))
                 {
@@ -181,12 +181,12 @@ internal static class ComfyApiPromptParser
                         ? new TextResolution(input.GetString(), true)
                         : TraverseText(nodesById, JsonNode.Parse(input.GetRawText()), role, depth + 1,
                             activeNodeIds, completedTextValuesByNodeIdAndDepth, ref work);
-                    isComplete &= textResolution.IsComplete;
+                    textTraversalIsComplete &= textResolution.IsComplete;
                     resolvedText = textResolution.Value;
                     if (resolvedText is not null) break;
                 }
-                if (isComplete) completedTextValuesByNodeIdAndDepth[depthKey] = resolvedText;
-                return new(resolvedText, isComplete);
+                if (textTraversalIsComplete) completedTextValuesByNodeIdAndDepth[depthKey] = resolvedText;
+                return new(resolvedText, textTraversalIsComplete);
             }
             finally { activeNodeIds.Remove(node.Id); }
         }
@@ -246,18 +246,18 @@ internal static class ComfyApiPromptParser
             if (!activeNodeKeys.Add(nodeKey)) return new(null, false);
             try
             {
-                var isComplete = true;
+                var numberTraversalIsComplete = true;
                 foreach (var inputName in new[] { key, "value", "int", "float", "number" })
                 {
                     if (!node.InputValuesByName.TryGetValue(inputName, out var input)) continue;
                     var numberResolution = TraverseNumber(nodesById, JsonNode.Parse(input.GetRawText()),
                         key, depth + 1, activeNodeKeys, completedValuesByNodeKeyAndDepth, ref work);
-                    isComplete &= numberResolution.IsComplete;
+                    numberTraversalIsComplete &= numberResolution.IsComplete;
                     resolvedParameterValue = numberResolution.Value;
                     if (resolvedParameterValue is not null) break;
                 }
-                if (isComplete) completedValuesByNodeKeyAndDepth[depthKey] = resolvedParameterValue;
-                return new(resolvedParameterValue, isComplete);
+                if (numberTraversalIsComplete) completedValuesByNodeKeyAndDepth[depthKey] = resolvedParameterValue;
+                return new(resolvedParameterValue, numberTraversalIsComplete);
             }
             finally { activeNodeKeys.Remove(nodeKey); }
         }

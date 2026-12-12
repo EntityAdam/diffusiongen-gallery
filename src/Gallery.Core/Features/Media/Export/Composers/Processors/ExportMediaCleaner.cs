@@ -151,10 +151,10 @@ internal static class ExportMediaCleaner
         finally { CryptographicOperations.ZeroMemory(chunkData); }
     }
 
-    private static byte[] Inflate(ReadOnlySpan<byte> compressed)
+    private static byte[] Inflate(ReadOnlySpan<byte> compressedTextBytes)
     {
-        var compressedCopy = compressed.ToArray();
-        using var input = new MemoryStream(compressedCopy);
+        var copiedCompressedTextBytes = compressedTextBytes.ToArray();
+        using var input = new MemoryStream(copiedCompressedTextBytes);
         using var zLibStream = new ZLibStream(input, CompressionMode.Decompress);
         using var text = new MemoryStream();
         try
@@ -171,7 +171,7 @@ internal static class ExportMediaCleaner
         catch (InvalidDataException invalidDataException) { throw new InvalidOperationException("Embedded PNG text is corrupt.", invalidDataException); }
         finally
         {
-            CryptographicOperations.ZeroMemory(compressedCopy);
+            CryptographicOperations.ZeroMemory(copiedCompressedTextBytes);
             CryptographicOperations.ZeroMemory(text.GetBuffer());
         }
     }

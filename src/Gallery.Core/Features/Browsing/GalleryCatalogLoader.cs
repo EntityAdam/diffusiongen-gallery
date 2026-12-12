@@ -69,17 +69,17 @@ internal sealed class GalleryCatalogLoader(
             return await DatabaseThreadScheduler.Shared.RunAsync(
                 () => read(store, generation, lease.Bytes, token), token);
         }
-        catch (Exception error) when (IsCanceledStorageFailure(error, token))
+        catch (Exception exception) when (IsCanceledStorageFailure(exception, token))
         {
-            throw new OperationCanceledException("The operation was canceled.", error, token);
+            throw new OperationCanceledException("The operation was canceled.", exception, token);
         }
     }
 
     private static async Task<GalleryCatalog> ReadInitialSnapshotAsync(
-        IGalleryBrowseReader galleryBrowseReader, int pageSize, bool markedOnly, byte[] key, CancellationToken cancellationToken)
+        IGalleryBrowseReader galleryBrowseReader, int pageSize, bool shouldLoadOnlyMarkedRecords, byte[] key, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var mode = markedOnly ? InitialPageMode.Marked : InitialPageMode.Active;
+        var mode = shouldLoadOnlyMarkedRecords ? InitialPageMode.Marked : InitialPageMode.Active;
         var page = await galleryBrowseReader.ReadInitialPageAsync(pageSize, mode, key, cancellationToken);
         // An invalidated index is rebuilt from one consistent snapshot.
         return page ?? await ReadSnapshotAsync(galleryBrowseReader, key, cancellationToken);
@@ -149,7 +149,7 @@ internal sealed class GalleryCatalogLoader(
                 await galleryStore.BackfillFingerprintsAsync(key, token);
                 VaultOpenTelemetry.Record(activity, "gallery.load.backfill_fingerprint_ms", backfillStarted);
                 backfillStarted = VaultOpenTelemetry.Start(activity);
-                var galleryCatalog = new GalleryCatalog(records, revision, records.Count, IsComplete: true, IsCurrent: true, CacheHit: false);
+                var galleryCatalog = new GalleryCatalog(records, revision, records.Count, IsComplete: true, IsCurrent: true, WasServedFromCache: false);
                 records = (await BackfillGenerationAsync(galleryStore, galleryCatalog, key, token)).ImageRecords;
                 VaultOpenTelemetry.Record(activity, "gallery.load.backfill_generation_ms", backfillStarted);
             }

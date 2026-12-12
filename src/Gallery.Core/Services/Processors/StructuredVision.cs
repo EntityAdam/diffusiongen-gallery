@@ -135,16 +135,16 @@ public static class StructuredVision
         }
 
         var attributes = ImmutableArray.CreateBuilder<VisionAttribute>();
-        var warnedAboutUnusableAttribute = false;
+        var hasWarnedAboutUnusableAttribute = false;
         foreach (var value in values.EnumerateArray())
         {
             var name = Text(value, "name");
-            var text = Text(value, "value");
-            if (IsUsableAttribute(name, text)) attributes.Add(new(name, text));
-            else if (!warnedAboutUnusableAttribute)
+            var attributeValue = Text(value, "value");
+            if (IsUsableAttribute(name, attributeValue)) attributes.Add(new(name, attributeValue));
+            else if (!hasWarnedAboutUnusableAttribute)
             {
                 AddWarning(warnings, $"Entity '{DiagnosticId(id)}' has an unusable attribute.");
-                warnedAboutUnusableAttribute = true;
+                hasWarnedAboutUnusableAttribute = true;
             }
         }
         return attributes.ToImmutable();

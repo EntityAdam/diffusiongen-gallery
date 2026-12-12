@@ -26,7 +26,7 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
     private const string ImagesStorageDirectoryName = "images";
     private const int ThumbnailMaxDimensionPixels = 384;
 
-    public bool VideoToolsAvailable => videoTools?.IsAvailable == true;
+    public bool VideoToolsAreAvailable => videoTools?.IsAvailable == true;
 
     public static async Task<PreparedImport> PrepareImageAsync(
         MemoryStream memoryStream, string name, string sourceFolder, string sourcePath, string sourceHash, byte[] key,

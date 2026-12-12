@@ -115,7 +115,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         var waitStarted = Stopwatch.GetTimestamp();
         await databaseGate.WaitAsync(cancellationToken);
         CatalogMetrics.GateWaitDuration.Record(Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds);
-        DbConnection? transient = null;
+        DbConnection? ownedDbConnection = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -129,7 +129,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
                 connection = await OpenConnectionAsync(catalogPath, key!, openMode);
                 // Verification-only opens must not cache an unupgraded connection for later writes.
                 if (canReuseRetainedConnection && openMode != CatalogOpenMode.ValidateExisting) retainedConnection = connection;
-                else transient = connection;
+                else ownedDbConnection = connection;
                 if (catalogPathIsPrimary) await MaintainWalAsync(connection);
             }
             var result = await operation(connection);
@@ -154,7 +154,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         }
         finally
         {
-            try { if (transient is not null) await transient.DisposeAsync(); }
+            try { if (ownedDbConnection is not null) await ownedDbConnection.DisposeAsync(); }
             finally { databaseGate.Release(); }
         }
     }
@@ -382,8 +382,8 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
 
     public Task<T?> ReadSettingsAsync<T>(string id, string purpose, byte[] key) where T : class => ExecuteAsync(key, async dbConnection =>
     {
-        var text = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM settings WHERE id=$id", null, ("$id", id));
-        return text is null ? null : JsonSerializer.Deserialize<T>(text);
+        var settingsPayload = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM settings WHERE id=$id", null, ("$id", id));
+        return settingsPayload is null ? null : JsonSerializer.Deserialize<T>(settingsPayload);
     });
 
     public Task SaveSettingsAsync<T>(T value, string id, string purpose, byte[] key) => ExecuteAsync(key, async dbConnection =>
@@ -412,22 +412,22 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         IReadOnlyList<ImportCatalogEntry> importCatalogEntries, byte[] key)
     {
         using var dbTransaction = dbConnection.BeginTransaction();
-        var imported = ImmutableArray.CreateBuilder<string>();
-        var duplicates = ImmutableArray.CreateBuilder<string>();
+        var importedMediaIds = ImmutableArray.CreateBuilder<string>();
+        var duplicateMediaIds = ImmutableArray.CreateBuilder<string>();
         foreach (var importCatalogEntry in importCatalogEntries)
         {
             if (await ContainsHashAsync(dbConnection, importCatalogEntry.ImageRecord.Sha256, dbTransaction))
             {
-                duplicates.Add(importCatalogEntry.ImageRecord.Id);
+                duplicateMediaIds.Add(importCatalogEntry.ImageRecord.Id);
                 continue;
             }
 
             await WriteImportEntryAsync(dbConnection, dbTransaction, importCatalogEntry, key);
-            imported.Add(importCatalogEntry.ImageRecord.Id);
+            importedMediaIds.Add(importCatalogEntry.ImageRecord.Id);
         }
 
         dbTransaction.Commit();
-        return new ImportCommitResult(imported.ToImmutable(), duplicates.ToImmutable());
+        return new ImportCommitResult(importedMediaIds.ToImmutable(), duplicateMediaIds.ToImmutable());
     }
 
     private static async Task WriteImportEntryAsync(DbConnection dbConnection, DbTransaction dbTransaction,

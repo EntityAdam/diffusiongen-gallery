@@ -84,7 +84,7 @@ public sealed class GalleryVirtualizationTests
             return completion.Task;
         }
 
-        public async Task<Stream> OpenThumbnailAsync(string id) =>
+        public async Task<Stream> ReadBrowsingThumbnailAsync(string id) =>
             new MemoryStream(System.Text.Encoding.UTF8.GetBytes(await ThumbnailAsync(id)));
 
         public Task<string> PreviewAsync(string id, ImageResolution resolution) => throw new NotSupportedException();

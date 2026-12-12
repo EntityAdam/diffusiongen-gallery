@@ -28,7 +28,7 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
         return await ReadThumbnailAsync(MediaStore, id, key.Bytes);
     }
 
-    public async Task<Stream> OpenThumbnailAsync(string id)
+    public async Task<Stream> ReadBrowsingThumbnailAsync(string id)
     {
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
         return await MediaStore.ReadBrowsingThumbnailAsync(id, key.Bytes);

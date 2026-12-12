@@ -137,7 +137,7 @@ internal sealed class DriveOperationPlayer : IDisposable
         if (driveOperationSession is null) return await readCounts();
         while (!playerRun.IsCancellationRequested)
         {
-            var wakeTask = playerLifetime.PrepareBatchWakeSignal(playerRun);
+            var task = playerLifetime.PrepareBatchWakeSignal(playerRun);
             var driveBatchReport = await driveOperationSession.PlayBatchAsync(playerRun.Token);
             playerLifetime.RecordBatchOutcome(playerRun, driveBatchReport);
             var driveQueueCounts = await readCounts();
@@ -150,7 +150,7 @@ internal sealed class DriveOperationPlayer : IDisposable
             {
                 playerLifetime.PublishBatchOutcome(playerRun, driveBatchReport, driveQueueCounts,
                     DriveQueueState.Waiting, "Waiting to retry");
-                await WaitForRetryDueOrSignalAsync(playerRun, due, wakeTask);
+                await WaitForRetryDueOrSignalAsync(playerRun, due, task);
                 continue;
             }
             if (playerLifetime.ShouldRunAgain(playerRun)) continue;
@@ -159,10 +159,10 @@ internal sealed class DriveOperationPlayer : IDisposable
         return await readCounts();
     }
 
-    private static async Task WaitForRetryDueOrSignalAsync(PlayerRun playerRun, long due, Task wakeTask)
+    private static async Task WaitForRetryDueOrSignalAsync(PlayerRun playerRun, long due, Task task)
     {
         var delay = TimeSpan.FromMilliseconds(Math.Max(10, due - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        await Task.WhenAny(Task.Delay(delay, playerRun.Token), wakeTask);
+        await Task.WhenAny(Task.Delay(delay, playerRun.Token), task);
     }
 
     // Run state transitions use PlayerLifetime.Gate; each run owns its token, counters, wake signals and faults.
@@ -172,8 +172,8 @@ internal sealed class DriveOperationPlayer : IDisposable
         private Task task = Task.CompletedTask;
         private TaskCompletionSource taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool running = true;
-        private bool rerun;
-        private bool restartAfterCancellation;
+        private bool rerunWasRequested;
+        private bool shouldRestartAfterCancellation;
         private bool faulted;
         private bool faultObserved;
         private ExceptionDispatchInfo? exceptionDispatchInfo;
@@ -183,8 +183,8 @@ internal sealed class DriveOperationPlayer : IDisposable
         internal Task Task => task;
         internal bool IsCancellationRequested => cancellationTokenSource.IsCancellationRequested;
         internal bool Running => running;
-        internal bool Rerun => rerun;
-        internal bool RestartAfterCancellation => restartAfterCancellation;
+        internal bool RerunWasRequested => rerunWasRequested;
+        internal bool ShouldRestartAfterCancellation => shouldRestartAfterCancellation;
         internal bool Faulted => faulted;
         internal bool FaultObserved => faultObserved;
         internal ExceptionDispatchInfo? Failure => exceptionDispatchInfo;
@@ -208,9 +208,9 @@ internal sealed class DriveOperationPlayer : IDisposable
         internal void RequestStart()
         {
             if (cancellationTokenSource.IsCancellationRequested)
-                restartAfterCancellation = true;
+                shouldRestartAfterCancellation = true;
             else
-                rerun = true;
+                rerunWasRequested = true;
             taskCompletionSource.TrySetResult();
         }
 
@@ -220,14 +220,14 @@ internal sealed class DriveOperationPlayer : IDisposable
 
         internal void Cancel()
         {
-            restartAfterCancellation = false;
+            shouldRestartAfterCancellation = false;
             cancellationTokenSource.Cancel();
             taskCompletionSource.TrySetResult();
         }
 
         internal void MarkFaultObserved() => faultObserved = true;
 
-        internal void PreparePass() => rerun = false;
+        internal void PreparePass() => rerunWasRequested = false;
 
         internal void StopRunning() => running = false;
 
@@ -240,7 +240,7 @@ internal sealed class DriveOperationPlayer : IDisposable
 
         internal Task PrepareWakeSignal()
         {
-            rerun = false;
+            rerunWasRequested = false;
             if (taskCompletionSource.Task.IsCompleted)
                 taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
             return taskCompletionSource.Task;
@@ -288,15 +288,15 @@ internal sealed class DriveOperationPlayer : IDisposable
                 : null;
         }
 
-        internal void StartAfterCommit(ExceptionDispatchInfo? previousFailure, Func<PlayerRun, Task> startRun)
+        internal void StartAfterCommit(ExceptionDispatchInfo? observedFailure, Func<PlayerRun, Task> startRun)
         {
             lock (gate)
             {
                 if (!disposed && !paused && !startAdmissionBlocked && playerRun is { } activePlayerRun
-                    && activePlayerRun.TryGetUnobservedFailure(out var currentFailure))
+                    && activePlayerRun.TryGetUnobservedFailure(out var unobservedFailure))
                 {
                     // A later run's fault remains available to Start/WhenIdle; the move has already committed.
-                    if (!ReferenceEquals(currentFailure, previousFailure)) return;
+                    if (!ReferenceEquals(unobservedFailure, observedFailure)) return;
                     activePlayerRun.MarkFaultObserved();
                 }
                 StartIfEligible(startRun);
@@ -458,27 +458,27 @@ internal sealed class DriveOperationPlayer : IDisposable
             PublishStatus(playerRun, driveQueueCounts, null, nextState);
         }
 
-        internal bool TryContinueRun(PlayerRun currentRun, Func<PlayerRun, Task> startRun)
+        internal bool TryContinueRun(PlayerRun finishedRun, Func<PlayerRun, Task> startRun)
         {
             lock (gate)
             {
-                if (currentRun.Rerun && !currentRun.IsCancellationRequested) return true;
-                currentRun.StopRunning();
-                if (currentRun.RestartAfterCancellation && ReferenceEquals(currentRun, playerRun))
+                if (finishedRun.RerunWasRequested && !finishedRun.IsCancellationRequested) return true;
+                finishedRun.StopRunning();
+                if (finishedRun.ShouldRestartAfterCancellation && ReferenceEquals(finishedRun, playerRun))
                     StartIfEligible(startRun);
                 return false;
             }
         }
 
-        internal void PublishFault(PlayerRun currentRun, Exception exception)
+        internal void PublishFault(PlayerRun faultedRun, Exception exception)
         {
             Action? changedCallback = null;
             lock (gate)
             {
-                currentRun.RecordFailure(exception);
-                if (ReferenceEquals(currentRun, playerRun))
+                faultedRun.RecordFailure(exception);
+                if (ReferenceEquals(faultedRun, playerRun))
                 {
-                    status = status with { State = DriveQueueState.Faulted, Completed = currentRun.Completed };
+                    status = status with { State = DriveQueueState.Faulted, Completed = faultedRun.Completed };
                     statusPublicationGeneration++;
                     changedCallback = changed;
                 }
@@ -503,7 +503,7 @@ internal sealed class DriveOperationPlayer : IDisposable
 
         internal bool ShouldRunAgain(PlayerRun playerRun)
         {
-            lock (gate) return playerRun.Rerun;
+            lock (gate) return playerRun.RerunWasRequested;
         }
 
         private void PublishStatus(PlayerRun? statusRun, DriveQueueCounts driveQueueCounts, string? activity,

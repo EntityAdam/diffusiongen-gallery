@@ -168,7 +168,7 @@ public sealed class CatalogAdapterTests
         var page = Assert.IsType<GalleryCatalog>(await store.ReadInitialPageAsync(12, InitialPageMode.Marked, key, CancellationToken.None));
         Assert.True(revision > current.Revision);
         Assert.Equal(revision, page.Revision);
-        Assert.Equal(backend == CatalogBackend.Sqlite, page.CacheHit);
+        Assert.Equal(backend == CatalogBackend.Sqlite, page.WasServedFromCache);
         var updated = Assert.Single(page.ImageRecords);
         Assert.True(updated.IsMarkedForDeletion);
         Assert.Equal(ComfyMetadata.Version, updated.MetadataVersion);

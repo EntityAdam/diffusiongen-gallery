@@ -83,11 +83,11 @@ internal sealed partial class VisionService
     private static Uri ValidateEndpoint(string endpoint, string apiKey)
     {
         var hasAbsoluteUri = Uri.TryCreate(endpoint, UriKind.Absolute, out var uri);
-        var hasLiteralLocalAddress = hasAbsoluteUri
+        var isLiteralLocalHttpEndpoint = hasAbsoluteUri
             && uri!.Scheme is "http" or "https"
             && IPAddress.TryParse(uri.Host.Trim('[', ']'), out var ipAddress)
             && IsLocalAddress(ipAddress);
-        if (!IsAllowedEndpoint(hasLiteralLocalAddress, uri))
+        if (!IsAllowedEndpoint(isLiteralLocalHttpEndpoint, uri))
         {
             const string endpointRejectionMessage = "The endpoint is not allowed. ";
             throw new InvalidOperationException(endpointRejectionMessage + EndpointPolicy);
@@ -97,8 +97,8 @@ internal sealed partial class VisionService
         return new Uri(uri!.AbsoluteUri.TrimEnd('/') + "/");
     }
 
-    private static bool IsAllowedEndpoint(bool hasLiteralLocalAddress, Uri? uri) =>
-        hasLiteralLocalAddress && uri!.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+    private static bool IsAllowedEndpoint(bool isLiteralLocalHttpEndpoint, Uri? uri) =>
+        isLiteralLocalHttpEndpoint && uri!.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0;
 
     private Uri ValidateRequest(string model, int requestTimeoutSeconds)
     {

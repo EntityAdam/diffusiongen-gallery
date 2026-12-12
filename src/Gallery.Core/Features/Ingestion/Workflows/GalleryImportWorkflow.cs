@@ -17,7 +17,7 @@ internal sealed class GalleryImportWorkflow(GalleryLifetime galleryLifetime, Vau
 {
     private readonly ImportMediaPreparer importMediaPreparer = new(videoTools);
 
-    public bool VideoToolsAvailable => importMediaPreparer.VideoToolsAvailable;
+    public bool VideoToolsAvailable => importMediaPreparer.VideoToolsAreAvailable;
 
     public async Task<ImageRecord> ImportAsync(Stream stream, string name, string sourceFolder, string sourcePath = "")
     {

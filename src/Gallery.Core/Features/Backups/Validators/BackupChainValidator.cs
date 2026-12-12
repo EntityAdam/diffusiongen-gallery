@@ -188,12 +188,12 @@ internal static class BackupChainValidator
     {
         long verifiedBytes = 0;
         var mediaEntryCount = 0;
-        foreach (var entry in zipArchive.Entries.Where(zipArchiveEntry => zipArchiveEntry.FullName.StartsWith("media/", StringComparison.Ordinal)))
+        foreach (var mediaZipArchiveEntry in zipArchive.Entries.Where(zipArchiveEntry => zipArchiveEntry.FullName.StartsWith("media/", StringComparison.Ordinal)))
         {
-            if (!IsMediaBlobFileName(entry.FullName))
+            if (!IsMediaBlobFileName(mediaZipArchiveEntry.FullName))
                 throw new InvalidDataException("The archive has an invalid media entry.");
-            var hash = entry.FullName["media/".Length..^".blob".Length];
-            verifiedBytes += await BackupArchive.VerifyArchiveEntryAsync(entry, hash);
+            var hash = mediaZipArchiveEntry.FullName["media/".Length..^".blob".Length];
+            verifiedBytes += await BackupArchive.VerifyArchiveEntryAsync(mediaZipArchiveEntry, hash);
             mediaEntryCount++;
             availableMediaHashes.Add(hash);
         }

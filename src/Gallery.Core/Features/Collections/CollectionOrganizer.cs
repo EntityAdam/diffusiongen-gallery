@@ -105,18 +105,18 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         await galleryStore.Gate.WaitAsync();
         try
         {
-            var beforeCatalog = await ReadCollectionsAsync(galleryStore, key.Bytes);
+            var catalogToRestore = await ReadCollectionsAsync(galleryStore, key.Bytes);
             var originalImageRecords = await galleryStore.ReadRecordsAsync(key.Bytes);
             CollectionCatalog catalogToCommit;
-            ImageRecord[] changedImageRecords;
-            (catalogToCommit, changedImageRecords) = change(beforeCatalog, originalImageRecords);
-            var nextCatalog = catalogToCommit with { Revision = checked(beforeCatalog.Revision + 1) };
+            ImageRecord[] changedRecords;
+            (catalogToCommit, changedRecords) = change(catalogToRestore, originalImageRecords);
+            var committedCatalog = catalogToCommit with { Revision = checked(catalogToRestore.Revision + 1) };
             var savedViewRename = renamedCollectionId is null ? null
-                : await PrepareRenamedViewsAsync(galleryStore, beforeCatalog, nextCatalog, renamedCollectionId, key.Bytes, recordedViewChanges);
-            await galleryStore.CommitCollectionCatalogAsync(changedImageRecords, nextCatalog, savedViewRename?.Views, key.Bytes);
-            var undo = BuildUndo(galleryStore, beforeCatalog, nextCatalog, originalImageRecords, changedImageRecords, renamedCollectionId,
+                : await PrepareRenamedViewsAsync(galleryStore, catalogToRestore, committedCatalog, renamedCollectionId, key.Bytes, recordedViewChanges);
+            await galleryStore.CommitCollectionCatalogAsync(changedRecords, committedCatalog, savedViewRename?.Views, key.Bytes);
+            var undo = BuildUndo(galleryStore, catalogToRestore, committedCatalog, originalImageRecords, changedRecords, renamedCollectionId,
                 savedViewRename?.SavedViewCollectionChanges ?? []);
-            return new(nextCatalog, undo) { ChangedRecords = [.. changedImageRecords] };
+            return new(committedCatalog, undo) { ChangedRecords = [.. changedRecords] };
         }
         finally { galleryStore.Gate.Release(); }
     }
@@ -155,12 +155,12 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
             : view).ToArray();
     }
 
-    private static CollectionUndo BuildUndo(IGalleryStore galleryStore, CollectionCatalog beforeCatalog, CollectionCatalog nextCatalog,
+    private static CollectionUndo BuildUndo(IGalleryStore galleryStore, CollectionCatalog catalogToRestore, CollectionCatalog committedCatalog,
         IReadOnlyList<ImageRecord> imageRecords, ImageRecord[] changedImageRecords, string? renamedCollectionId,
         ImmutableArray<SavedViewCollectionChange> renamedViewChanges)
     {
         var changedIds = changedImageRecords.Select(image => image.Id).ToHashSet();
-        return new CollectionUndo(beforeCatalog, nextCatalog.Revision,
+        return new CollectionUndo(catalogToRestore, committedCatalog.Revision,
             imageRecords.Where(image => changedIds.Contains(image.Id)).Select(Placement).ToImmutableArray(),
             changedImageRecords.Select(Placement).ToImmutableArray(), renamedCollectionId)
         {
@@ -291,10 +291,10 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
     {
         var set = RequireSet(catalog, id);
         var siblings = catalog.Sets.Where(other => other.CollectionId == set.CollectionId).OrderBy(other => other.Order).ToList();
-        var from = siblings.FindIndex(other => other.Id == id); var to = (int)Math.Clamp((long)from + offset, 0, siblings.Count - 1);
+        var from = siblings.FindIndex(sibling => sibling.Id == id); var to = (int)Math.Clamp((long)from + offset, 0, siblings.Count - 1);
         siblings.RemoveAt(from); siblings.Insert(to, set);
         var reorderedMediaSetsById = siblings.Select((other, index) => other with { Order = index }).ToDictionary(other => other.Id);
-        return (Touch(catalog with { Sets = catalog.Sets.Select(other => reorderedMediaSetsById.GetValueOrDefault(other.Id, other)).ToImmutableArray() }, set.CollectionId), []);
+        return (Touch(catalog with { Sets = catalog.Sets.Select(mediaSet => reorderedMediaSetsById.GetValueOrDefault(mediaSet.Id, mediaSet)).ToImmutableArray() }, set.CollectionId), []);
     });
 
     public Task<CollectionMutation> ReorderMediaAsync(string setId, string mediaId, int offset) => MutateCollectionsAsync((catalog, imageRecords) =>

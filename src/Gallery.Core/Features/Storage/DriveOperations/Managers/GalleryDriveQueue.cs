@@ -68,7 +68,7 @@ internal sealed class GalleryDriveQueue : IDisposable
     public void ResumeDriveOperations() => driveOperationPlayer.Resume();
 
     /// <summary>Discards queued and failed drive work. Files those operations would have changed stay as they are.</summary>
-    public async Task CancelDriveOperationsAsync()
+    public async Task CancelUnfinishedDriveOperationsAsync()
     {
         await galleryLifetime.Gate.WaitAsync();
         try

@@ -23,7 +23,7 @@ internal sealed class VaultAccess
         this.galleryLifetime = galleryLifetime;
         this.vaultSession = vaultSession;
         this.sessionLockPolicy = vaultSessionLockPolicy;
-        vaultSession.AutoLocked += HandleAutoLock;
+        vaultSession.AutoLocked += ReleaseCheckoutAndPublishAutoLock;
     }
 
     public event Action? AutoLocked;
@@ -84,7 +84,7 @@ internal sealed class VaultAccess
         }
     }
 
-    private void HandleAutoLock()
+    private void ReleaseCheckoutAndPublishAutoLock()
     {
         _ = ReleaseCheckoutAfterOperationsAsync(galleryLifetime.Current.VaultCheckout);
         AutoLockNotificationPublisher.Publish(AutoLocked);

@@ -248,7 +248,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
                         : (ingestionMediaSelection & IngestionMediaSelection.Images) != 0).ToArray();
             var files = ingestionScan.SelectFiles(ingestionMediaSelection);
             if (files.IsEmpty) throw new InvalidOperationException("Select at least one media type with files to ingest.");
-            if (files.Any(file => file.IsVideo) && !importMediaPreparer.VideoToolsAvailable)
+            if (files.Any(file => file.IsVideo) && !importMediaPreparer.VideoToolsAreAvailable)
                 throw new InvalidOperationException("Install ffmpeg and ffprobe, or disable Include Videos.");
             IngestionSourceScanner.ValidateScannedFiles(files);
             if (!IngestionSourceScanner.MeasureSpace(ingestionScan, files).HasEnoughSpace)

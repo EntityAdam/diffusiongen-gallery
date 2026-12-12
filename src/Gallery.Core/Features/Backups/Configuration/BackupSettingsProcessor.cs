@@ -44,12 +44,12 @@ internal static class BackupSettingsProcessor
     }
 
     private static StoredBackupSettings PrepareAzure(string localDirectory, string azureContainer,
-        string azurePrefix, string connectionString, StoredBackupSettings? current)
+        string azurePrefix, string connectionString, StoredBackupSettings? storedBackupSettings)
     {
         if (azureContainer.Length == 0)
             throw new InvalidOperationException("Enter the Azure Blob container name.");
-        if (connectionString.Length == 0 && current?.DestinationType == AzureDestinationType)
-            connectionString = current.AzureConnectionString;
+        if (connectionString.Length == 0 && storedBackupSettings?.DestinationType == AzureDestinationType)
+            connectionString = storedBackupSettings.AzureConnectionString;
         if (connectionString.Length == 0)
             throw new InvalidOperationException("Enter the Azure Storage connection string.");
         if (azureContainer.Any(character => !(char.IsAsciiLetterOrDigit(character) || character == '-')))

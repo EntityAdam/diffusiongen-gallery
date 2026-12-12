@@ -99,16 +99,16 @@ internal sealed class GalleryRecordEditor(
     private async Task<ImageRecord> UpdateRecordAsync(IGalleryStore galleryStore, string imageId, Func<ImageRecordEdit, ImageRecordEdit> update, byte[] key)
     {
         var record = await galleryStore.ReadRecordAsync(imageId, key);
-        var updated = ApplyEdit(record, update);
-        if (updated == record) return record;
+        var proposedRecord = ApplyEdit(record, update);
+        if (proposedRecord == record) return record;
         // Placement is changed only by atomic hierarchy operations, never by legacy edit callbacks.
-        if (!updated.Collections.SequenceEqual(record.Collections)
+        if (!proposedRecord.Collections.SequenceEqual(record.Collections)
             && (record.SetId is not null || await galleryStore.ReadSettingsAsync<CollectionCatalog>(
                 CollectionCatalog.SettingId, CollectionCatalog.SettingPurpose, key) is not null))
             throw new InvalidOperationException("Choose a destination set to change organization.");
-        if (record.Tags == updated.Tags) await galleryStore.UpdateAsync(updated, key);
-        else await galleryRecordTagCommitter.CommitEditedTagsAsync(galleryStore, record, updated, key);
-        return updated;
+        if (record.Tags == proposedRecord.Tags) await galleryStore.UpdateAsync(proposedRecord, key);
+        else await galleryRecordTagCommitter.CommitEditedTagsAsync(galleryStore, record, proposedRecord, key);
+        return proposedRecord;
     }
 
     /// <summary>Unmarks the kept copies, marks the other copies for deletion, and returns the committed records.</summary>

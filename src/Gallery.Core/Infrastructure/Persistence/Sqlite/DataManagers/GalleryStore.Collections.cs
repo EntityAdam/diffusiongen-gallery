@@ -43,11 +43,11 @@ internal sealed partial class GalleryStore
             await InsertImportCatalogEntryAsync(sqliteConnection, sqliteTransaction, importCatalogEntry, key);
         await foreach (var collectionImportEdit in edits)
         {
-            if (collectionImportEdit.Existing) await WriteUpdatedRecordAsync(sqliteConnection, sqliteTransaction, collectionImportEdit.ImageRecord, key, CancellationToken.None);
+            if (collectionImportEdit.ImageRecordExists) await WriteUpdatedRecordAsync(sqliteConnection, sqliteTransaction, collectionImportEdit.ImageRecord, key, CancellationToken.None);
             if (collectionImportEdit.VisionAnalysis is { } analysis)
                 await SaveVisionAnalysisAsync(sqliteConnection, sqliteTransaction, collectionImportEdit.ImageRecord.Id,
                     EncodeSetting(analysis, $"vision-analysis:v1:{collectionImportEdit.ImageRecord.Id}", key));
-            else if (collectionImportEdit.Existing)
+            else if (collectionImportEdit.ImageRecordExists)
             {
                 using var sqliteCommand = sqliteConnection.CreateCommand();
                 sqliteCommand.Transaction = sqliteTransaction;

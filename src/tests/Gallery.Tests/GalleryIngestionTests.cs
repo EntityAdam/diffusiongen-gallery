@@ -120,7 +120,7 @@ public sealed class GalleryIngestionTests
         await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(MakePng()), "thumbnail.png", "folder");
 
-        using var thumbnailStream = await fixture.Scope.Media.OpenThumbnailAsync(image.Id);
+        using var thumbnailStream = await fixture.Scope.Media.ReadBrowsingThumbnailAsync(image.Id);
         Assert.True(thumbnailStream.CanRead);
         var signature = new byte[8];
         Assert.Equal(signature.Length, await thumbnailStream.ReadAsync(signature));
