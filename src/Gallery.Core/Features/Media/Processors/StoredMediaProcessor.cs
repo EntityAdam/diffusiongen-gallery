@@ -42,15 +42,15 @@ internal static class StoredMediaProcessor
 
     internal static async Task VerifyCiphertextAsync(string path, string imageId, byte[] key)
     {
-        var bytes = await ReadAsync(path, imageId, key);
-        CryptographicOperations.ZeroMemory(bytes);
+        var plaintextMediaBytes = await ReadAsync(path, imageId, key);
+        CryptographicOperations.ZeroMemory(plaintextMediaBytes);
     }
 
     internal static async Task VerifyContentAsync(ImageRecord imageRecord, byte[] key)
     {
-        var bytes = await ReadAsync(imageRecord, key);
-        try { VerifyContentHash(imageRecord, bytes); }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
+        var mediaContentBytes = await ReadAsync(imageRecord, key);
+        try { VerifyContentHash(imageRecord, mediaContentBytes); }
+        finally { CryptographicOperations.ZeroMemory(mediaContentBytes); }
     }
 
     internal static async Task CopyEncryptedAsync(ImageRecord imageRecord, string targetId, string targetPath,
@@ -68,9 +68,9 @@ internal static class StoredMediaProcessor
         await VerifyCiphertextAsync(targetPath, targetId, targetKey);
     }
 
-    private static void VerifyContentHash(ImageRecord imageRecord, byte[] bytes)
+    private static void VerifyContentHash(ImageRecord imageRecord, byte[] mediaContentBytes)
     {
-        if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(imageRecord.ContentSha256, StringComparison.OrdinalIgnoreCase))
+        if (!Convert.ToHexString(SHA256.HashData(mediaContentBytes)).Equals(imageRecord.ContentSha256, StringComparison.OrdinalIgnoreCase))
             throw new CryptographicException($"Stored media '{imageRecord.Name}' does not match its catalog fingerprint.");
     }
 }

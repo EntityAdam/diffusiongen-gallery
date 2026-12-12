@@ -18,14 +18,14 @@ internal sealed class GalleryLifetime(
 {
     // Serializes disposal admission with checkout publication so disposal cleanup observes every published checkout.
     private readonly object publicationGate = new();
-    private GalleryLocation publishedLocation = new(galleryStore, vaultStore, null);
+    private GalleryLocation galleryLocation = new(galleryStore, vaultStore, null);
     private int disposalStarted;
     private VaultHistory? history;
 
     internal IGalleryStoreFactory StoreFactory { get; } = galleryStoreFactory ?? new GalleryStoreFactory();
 
     internal SemaphoreSlim Gate { get; } = new(1, 1);
-    internal GalleryLocation Current => Volatile.Read(ref publishedLocation);
+    internal GalleryLocation Current => Volatile.Read(ref galleryLocation);
     internal VaultHistory? History => Volatile.Read(ref history);
     internal bool HasStartedDisposal => Volatile.Read(ref disposalStarted) != 0;
 
@@ -52,7 +52,7 @@ internal sealed class GalleryLifetime(
         {
             if (!HasStartedDisposal)
             {
-                Volatile.Write(ref publishedLocation, galleryLocation with { VaultCheckout = vaultCheckout });
+                Volatile.Write(ref this.galleryLocation, galleryLocation with { VaultCheckout = vaultCheckout });
                 return;
             }
         }
@@ -64,7 +64,7 @@ internal sealed class GalleryLifetime(
     {
         var galleryLocation = Current;
         galleryLocation.VaultCheckout?.Dispose();
-        Volatile.Write(ref publishedLocation, galleryLocation with { VaultCheckout = null });
+        Volatile.Write(ref this.galleryLocation, galleryLocation with { VaultCheckout = null });
     }
 
     internal VaultCheckout? PublishLocation(IGalleryStore galleryStore, VaultStore vaultStore, VaultCheckout? vaultCheckout)
@@ -72,7 +72,7 @@ internal sealed class GalleryLifetime(
         lock (publicationGate)
         {
             ObjectDisposedException.ThrowIf(HasStartedDisposal, this);
-            var retiredLocation = Interlocked.Exchange(ref publishedLocation, new(galleryStore, vaultStore, vaultCheckout));
+            var retiredLocation = Interlocked.Exchange(ref galleryLocation, new(galleryStore, vaultStore, vaultCheckout));
             return retiredLocation.VaultCheckout;
         }
     }

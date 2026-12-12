@@ -21,7 +21,7 @@ internal static class QueuedFileDeletion
             foreach (var driveOperation in await galleryStore.ReadOutstandingDeletesAsync(key))
             {
                 if (onlyMediaIds is not null && (driveOperation.ImageId is null || !onlyMediaIds.Contains(driveOperation.ImageId))) continue;
-                var payload = DriveOperationProcessor.Read(driveOperation, key);
+                var payload = DriveOperationProcessor.ReadDriveOperationPayload(driveOperation, key);
                 var path = Path.GetFullPath(payload.Path);
                 if (!DriveOperationProcessor.PathFingerprint(key, path).AsSpan().SequenceEqual(driveOperation.Target.AsSpan()))
                     throw new InvalidOperationException("Queued deletion path does not match its authenticated target.");

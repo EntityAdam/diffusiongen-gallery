@@ -8,92 +8,92 @@ internal static class DriveOperationCommandFactory
 {
     public static DbCommand CreateEnqueueOrReset(DbConnection dbConnection, DbTransaction dbTransaction, NewDriveOperation newDriveOperation)
     {
-        var sqliteCommand = Create(dbConnection, dbTransaction, """
+        var dbCommand = Create(dbConnection, dbTransaction, """
             INSERT INTO drive_operations (kind, target, image_id, payload, state, attempts, not_before, error)
             VALUES ($kind, $target, $imageId, $payload, 'pending', 0, 0, NULL)
             ON CONFLICT(kind, target) DO UPDATE SET image_id = excluded.image_id, payload = excluded.payload,
                 state = 'pending', attempts = 0, not_before = 0, error = NULL, revision = drive_operations.revision + 1
             """);
-        AddTextParameter(sqliteCommand, "$kind", newDriveOperation.Kind);
-        sqliteCommand.AddParameter("$target", DbType.Binary).Value = newDriveOperation.Target.ToArray();
-        AddTextParameter(sqliteCommand, "$imageId", newDriveOperation.ImageId);
-        sqliteCommand.AddParameter("$payload", DbType.Binary).Value = newDriveOperation.Payload.ToArray();
-        return sqliteCommand;
+        AddTextParameter(dbCommand, "$kind", newDriveOperation.Kind);
+        dbCommand.AddParameter("$target", DbType.Binary).Value = newDriveOperation.Target.ToArray();
+        AddTextParameter(dbCommand, "$imageId", newDriveOperation.ImageId);
+        dbCommand.AddParameter("$payload", DbType.Binary).Value = newDriveOperation.Payload.ToArray();
+        return dbCommand;
     }
 
     public static DbCommand CreateReadDue(DbConnection dbConnection, int limit, long now)
     {
-        var sqliteCommand = Create(dbConnection, null, """
+        var dbCommand = Create(dbConnection, null, """
             SELECT sequence, kind, target, image_id, payload, attempts, revision FROM drive_operations
             WHERE state = 'pending' AND not_before <= $now ORDER BY sequence LIMIT $limit
             """);
-        sqliteCommand.AddParameter("$now", DbType.Int64).Value = now;
-        sqliteCommand.AddParameter("$limit", DbType.Int32).Value = limit;
-        return sqliteCommand;
+        dbCommand.AddParameter("$now", DbType.Int64).Value = now;
+        dbCommand.AddParameter("$limit", DbType.Int32).Value = limit;
+        return dbCommand;
     }
 
     public static DbCommand CreateReadOutstandingDeletes(DbConnection dbConnection)
     {
-        var sqliteCommand = Create(dbConnection, null, """
+        var dbCommand = Create(dbConnection, null, """
             SELECT sequence, kind, target, image_id, payload, attempts, revision FROM drive_operations
             WHERE kind = $kind ORDER BY sequence
             """);
-        sqliteCommand.AddParameter("$kind", DbType.String, DriveOperationKind.DeleteFile.Length).Value = DriveOperationKind.DeleteFile;
-        return sqliteCommand;
+        dbCommand.AddParameter("$kind", DbType.String, DriveOperationKind.DeleteFile.Length).Value = DriveOperationKind.DeleteFile;
+        return dbCommand;
     }
 
     public static DbCommand CreateFind(DbConnection dbConnection, string kind, byte[] target)
     {
-        var sqliteCommand = Create(dbConnection, null, """
+        var dbCommand = Create(dbConnection, null, """
             SELECT sequence, kind, target, image_id, payload, attempts, revision FROM drive_operations
             WHERE kind = $kind AND target = $target AND state = 'pending'
             """);
-        AddTextParameter(sqliteCommand, "$kind", kind);
-        sqliteCommand.AddParameter("$target", DbType.Binary).Value = target;
-        return sqliteCommand;
+        AddTextParameter(dbCommand, "$kind", kind);
+        dbCommand.AddParameter("$target", DbType.Binary).Value = target;
+        return dbCommand;
     }
 
     public static DbCommand CreateFindUnfinished(DbConnection dbConnection, string kind, byte[] target)
     {
-        var sqliteCommand = Create(dbConnection, null, """
+        var dbCommand = Create(dbConnection, null, """
             SELECT sequence, kind, target, image_id, payload, attempts, revision FROM drive_operations
             WHERE kind = $kind AND target = $target AND state IN ('pending', 'failed')
             """);
-        AddTextParameter(sqliteCommand, "$kind", kind);
-        sqliteCommand.AddParameter("$target", DbType.Binary).Value = target;
-        return sqliteCommand;
+        AddTextParameter(dbCommand, "$kind", kind);
+        dbCommand.AddParameter("$target", DbType.Binary).Value = target;
+        return dbCommand;
     }
 
     public static DbCommand CreateDelete(DbConnection dbConnection, DbTransaction? dbTransaction, long sequence)
     {
-        var sqliteCommand = Create(dbConnection, dbTransaction, "DELETE FROM drive_operations WHERE sequence = $sequence");
-        sqliteCommand.AddParameter("$sequence", DbType.Int64).Value = sequence;
-        return sqliteCommand;
+        var dbCommand = Create(dbConnection, dbTransaction, "DELETE FROM drive_operations WHERE sequence = $sequence");
+        dbCommand.AddParameter("$sequence", DbType.Int64).Value = sequence;
+        return dbCommand;
     }
 
     public static DbCommand CreateDeletePlayed(DbConnection dbConnection, DbTransaction dbTransaction, DriveOperationResult driveOperationResult)
     {
-        var sqliteCommand = Create(dbConnection, dbTransaction,
+        var dbCommand = Create(dbConnection, dbTransaction,
             "DELETE FROM drive_operations WHERE sequence = $sequence AND revision = $revision");
-        sqliteCommand.AddParameter("$sequence", DbType.Int64).Value = driveOperationResult.Sequence;
-        sqliteCommand.AddParameter("$revision", DbType.Int64).Value = driveOperationResult.Revision;
-        return sqliteCommand;
+        dbCommand.AddParameter("$sequence", DbType.Int64).Value = driveOperationResult.Sequence;
+        dbCommand.AddParameter("$revision", DbType.Int64).Value = driveOperationResult.Revision;
+        return dbCommand;
     }
 
     public static DbCommand CreateUpdateOutcome(DbConnection dbConnection, DbTransaction dbTransaction, DriveOperationResult driveOperationResult)
     {
-        var sqliteCommand = Create(dbConnection, dbTransaction, """
+        var dbCommand = Create(dbConnection, dbTransaction, """
             UPDATE drive_operations SET state = $state, attempts = $attempts, not_before = $notBefore, error = $error
             WHERE sequence = $sequence AND revision = $revision
             """);
         var state = driveOperationResult.Outcome == DriveOperationOutcome.Failed ? "failed" : "pending";
-        AddTextParameter(sqliteCommand, "$state", state);
-        sqliteCommand.AddParameter("$attempts", DbType.Int32).Value = driveOperationResult.Attempts;
-        sqliteCommand.AddParameter("$notBefore", DbType.Int64).Value = driveOperationResult.NotBefore;
-        AddTextParameter(sqliteCommand, "$error", driveOperationResult.Error);
-        sqliteCommand.AddParameter("$sequence", DbType.Int64).Value = driveOperationResult.Sequence;
-        sqliteCommand.AddParameter("$revision", DbType.Int64).Value = driveOperationResult.Revision;
-        return sqliteCommand;
+        AddTextParameter(dbCommand, "$state", state);
+        dbCommand.AddParameter("$attempts", DbType.Int32).Value = driveOperationResult.Attempts;
+        dbCommand.AddParameter("$notBefore", DbType.Int64).Value = driveOperationResult.NotBefore;
+        AddTextParameter(dbCommand, "$error", driveOperationResult.Error);
+        dbCommand.AddParameter("$sequence", DbType.Int64).Value = driveOperationResult.Sequence;
+        dbCommand.AddParameter("$revision", DbType.Int64).Value = driveOperationResult.Revision;
+        return dbCommand;
     }
 
     // NextDue covers every pending operation, including ones already due, so the player never idles with work left.
@@ -107,9 +107,9 @@ internal static class DriveOperationCommandFactory
 
     public static DbCommand CreateCountKind(DbConnection dbConnection, string kind)
     {
-        var sqliteCommand = Create(dbConnection, null, "SELECT COUNT(*) FROM drive_operations WHERE kind = $kind");
-        AddTextParameter(sqliteCommand, "$kind", kind);
-        return sqliteCommand;
+        var dbCommand = Create(dbConnection, null, "SELECT COUNT(*) FROM drive_operations WHERE kind = $kind");
+        AddTextParameter(dbCommand, "$kind", kind);
+        return dbCommand;
     }
 
     public static DbCommand CreateCancelUnfinished(DbConnection dbConnection) =>
@@ -129,29 +129,29 @@ internal static class DriveOperationCommandFactory
 
     public static DbCommand CreateDeleteDirectoryIndex(DbConnection dbConnection, DbTransaction dbTransaction, byte[] directory)
     {
-        var sqliteCommand = Create(dbConnection, dbTransaction, "DELETE FROM media_index WHERE directory = $directory");
-        sqliteCommand.AddParameter("$directory", DbType.Binary).Value = directory;
-        return sqliteCommand;
+        var dbCommand = Create(dbConnection, dbTransaction, "DELETE FROM media_index WHERE directory = $directory");
+        dbCommand.AddParameter("$directory", DbType.Binary).Value = directory;
+        return dbCommand;
     }
 
     public static DbCommand CreateUpsertIndexedFile(DbConnection dbConnection, DbTransaction dbTransaction,
         byte[] directory, IndexedFile indexedFile)
     {
-        var sqliteCommand = Create(dbConnection, dbTransaction, """
+        var dbCommand = Create(dbConnection, dbTransaction, """
             INSERT INTO media_index (target, directory, length) VALUES ($target, $directory, $length)
             ON CONFLICT(target) DO UPDATE SET directory = excluded.directory, length = excluded.length
             """);
-        sqliteCommand.AddParameter("$target", DbType.Binary).Value = indexedFile.Target.ToArray();
-        sqliteCommand.AddParameter("$directory", DbType.Binary).Value = directory;
-        sqliteCommand.AddParameter("$length", DbType.Int64).Value = indexedFile.Length;
-        return sqliteCommand;
+        dbCommand.AddParameter("$target", DbType.Binary).Value = indexedFile.Target.ToArray();
+        dbCommand.AddParameter("$directory", DbType.Binary).Value = directory;
+        dbCommand.AddParameter("$length", DbType.Int64).Value = indexedFile.Length;
+        return dbCommand;
     }
 
     public static DbCommand CreateDeleteIndexedFile(DbConnection dbConnection, byte[] target)
     {
-        var sqliteCommand = Create(dbConnection, null, "DELETE FROM media_index WHERE target = $target");
-        sqliteCommand.AddParameter("$target", DbType.Binary).Value = target;
-        return sqliteCommand;
+        var dbCommand = Create(dbConnection, null, "DELETE FROM media_index WHERE target = $target");
+        dbCommand.AddParameter("$target", DbType.Binary).Value = target;
+        return dbCommand;
     }
 
     public static DbCommand CreateReadIndex(DbConnection dbConnection) =>
@@ -159,10 +159,10 @@ internal static class DriveOperationCommandFactory
 
     private static DbCommand Create(DbConnection dbConnection, DbTransaction? dbTransaction, string sql)
     {
-        var sqliteCommand = dbConnection.CreateCommand();
-        sqliteCommand.Transaction = dbTransaction;
-        sqliteCommand.CommandText = sql;
-        return sqliteCommand;
+        var dbCommand = dbConnection.CreateCommand();
+        dbCommand.Transaction = dbTransaction;
+        dbCommand.CommandText = sql;
+        return dbCommand;
     }
 
     private static void AddTextParameter(DbCommand dbCommand, string name, string? value) =>

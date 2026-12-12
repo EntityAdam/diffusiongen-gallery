@@ -29,16 +29,16 @@ internal static class ExportComposer
 
     private static async Task WriteZipEntriesAsync(MemoryStream memoryStream, IAsyncEnumerable<ExportFile> files)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedEntryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nextSuffixByFileName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         long centralDirectoryBytes = 0;
         using var zipArchive = new ZipArchive(memoryStream, ZipArchiveMode.Create, leaveOpen: true);
-        await foreach (var file in files)
+        await foreach (var exportFile in files)
         {
-            var contentBytes = file.CopyContentBytes();
+            var contentBytes = exportFile.CopyContentBytes();
             try
             {
-                var entryName = UniqueName(file.FileName, names, nextSuffixByFileName);
+                var entryName = UniqueName(exportFile.FileName, usedEntryNames, nextSuffixByFileName);
                 var centralEntryBytes = RequireAvailableArchiveCapacity(memoryStream.Length, contentBytes.Length,
                     entryName, centralDirectoryBytes);
                 await WriteUncompressedEntryAsync(zipArchive, entryName, contentBytes);
@@ -47,7 +47,7 @@ internal static class ExportComposer
             finally
             {
                 CryptographicOperations.ZeroMemory(contentBytes);
-                file.ClearContent();
+                exportFile.ClearContent();
             }
         }
     }
@@ -71,30 +71,30 @@ internal static class ExportComposer
         return centralEntryBytes;
     }
 
-    public static ExportFile? ComposeWorkflow(ImageRecord record, string? workflow)
-        => workflow is null ? null : ComposeWorkflowDocument(record.Name, workflow);
+    public static ExportFile? ComposeWorkflow(ImageRecord imageRecord, string? workflow)
+        => workflow is null ? null : ComposeWorkflowDocument(imageRecord.Name, workflow);
 
     private static ExportFile ComposeWorkflowDocument(string name, string workflow)
         => new(SafeFileName(name) + ".workflow.json", "application/json", System.Text.Encoding.UTF8.GetBytes(workflow));
 
-    public static ExportFile Export(ImageRecord record, byte[] plain) => ComposeCleanedMedia(record, plain);
+    public static ExportFile Export(ImageRecord imageRecord, byte[] sourceMediaBytes) => ComposeCleanedMedia(imageRecord, sourceMediaBytes);
 
-    private static ExportFile ComposeCleanedMedia(ImageRecord record, byte[] plain)
+    private static ExportFile ComposeCleanedMedia(ImageRecord imageRecord, byte[] sourceMediaBytes)
     {
-        var content = ExportMediaCleaner.Clean(record.ContentType, plain);
+        var content = ExportMediaCleaner.Clean(imageRecord.ContentType, sourceMediaBytes);
         try
         {
-            return new(ExportMediaNameFormatter.Format(record.Name, record.ContentType),
-                record.ContentType, content);
+            return new(ExportMediaNameFormatter.Format(imageRecord.Name, imageRecord.ContentType),
+                imageRecord.ContentType, content);
         }
         finally { CryptographicOperations.ZeroMemory(content); }
     }
 
     public static string SafeFileName(string name) => ExportMediaNameFormatter.SafeFileName(name);
 
-    private static string UniqueName(string fileName, HashSet<string> used, Dictionary<string, int> nextSuffixByFileName)
+    private static string UniqueName(string fileName, HashSet<string> usedEntryNames, Dictionary<string, int> nextSuffixByFileName)
     {
-        if (used.Add(fileName)) return fileName;
+        if (usedEntryNames.Add(fileName)) return fileName;
         var stem = Path.GetFileNameWithoutExtension(fileName);
         var extension = Path.GetExtension(fileName);
         var suffix = nextSuffixByFileName.TryGetValue(fileName, out var nextSuffix) ? nextSuffix : 2;
@@ -102,7 +102,7 @@ internal static class ExportComposer
         {
             var candidate = $"{stem} ({suffix}){extension}";
             nextSuffixByFileName[fileName] = ++suffix;
-            if (used.Add(candidate)) return candidate;
+            if (usedEntryNames.Add(candidate)) return candidate;
         }
     }
 }

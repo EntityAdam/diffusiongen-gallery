@@ -42,9 +42,9 @@ internal sealed class VaultLocationCoordinator(
             {
                 try
                 {
-                    var store = new VaultStore(root);
-                    if (store.Exists && File.Exists(Path.Combine(root, CatalogFileName)))
-                        galleries.Add(new(root, store.Name));
+                    var vaultStore = new VaultStore(root);
+                    if (vaultStore.Exists && File.Exists(Path.Combine(root, CatalogFileName)))
+                        galleries.Add(new(root, vaultStore.Name));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                     or System.Text.Json.JsonException or InvalidOperationException or ArgumentException) { }
@@ -129,13 +129,13 @@ internal sealed class VaultLocationCoordinator(
     {
         var sourceRoot = VaultRoot;
         await QueuedFileDeletion.ReconcileOutstandingDeletesAsync(galleryStore, key);
-        var records = await galleryStore.ReadRecordsAsync(key);
+        var imageRecords = await galleryStore.ReadRecordsAsync(key);
         var staging = CreateStagingDirectory(stagedLocation.Destination, VaultStagingDirectoryPrefix, trackStagingDirectory);
         await CopyCatalogToStageAsync(vaultStore, galleryStore, staging, key);
         var stagedStore = galleryLifetime.StoreFactory.Create(staging);
-        await CopyVaultMediaToStageAsync(records, staging, stagedLocation.Destination, stagedStore, key);
+        await CopyVaultMediaToStageAsync(imageRecords, staging, stagedLocation.Destination, stagedStore, key);
         await ClearLocationSettingsAsync(stagedStore, key);
-        return (stagedStore, staging, () => DeleteVaultData(sourceRoot, records, includeUncataloguedMedia: false));
+        return (stagedStore, staging, () => DeleteVaultData(sourceRoot, imageRecords, shouldIncludeUncataloguedMedia: false));
     }
 
     public async Task PurgeVaultAsync(string confirmation)
@@ -149,8 +149,8 @@ internal sealed class VaultLocationCoordinator(
             galleryLifetime.EnsureCheckout();
             key = vaultSession.Key;
             await StopDriveAndDrainSessionAsync();
-            var records = await ReadValidatedVaultRecordsAsync(key);
-            DeleteVaultData(VaultRoot, records, includeUncataloguedMedia: true);
+            var imageRecords = await ReadValidatedVaultRecordsAsync(key);
+            DeleteVaultData(VaultRoot, imageRecords, shouldIncludeUncataloguedMedia: true);
         }
         finally
         {
@@ -162,9 +162,9 @@ internal sealed class VaultLocationCoordinator(
     private async Task<List<ImageRecord>> ReadValidatedVaultRecordsAsync(byte[] key)
     {
         await QueuedFileDeletion.ReconcileOutstandingDeletesAsync(galleryStore, key);
-        var records = await galleryStore.ReadRecordsAsync(key);
-        foreach (var imageRecord in records) ValidateMediaPath(imageRecord);
-        return records;
+        var imageRecords = await galleryStore.ReadRecordsAsync(key);
+        foreach (var imageRecord in imageRecords) ValidateMediaPath(imageRecord);
+        return imageRecords;
     }
 
     /// <summary>Relocates only the encrypted catalog and header; all encrypted media stays at its existing paths.</summary>
@@ -183,9 +183,9 @@ internal sealed class VaultLocationCoordinator(
             MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose, key);
         await CollectionImporter.RelocateReceiptAsync(stagedStore, key, sourceRoot, stagedLocation.Destination);
         await stagedStore.DeleteSettingsAsync(key, StorageOverview.SettingId);
-        var copiedRecords = await stagedStore.ReadRecordsAsync(key);
-        var sourceRecords = await galleryStore.ReadRecordsAsync(key);
-        if (!CatalogRecordsMatch(copiedRecords, sourceRecords))
+        var copiedImageRecords = await stagedStore.ReadRecordsAsync(key);
+        var sourceImageRecords = await galleryStore.ReadRecordsAsync(key);
+        if (!CatalogRecordsMatch(copiedImageRecords, sourceImageRecords))
             throw new IOException("The copied catalog did not match the original; relocation was stopped.");
         return (stagedStore, staging, () => DeleteCatalogFiles(sourceRoot));
     }
@@ -201,7 +201,7 @@ internal sealed class VaultLocationCoordinator(
         byte[]? key = null;
         StagedLocation? nullable = null;
         string? stagingDirectory = null;
-        var preserveStagingDirectory = false;
+        var shouldPreserveStagingDirectory = false;
         var lockRequestsAtStart = 0L;
         var locationWasActivated = false;
         try
@@ -220,16 +220,16 @@ internal sealed class VaultLocationCoordinator(
             EnsureActive();
             await PublishStagedFilesAsync(staging, destination, galleryStore, key);
             nullable = nullable.Value with { FilesPublished = true };
-            var (activatedLocation, sourceCheckout) = ActivatePublishedLocation(nullable.Value);
+            var (activatedLocation, retiredCheckout) = ActivatePublishedLocation(nullable.Value);
             nullable = activatedLocation;
-            using var retiredSourceCheckout = sourceCheckout;
+            using var retiredSourceCheckout = retiredCheckout;
             locationWasActivated = true;
             history?.Save(destination);
             cleanSource();
         }
         catch (Exception exception)
         {
-            preserveStagingDirectory = exception is StagedFilePublicationException;
+            shouldPreserveStagingDirectory = exception is StagedFilePublicationException;
             if (locationWasActivated)
                 throw new IOException(publishedFailureMessage(destination), exception);
             if (nullable?.FilesPublished == true)
@@ -237,14 +237,14 @@ internal sealed class VaultLocationCoordinator(
             vaultSessionLockPolicy.RestoreUnlockedSessionAfterFailure(key, lockRequestsAtStart);
             throw;
         }
-        finally { FinishStagedLocation(nullable, stagingDirectory, key, preserveStagingDirectory); }
+        finally { FinishStagedLocation(nullable, stagingDirectory, key, shouldPreserveStagingDirectory); }
     }
 
     internal static bool CatalogRecordsMatch(List<ImageRecord> copiedImageRecords, List<ImageRecord> sourceImageRecords)
     {
         if (copiedImageRecords.Count != sourceImageRecords.Count) return false;
-        var orderedCopiedImageRecords = copiedImageRecords.OrderBy(record => record.Id).ToArray();
-        var orderedSourceImageRecords = sourceImageRecords.OrderBy(record => record.Id).ToArray();
+        var orderedCopiedImageRecords = copiedImageRecords.OrderBy(imageRecord => imageRecord.Id).ToArray();
+        var orderedSourceImageRecords = sourceImageRecords.OrderBy(imageRecord => imageRecord.Id).ToArray();
         for (var index = 0; index < orderedCopiedImageRecords.Length; index++)
         {
             var copiedRecord = orderedCopiedImageRecords[index];
@@ -303,7 +303,7 @@ internal sealed class VaultLocationCoordinator(
         await galleryLifetime.Gate.WaitAsync();
         StagedLocation? stagedLocation = null;
         string? stagingDirectory = null;
-        var preserveStagingDirectory = false;
+        var shouldPreserveStagingDirectory = false;
         byte[]? key = null;
         try
         {
@@ -311,27 +311,27 @@ internal sealed class VaultLocationCoordinator(
             stagedLocation = AcquireStagedLocation(destination, sourceDirectory);
             var staging = CreateStagingDirectory(destination, VaultStagingDirectoryPrefix,
                 path => stagingDirectory = path);
-            IGalleryStore store;
-            (store, key) = await BackupRestoreStaging.StageRestoreAsync(
+            IGalleryStore galleryStore;
+            (galleryStore, key) = await BackupRestoreStaging.StageRestoreAsync(
                 galleryLifetime.StoreFactory, backupTarget, latestBackupName, staging, destination, credential, vaultCredentialKind);
-            await ClearLocationSettingsAsync(store, key);
+            await ClearLocationSettingsAsync(galleryStore, key);
             if (name is not null) await new VaultStore(staging).RenameVaultAsync(name);
             await StopDriveAndDrainSessionAsync();
             EnsureActive();
-            await PublishStagedFilesAsync(staging, destination, store, key);
+            await PublishStagedFilesAsync(staging, destination, galleryStore, key);
             stagedLocation = stagedLocation.Value with { FilesPublished = true };
-            var (activatedLocation, sourceCheckout) = ActivatePublishedLocation(stagedLocation.Value);
+            var (activatedLocation, retiredCheckout) = ActivatePublishedLocation(stagedLocation.Value);
             stagedLocation = activatedLocation;
-            sourceCheckout?.Dispose();
+            retiredCheckout?.Dispose();
             history?.Save(destination);
             // Restore returns to regular sign-in; credentials and plaintext never survive the operation.
         }
         catch (StagedFilePublicationException)
         {
-            preserveStagingDirectory = true;
+            shouldPreserveStagingDirectory = true;
             throw;
         }
-        finally { FinishStagedLocation(stagedLocation, stagingDirectory, key, preserveStagingDirectory); }
+        finally { FinishStagedLocation(stagedLocation, stagingDirectory, key, shouldPreserveStagingDirectory); }
     }
 
     private static async Task CopyCatalogToStageAsync(
@@ -341,19 +341,19 @@ internal sealed class VaultLocationCoordinator(
         await galleryCatalogSnapshots.CreateSnapshotAsync(Path.Combine(staging, CatalogFileName), key);
     }
 
-    private static async Task CopyVaultMediaToStageAsync(IReadOnlyList<ImageRecord> records, string staging,
+    private static async Task CopyVaultMediaToStageAsync(IReadOnlyList<ImageRecord> imageRecords, string staging,
         string destination, IGalleryStore galleryStore, byte[] key)
     {
-        foreach (var record in records)
+        foreach (var imageRecord in imageRecords)
         {
-            ValidateMediaPath(record);
-            var relative = StoredMediaProcessor.RelativePath(record);
+            ValidateMediaPath(imageRecord);
+            var relative = StoredMediaProcessor.RelativePath(imageRecord);
             var target = Path.Combine(staging, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(record.StoredPath, target, overwrite: false);
-            if (await FileSha256.ComputeAsync(record.StoredPath) != await FileSha256.ComputeAsync(target))
-                throw new IOException($"Media verification failed for '{record.Name}'. The source gallery was not removed.");
-            await galleryStore.UpdateAsync(record with { StoredPath = Path.Combine(destination, relative) }, key);
+            File.Copy(imageRecord.StoredPath, target, overwrite: false);
+            if (await FileSha256.ComputeAsync(imageRecord.StoredPath) != await FileSha256.ComputeAsync(target))
+                throw new IOException($"Media verification failed for '{imageRecord.Name}'. The source gallery was not removed.");
+            await galleryStore.UpdateAsync(imageRecord with { StoredPath = Path.Combine(destination, relative) }, key);
         }
     }
 
@@ -364,21 +364,21 @@ internal sealed class VaultLocationCoordinator(
             RejectOverlappingDirectories(destination, Path.GetFullPath(sourceDirectory.Trim()));
 
         RequireEmptyDestination(destination);
-        var checkout = galleryLifetime.AcquireLocationCheckout(destination);
+        var vaultCheckout = galleryLifetime.AcquireLocationCheckout(destination);
         try
         {
             RequireEmptyDestination(destination);
-            return new StagedLocation(destination, checkout, FilesPublished: false);
+            return new StagedLocation(destination, vaultCheckout, FilesPublished: false);
         }
         catch
         {
-            checkout.Dispose();
+            vaultCheckout.Dispose();
             throw;
         }
     }
 
     private void FinishStagedLocation(StagedLocation? stagedLocation, string? stagingDirectory, byte[]? key,
-        bool preserveStagingDirectory)
+        bool shouldPreserveStagingDirectory)
     {
         try
         {
@@ -386,7 +386,7 @@ internal sealed class VaultLocationCoordinator(
             try { stagedLocation?.Checkout?.Dispose(); }
             finally
             {
-                if (!preserveStagingDirectory) DeleteStagingDirectory(stagingDirectory);
+                if (!shouldPreserveStagingDirectory) DeleteStagingDirectory(stagingDirectory);
             }
         }
         finally { galleryLifetime.Gate.Release(); }
@@ -485,15 +485,15 @@ internal sealed class VaultLocationCoordinator(
             throw new InvalidOperationException("Encrypted media cannot be a symbolic link.");
     }
 
-    private static void DeleteVaultData(string root, IEnumerable<ImageRecord> records, bool includeUncataloguedMedia)
+    private static void DeleteVaultData(string root, IEnumerable<ImageRecord> imageRecords, bool shouldIncludeUncataloguedMedia)
     {
-        var storedMediaPaths = records.Select(record => record.StoredPath).ToHashSet(
+        var storedMediaPaths = imageRecords.Select(imageRecord => imageRecord.StoredPath).ToHashSet(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var imagesDirectory = Path.Combine(root, "images");
-        if (includeUncataloguedMedia && Directory.Exists(imagesDirectory))
+        if (shouldIncludeUncataloguedMedia && Directory.Exists(imagesDirectory))
         {
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-            foreach (var path in Directory.EnumerateFiles(imagesDirectory, "*", options))
+            var enumerationOptions = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var path in Directory.EnumerateFiles(imagesDirectory, "*", enumerationOptions))
                 if (Path.GetExtension(path) is ".dpng" or ".dmp4"
                     || path.Contains(GalleryDriveQueue.RemovalStagingMarker, StringComparison.Ordinal))
                     storedMediaPaths.Add(path);
@@ -501,8 +501,8 @@ internal sealed class VaultLocationCoordinator(
         foreach (var path in storedMediaPaths) File.Delete(path);
         if (Directory.Exists(imagesDirectory))
         {
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-            foreach (var directory in Directory.EnumerateDirectories(imagesDirectory, "*", options).OrderByDescending(path => path.Length))
+            var enumerationOptions = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var directory in Directory.EnumerateDirectories(imagesDirectory, "*", enumerationOptions).OrderByDescending(path => path.Length))
                 if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
             if (!Directory.EnumerateFileSystemEntries(imagesDirectory).Any()) Directory.Delete(imagesDirectory);
         }

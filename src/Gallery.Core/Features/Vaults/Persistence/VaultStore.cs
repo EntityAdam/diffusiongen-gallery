@@ -193,8 +193,8 @@ internal sealed class VaultStore
         var activity = Activity.Current;
         byte[] derivedKey;
         var kdfStarted = VaultOpenTelemetry.Start(activity);
-        using (var kdfActivity = VaultOpenTelemetry.Source.StartActivity("vault.unlock.kdf"))
-            derivedKey = VaultCrypto.Derive(secret, keySlot.Salt.AsSpan());
+        using (var kdfActivity = VaultOpenTelemetry.ActivitySource.StartActivity("vault.unlock.kdf"))
+            derivedKey = VaultCrypto.DeriveKey(secret, keySlot.Salt.AsSpan());
         VaultOpenTelemetry.Record(activity, "vault.unlock.kdf_ms", kdfStarted);
         var unwrapStarted = VaultOpenTelemetry.Start(activity);
         try
@@ -261,7 +261,7 @@ internal sealed class VaultStore
     private static KeySlot Wrap(byte[] key, string secret, string purpose)
     {
         var salt = RandomNumberGenerator.GetBytes(SaltSizeBytes);
-        var derivedKey = VaultCrypto.Derive(secret, salt);
+        var derivedKey = VaultCrypto.DeriveKey(secret, salt);
         try
         {
             var wrappedKey = VaultCrypto.Encrypt(key, derivedKey, purpose);

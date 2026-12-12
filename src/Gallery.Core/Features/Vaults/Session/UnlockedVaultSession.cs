@@ -58,7 +58,7 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
 
     private void RequireActive()
     {
-        if (HasExpired()) Revoke(timedOut: true);
+        if (HasExpired()) Revoke(sessionHasTimedOut: true);
         if (IsRevoked)
             throw new VaultLockedException(HasTimedOut
                     ? "The gallery locked automatically due to inactivity."
@@ -67,7 +67,7 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
                 new ContextualData().Add("Vault.State", HasTimedOut ? "timed_out" : "revoked"));
     }
 
-    internal void Revoke(bool timedOut = false)
+    internal void Revoke(bool sessionHasTimedOut = false)
     {
         lock (vaultLeaseState.SyncRoot)
         {
@@ -75,7 +75,7 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
             CryptographicOperations.ZeroMemory(key);
             // Signal immediately, but run cancellation callbacks outside the session's synchronization lock.
             _ = cancellationTokenSource.CancelAsync();
-            if (timedOut)
+            if (sessionHasTimedOut)
             {
                 HasTimedOut = true;
                 HasPendingTimeoutNotification = true;

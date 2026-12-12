@@ -28,10 +28,10 @@ internal sealed class GalleryVault(GalleryLifetime galleryLifetime, VaultSession
     public string VaultRoot => galleryLifetime.Current.VaultStore.Root;
 
     public Task<string> CreateVaultAsync(string passphrase, string confirmation, string? name = null,
-     MediaStorageOptions? storageOptions = null)
+     MediaStorageOptions? mediaStorageOptions = null)
     {
         GuardIngestionProgressCallback("create a vault");
-        return vaultManager.CreateVaultAsync(passphrase, confirmation, name, storageOptions);
+        return vaultManager.CreateVaultAsync(passphrase, confirmation, name, mediaStorageOptions);
     }
 
     public Task UnlockWithPassphraseAsync(string passphrase) => vaultAccess.UnlockWithPassphraseAsync(passphrase);

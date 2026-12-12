@@ -78,13 +78,13 @@ internal sealed class DuplicateScanner(GalleryLifetime galleryLifetime, VaultSes
         progress?.Report((completedCount, totalImageCount));
         foreach (var imageRecords in pendingImageRecords.Chunk(HashBatchSize))
         {
-            await ProcessHashBatchAsync(galleryStore, key, imageRecords, perceptualHashesByImageId);
+            await ComputeBatchPerceptualHashesAsync(galleryStore, key, imageRecords, perceptualHashesByImageId);
             completedCount += imageRecords.Length;
             progress?.Report((completedCount, totalImageCount));
         }
     }
 
-    private static async Task ProcessHashBatchAsync(IGalleryStore galleryStore, byte[] key,
+    private static async Task ComputeBatchPerceptualHashesAsync(IGalleryStore galleryStore, byte[] key,
         IReadOnlyList<ImageRecord> imageRecords, IDictionary<string, PerceptualHash> perceptualHashesByImageId)
     {
         var imageThumbnails = new List<(ImageRecord ImageRecord, ImageThumbnail ImageThumbnail)>(imageRecords.Count);

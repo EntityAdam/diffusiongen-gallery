@@ -73,7 +73,7 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
             SaveVaultHistory(vaultRoot);
             vaultSession.PublishUnlock(createdKey, () =>
             {
-                VaultCreationPublication.Prepare(staging, vaultRoot);
+                VaultCreationPublication.PublishCreationReceipt(staging, vaultRoot);
                 var catalogPath = Path.Combine(vaultRoot, GalleryStoreFactory.CatalogFileName);
                 try
                 {

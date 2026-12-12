@@ -20,7 +20,7 @@ internal static class VaultCreationPublication
     internal static void RemoveReceipt(string vaultRoot) =>
         File.Delete(Path.Combine(vaultRoot, CreationMarkerFileName));
 
-    internal static void Prepare(string staging, string vaultRoot)
+    internal static void PublishCreationReceipt(string staging, string vaultRoot)
     {
         var creationPublication = new CreationPublication(Path.GetFileName(staging),
             FileHash(Path.Combine(staging, GalleryStoreFactory.CatalogFileName)),
@@ -74,8 +74,8 @@ internal static class VaultCreationPublication
         File.Delete(markerPath);
     }
 
-    private static bool IsFileHash(string? value) =>
-        value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+    private static bool IsFileHash(string? fileHash) =>
+        fileHash is { Length: 64 } && fileHash.All(char.IsAsciiHexDigit);
 
     private static bool HasValidCreationReceipt(CreationPublication? creationPublication) =>
         creationPublication is not null && creationPublication.StagingDirectory is not null
@@ -85,8 +85,8 @@ internal static class VaultCreationPublication
 
     private static string FileHash(string path)
     {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        using var fileStream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fileStream));
     }
 
     internal static void DeleteStaging(string staging)

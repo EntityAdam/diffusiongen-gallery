@@ -9,8 +9,8 @@ internal sealed class GalleryMediaMaintenance(RemovalManager removalManager, Sto
 {
     public Task MoveAsync(string id, string folder, string name) => storedMediaMover.MoveAsync(id, folder, name);
 
-    public Task<List<RemovalItem>> PrepareRemovalAsync(IEnumerable<string> ids) =>
-        removalManager.PrepareRemovalAsync(ids);
+    public Task<List<RemovalItem>> PrepareRemovalAsync(IEnumerable<string> mediaIds) =>
+        removalManager.PrepareRemovalAsync(mediaIds);
 
     public Task RemoveAsync(IReadOnlyList<RemovalItem> removalItems,
         Action<RemovalResult>? reportRemoval = null) =>

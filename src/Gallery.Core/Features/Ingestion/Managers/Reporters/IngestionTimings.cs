@@ -36,10 +36,10 @@ internal sealed class IngestionTimings
     internal void Record(IngestionStage stage, long stageStartTimestamp) =>
         observationSink(new(Stage: stage, ElapsedMs: Stopwatch.GetElapsedTime(stageStartTimestamp).TotalMilliseconds));
 
-    internal void AddSourceBytes(long bytes) => observationSink(new(SourceBytes: bytes));
+    internal void AddSourceBytes(long sourceBytes) => observationSink(new(SourceBytes: sourceBytes));
 
-    internal void SetFiles(int found, int workerCount) =>
-        observationSink(new(FilesFound: found, Workers: workerCount));
+    internal void RecordDiscoveryCounts(int filesFoundCount, int workerCount) =>
+        observationSink(new(FilesFound: filesFoundCount, Workers: workerCount));
 
     internal void SetOutcome(int importedCount, int skippedCount, int failedCount) =>
         observationSink(new(Imported: importedCount, Skipped: skippedCount, Failed: failedCount));

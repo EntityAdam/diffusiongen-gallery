@@ -34,7 +34,7 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
         if (removalItems.Count == 0) throw new InvalidOperationException("Select marked media items to remove.");
         var distinctRemovalItems = removalItems.DistinctBy(removalItem => removalItem.Id).ToArray();
         var galleryStore = galleryLifetime.Current.GalleryStore;
-        var failures = new List<Exception>();
+        var removalFailures = new List<Exception>();
         var receipts = new List<RemovalResult>(distinctRemovalItems.Length);
         var queueStartFailure = await RunWithRemovalGateAsync(galleryStore, async () =>
         {
@@ -47,7 +47,7 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
                 }
                 catch (GalleryRemovalException galleryRemovalException)
                 {
-                    failures.Add(galleryRemovalException);
+                    removalFailures.Add(galleryRemovalException);
                     var catalogEntryWasRemoved =
                         (bool)galleryRemovalException.ContextualDataByName.ValuesByName[CatalogEntryWasRemovedContextKey];
                     receipts.Add(new(removalItem.Id, catalogEntryWasRemoved, null,
@@ -56,9 +56,9 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
             }
         });
         var observerFailures = DeliverRemovalReceipts(receipts, reportRemoval);
-        if (CanRethrowQueueStartFailure(queueStartFailure, failures, observerFailures))
+        if (CanRethrowQueueStartFailure(queueStartFailure, removalFailures, observerFailures))
             ExceptionDispatchInfo.Throw(queueStartFailure);
-        ThrowCombinedRemovalFailures(failures, observerFailures, queueStartFailure);
+        ThrowCombinedRemovalFailures(removalFailures, observerFailures, queueStartFailure);
     }
 
     private static async Task<List<RemovalItem>> PrepareRemovalItemsAsync(IGalleryStore galleryStore, IEnumerable<string> imageIds, byte[] key)
@@ -99,8 +99,8 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
 
     private static bool CanRethrowQueueStartFailure(
         [NotNullWhen(true)] Exception? queueStartFailure,
-        IReadOnlyCollection<Exception> failures, IReadOnlyCollection<Exception> observerFailures) =>
-        queueStartFailure is not null && failures.Count == 0 && observerFailures.Count == 0;
+        IReadOnlyCollection<Exception> removalFailures, IReadOnlyCollection<Exception> observerFailures) =>
+        queueStartFailure is not null && removalFailures.Count == 0 && observerFailures.Count == 0;
 
     private static List<Exception> DeliverRemovalReceipts(
         IEnumerable<RemovalResult> removalResults, Action<RemovalResult>? reportRemoval)
@@ -114,14 +114,14 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
         return observerFailures;
     }
 
-    private static void ThrowCombinedRemovalFailures(IReadOnlyCollection<Exception> failures,
+    private static void ThrowCombinedRemovalFailures(IReadOnlyCollection<Exception> removalFailures,
         IReadOnlyCollection<Exception> observerFailures, Exception? queueStartFailure)
     {
-        if (failures.Count == 0 && observerFailures.Count == 0) return;
-        var allFailures = failures.Concat(observerFailures)
+        if (removalFailures.Count == 0 && observerFailures.Count == 0) return;
+        var allFailures = removalFailures.Concat(observerFailures)
             .Concat(queueStartFailure is null ? [] : [queueStartFailure]).ToArray();
         throw new AggregateException(
-            $"Failed to completely remove {failures.Count} media item(s); {observerFailures.Count} receipt observer(s) failed" +
+            $"Failed to completely remove {removalFailures.Count} media item(s); {observerFailures.Count} receipt observer(s) failed" +
             (queueStartFailure is null ? "" : "; the drive queue could not restart") + ": " +
             string.Join(", ", allFailures.Select(failure => failure.Message)),
             allFailures);

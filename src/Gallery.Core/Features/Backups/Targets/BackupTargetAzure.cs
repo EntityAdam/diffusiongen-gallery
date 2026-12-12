@@ -100,8 +100,8 @@ internal sealed class BackupTargetAzure : IBackupTarget
         var queryValuesByParameterName = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(part => part.Split('=', 2))
             .GroupBy(queryParts => Uri.UnescapeDataString(queryParts[0].Replace('+', ' ')), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key,
-                group => string.Join(',', group.Select(queryParts => queryParts.Length == 2
+            .ToDictionary(queryParameterEntries => queryParameterEntries.Key,
+                queryParameterEntries => string.Join(',', queryParameterEntries.Select(queryParts => queryParts.Length == 2
                     ? Uri.UnescapeDataString(queryParts[1].Replace('+', ' ')) : "")), StringComparer.OrdinalIgnoreCase);
         if (!IsContainerSasWithReadAndListPermissions(queryValuesByParameterName))
             throw new InvalidOperationException("Use a container-level SAS URL with read and list permissions.");

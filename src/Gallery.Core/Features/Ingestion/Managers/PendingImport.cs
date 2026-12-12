@@ -35,23 +35,23 @@ internal sealed class PendingImport(int index, string path)
         stagedImport = null;
     }
 
-    public void RecordFailure(Exception failure) => Failure = Failure is { } previous
-        ? new AggregateException(previous, failure)
+    public void RecordFailure(Exception failure) => Failure = Failure is { } exceptionStoredOnImport
+        ? new AggregateException(exceptionStoredOnImport, failure)
         : failure;
 
-    public async Task CloseSourceAsync(IngestionTimings? timings)
+    public async Task CloseSourceAsync(IngestionTimings? ingestionTimings)
     {
-        if (OpenedSource is not { } source) return;
+        if (OpenedSource is not { } importSource) return;
         OpenedSource = null;
         var start = Stopwatch.GetTimestamp();
-        try { await source.DisposeAsync(); }
-        finally { timings?.Record(IngestionStage.CloseSource, start); }
+        try { await importSource.DisposeAsync(); }
+        finally { ingestionTimings?.Record(IngestionStage.CloseSource, start); }
     }
 
-    public async Task<Exception?> CleanupAsync(IngestionTimings? timings)
+    public async Task<Exception?> CleanupAsync(IngestionTimings? ingestionTimings)
     {
         Exception? failure = null;
-        try { await CloseSourceAsync(timings); }
+        try { await CloseSourceAsync(ingestionTimings); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             failure = exception;

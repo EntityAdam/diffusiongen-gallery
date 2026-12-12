@@ -8,23 +8,23 @@ namespace Gallery.Core.Features.Ingestion.Managers;
 
 // The caller holds the catalog gate through deletion and both catalog writes.
 internal sealed class OriginalSourceDeletionRecorder(IGalleryStore galleryStore, ImageRecord imageRecord,
-    OriginalSourceDeletionMethod method, byte[] key)
+    OriginalSourceDeletionMethod originalSourceDeletionMethod, byte[] key)
 {
     internal OriginalSourceDeletion? State { get; private set; } = imageRecord.OriginalDeletion;
     internal bool SourceWasDeleted { get; private set; }
-    private bool deletionRequestedByHandle;
+    private bool deletionWasRequestedByHandle;
 
     internal Task DeletePathAsync() => TrackAsync(() =>
         ImportSource.DeleteVerifiedPathAsync(imageRecord.SourcePath, imageRecord.Sha256, ConfirmAsync));
 
     internal async Task TrackAsync(Func<Task> delete)
     {
-        await SaveAsync(new(method, DeletedAt: null));
+        await SaveAsync(new(originalSourceDeletionMethod, DeletedAt: null));
         try
         {
             await delete();
         }
-        catch (Exception failure) when (!deletionRequestedByHandle && !SourceWasDeleted && File.Exists(imageRecord.SourcePath))
+        catch (Exception failure) when (!deletionWasRequestedByHandle && !SourceWasDeleted && File.Exists(imageRecord.SourcePath))
         {
             try { await SaveAsync(imageRecord.OriginalDeletion); }
             catch (Exception rollbackFailure)
@@ -36,12 +36,12 @@ internal sealed class OriginalSourceDeletionRecorder(IGalleryStore galleryStore,
         }
     }
 
-    internal void MarkDeletionRequestedByHandle() => deletionRequestedByHandle = true;
+    internal void MarkDeletionRequestedByHandle() => deletionWasRequestedByHandle = true;
 
     internal async Task ConfirmAsync()
     {
         SourceWasDeleted = true;
-        try { await SaveAsync(new(method, DateTimeOffset.UtcNow)); }
+        try { await SaveAsync(new(originalSourceDeletionMethod, DateTimeOffset.UtcNow)); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
             or GalleryException or DbException)
         {

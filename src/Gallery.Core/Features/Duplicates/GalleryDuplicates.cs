@@ -5,7 +5,7 @@ using Gallery.Core.Services;
 
 namespace Gallery.Core.Features.Duplicates;
 
-internal sealed class GalleryDuplicates(DuplicateScanner duplicateScanner, GalleryRecordEditor recordEditor) : IGalleryDuplicates
+internal sealed class GalleryDuplicates(DuplicateScanner duplicateScanner, GalleryRecordEditor galleryRecordEditor) : IGalleryDuplicates
 {
     public Task<DuplicateScan?> CachedDuplicateScanAsync() => duplicateScanner.CachedDuplicateScanAsync();
 
@@ -21,5 +21,5 @@ internal sealed class GalleryDuplicates(DuplicateScanner duplicateScanner, Galle
     /// <summary>Unmarks the kept copies, marks the other copies for deletion, and returns the committed records.</summary>
 
     public Task<List<ImageRecord>> ApplyDuplicateDecisionAsync(IReadOnlyCollection<string> groupImageIds, IReadOnlySet<string> keeperImageIds) =>
-        recordEditor.ApplyDuplicateDecisionAsync(groupImageIds, keeperImageIds);
+        galleryRecordEditor.ApplyDuplicateDecisionAsync(groupImageIds, keeperImageIds);
 }

@@ -12,7 +12,7 @@ if (args is ["interrupt-creation", var creationRoot, var phase])
     // Arrange the exact durable publication prefix, then let the parent terminate this process.
     var publication = typeof(Gallery.Core.Services.GalleryScope).Assembly
         .GetType("Gallery.Core.Features.Vaults.Publication.VaultCreationPublication")!;
-    publication.GetMethod("Prepare", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+    publication.GetMethod("PublishCreationReceipt", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
         .Invoke(null, [staging, creationRoot]);
     if (phase is "catalog" or "header")
         File.Move(Path.Combine(staging, "gallery.db"), Path.Combine(creationRoot, "gallery.db"));

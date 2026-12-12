@@ -38,12 +38,12 @@ public sealed class GalleryIngestionTests
             var primary = new IOException("catalog commit failed");
             item.RecordFailure(primary);
 
-            var cleanup = Assert.IsType<IOException>(await item.CleanupAsync(timings: null));
+            var cleanup = Assert.IsType<IOException>(await item.CleanupAsync(ingestionTimings: null));
             var failure = Assert.IsType<AggregateException>(item.Failure);
             Assert.Collection(failure.InnerExceptions, error => Assert.Same(primary, error), error => Assert.Same(cleanup, error));
             Assert.Null(item.OpenedSource);
             Assert.Null(item.StagedEntry);
-            Assert.Null(await item.CleanupAsync(timings: null));
+            Assert.Null(await item.CleanupAsync(ingestionTimings: null));
             Assert.Same(failure, item.Failure);
         }
         finally { directory.Delete(recursive: true); }

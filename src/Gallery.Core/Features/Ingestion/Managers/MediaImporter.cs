@@ -29,7 +29,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     private const string TimingObserverFailureFileName = ".timing-observer-failures.ndjson";
 
     public static void ValidateImportName(string name) =>
-        ImportRequestValidator.ValidateName(name, IngestionSourceScanner.Extensions);
+        ImportRequestValidator.ValidateImportFileExtension(name, IngestionSourceScanner.Extensions);
 
     public async Task PrepareFingerprintIndexAsync(byte[] key)
     {
@@ -175,7 +175,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
 
         var failuresByPathIndex = new Exception?[mediaPaths.Length];
         var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = ingestionOptions.Workers };
-        ingestionTimings?.SetFiles(mediaPaths.Length, ingestionOptions.Workers);
+        ingestionTimings?.RecordDiscoveryCounts(mediaPaths.Length, ingestionOptions.Workers);
         await ReportFolderProgressAsync("Importing media...", ProgressReportMode.Immediate, null);
         foreach (var indices in Enumerable.Range(0, mediaPaths.Length).Chunk(ingestionOptions.CatalogBatchSize))
         {

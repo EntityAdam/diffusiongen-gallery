@@ -35,7 +35,7 @@ internal sealed partial class GalleryStore
         using var sqliteTransaction = sqliteConnection.BeginTransaction(deferred: true);
         var browsePageSelection = await SelectUsableBrowsePageAsync(sqliteConnection, sqliteTransaction, pageSize, mode, key, cancellationToken);
         if (browsePageSelection is null) return null;
-        using var activity = VaultOpenTelemetry.Source.StartActivity("gallery.first_page");
+        using var activity = VaultOpenTelemetry.ActivitySource.StartActivity("gallery.first_page");
         var imageRecords = await TryReadSelectedBrowsePageAsync(sqliteConnection, sqliteTransaction, browsePageSelection, key, cancellationToken, activity);
         if (imageRecords is null) return null;
         sqliteTransaction.Commit();

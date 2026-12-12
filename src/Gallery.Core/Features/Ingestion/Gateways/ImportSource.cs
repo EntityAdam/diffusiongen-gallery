@@ -249,7 +249,7 @@ internal sealed class ImportSource : IAsyncDisposable
         IEnumerable<CatalogImportSource> catalogSources)
     {
         var stringComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var result = new Dictionary<string, HashSet<string>>(stringComparer);
+        var catalogHashesByPath = new Dictionary<string, HashSet<string>>(stringComparer);
         foreach (var catalogImportSource in catalogSources)
         {
             if (string.IsNullOrWhiteSpace(catalogImportSource.SourcePath)) continue;
@@ -261,11 +261,11 @@ internal sealed class ImportSource : IAsyncDisposable
                 continue;
             }
 
-            if (!result.TryGetValue(fullPath, out var hashes))
-                result.Add(fullPath, hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            if (!catalogHashesByPath.TryGetValue(fullPath, out var hashes))
+                catalogHashesByPath.Add(fullPath, hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             hashes.Add(catalogImportSource.Sha256);
         }
-        return result;
+        return catalogHashesByPath;
     }
 
     private static bool TryGetLegacySourcePath(string stagedPath, out string originalPath)

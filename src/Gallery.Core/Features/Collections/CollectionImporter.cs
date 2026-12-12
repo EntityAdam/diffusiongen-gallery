@@ -30,7 +30,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         {
             var collectionImportReceipt = await ReadTargetReceiptAsync(importAccess);
             RequireMatchingSource(importAccess, collectionImportReceipt);
-            var collectionCatalog = await CollectionOrganizer.ReadCollectionsAsync(importAccess.Source, importAccess.SourceKey);
+            var collectionCatalog = await CollectionOrganizer.ReadCollectionsAsync(importAccess.GalleryStore, importAccess.SourceKey);
             IReadOnlyList<CollectionDefinition> collections = collectionCatalog.Collections;
             if (collectionImportReceipt is not null)
             {
@@ -38,7 +38,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
                 var collectionDefinition = collectionCatalog.Collections.FirstOrDefault(collectionDefinition => collectionDefinition.Id == collectionImportReceipt.CollectionId);
                 collections = [collectionDefinition ?? new(collectionImportReceipt.CollectionId, collectionImportReceipt.CollectionName, default)];
             }
-            return new CollectionImportSource(importAccess.SourceVault.Root, importAccess.SourceVault.Name, collections,
+            return new CollectionImportSource(importAccess.VaultStore.Root, importAccess.VaultStore.Name, collections,
                 collectionImportReceipt is null ? null : Pending(collectionImportReceipt));
         });
 
@@ -58,49 +58,49 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         string collectionId, CollectionImportMode mode, string previewVersion, IProgress<CollectionImportProgress>? progress) =>
         WithSourceAsync(directory, credential, useRecovery, async importAccess =>
         {
-            var receipt = await ReadTargetReceiptAsync(importAccess);
-            RequireMatchingSelection(importAccess, receipt, collectionId, mode);
-            if (receipt is { DestinationCommitted: true })
+            var collectionImportReceipt = await ReadTargetReceiptAsync(importAccess);
+            RequireMatchingSelection(importAccess, collectionImportReceipt, collectionId, mode);
+            if (collectionImportReceipt is { DestinationCommitted: true })
             {
-                RequireCurrentPreview(previewVersion, PreviewReceipt(receipt).Version);
-                return await ResumeSourceRemovalAsync(importAccess, receipt);
+                RequireCurrentPreview(previewVersion, PreviewReceipt(collectionImportReceipt).Version);
+                return await ResumeSourceRemovalAsync(importAccess, collectionImportReceipt);
             }
 
             var importPlan = await BuildPlanAsync(importAccess, collectionId, mode);
             RequireCurrentPreview(previewVersion, importPlan.Version);
-            if (receipt is not null)
-                await DiscardPreparationAsync(importAccess, receipt);
-            return await ExecuteImportAsync(importAccess, importPlan, mode, progress);
+            if (collectionImportReceipt is not null)
+                await DiscardPreparationAsync(importAccess, collectionImportReceipt);
+            return await Step(importAccess, importPlan, mode, progress);
         });
 
-    private async Task<CollectionImportResult> ExecuteImportAsync(ImportAccess access, ImportPlan plan,
+    private async Task<CollectionImportResult> Step(ImportAccess importAccess, ImportPlan importPlan,
         CollectionImportMode mode, IProgress<CollectionImportProgress>? progress)
     {
-        var mediaRoot = await GallerySettings.ReadMediaDirectoryAsync(access.Target, access.TargetKey);
-        var prepared = PrepareImport(access, plan, mode, mediaRoot);
-        var target = access.Target.GalleryStore;
-        await target.SaveSettingsAsync(prepared.CollectionImportReceipt, CollectionImportReceipt.SettingId, CollectionImportReceipt.Purpose, access.TargetKey);
-        var committedReceipt = prepared.CollectionImportReceipt with { DestinationCommitted = true };
+        var mediaRoot = await GallerySettings.ReadMediaDirectoryAsync(importAccess.GalleryLocation, importAccess.TargetKey);
+        var preparedImport = PrepareImport(importAccess, importPlan, mode, mediaRoot);
+        var galleryStore = importAccess.GalleryLocation.GalleryStore;
+        await galleryStore.SaveSettingsAsync(preparedImport.CollectionImportReceipt, CollectionImportReceipt.SettingId, CollectionImportReceipt.Purpose, importAccess.TargetKey);
+        var collectionImportReceiptForCommit = preparedImport.CollectionImportReceipt with { DestinationCommitted = true };
         try
         {
-            await CopyAndVerifyMediaAsync(access, prepared, progress);
-            access.CancellationToken.ThrowIfCancellationRequested();
-            await target.CommitCollectionImportAsync(prepared.CollectionCatalog, prepared.TagCatalog, committedReceipt,
-                ReadNewEntriesAsync(access, prepared.PreparedItems), ReadEditsAsync(access, prepared.PreparedItems, mode), access.TargetKey);
+            await CopyAndVerifyMediaAsync(importAccess, preparedImport, progress);
+            importAccess.CancellationToken.ThrowIfCancellationRequested();
+            await galleryStore.CommitCollectionImportAsync(preparedImport.CollectionCatalog, preparedImport.TagCatalog, collectionImportReceiptForCommit,
+                ReadNewEntries(importAccess, preparedImport.PreparedItems), ReadEdits(importAccess, preparedImport.PreparedItems, mode), importAccess.TargetKey);
         }
         catch
         {
             // The receipt and destination records commit together even if the caller never observes success.
-            var saved = await ReadTargetReceiptAsync(access);
-            if (saved is { DestinationCommitted: true })
-                return await ResumeSourceRemovalAsync(access, saved);
-            if (saved is not null)
-                await DiscardPreparationAsync(access, saved);
+            var collectionImportReceiptForRecovery = await ReadTargetReceiptAsync(importAccess);
+            if (collectionImportReceiptForRecovery is { DestinationCommitted: true })
+                return await ResumeSourceRemovalAsync(importAccess, collectionImportReceiptForRecovery);
+            if (collectionImportReceiptForRecovery is not null)
+                await DiscardPreparationAsync(importAccess, collectionImportReceiptForRecovery);
             throw;
         }
 
-        return await FinishImportAsync(access, committedReceipt,
-            sourceIds => RemoveSourceCollectionAsync(access, plan.CollectionSnapshot, sourceIds));
+        return await FinishImportAsync(importAccess, collectionImportReceiptForCommit,
+            sourceIds => RemoveSourceCollectionAsync(importAccess, importPlan.CollectionSnapshot, sourceIds));
     }
 
     private async Task<T> WithSourceAsync<T>(string directory, string credential, bool useRecovery,
@@ -146,9 +146,9 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
     {
         var collectionSnapshot = await ReadSnapshotAsync(importAccess, collectionId)
             ?? throw new InvalidOperationException("This collection no longer exists in the source gallery.");
-        if (await ReadReceiptAsync(importAccess.Source, importAccess.SourceKey, importAccess.SourceVault.Root) is not null)
+        if (await ReadReceiptAsync(importAccess.GalleryStore, importAccess.SourceKey, importAccess.VaultStore.Root) is not null)
             throw new InvalidOperationException("Finish the pending import in the source gallery before consuming a collection from it.");
-        var galleryStore = importAccess.Target.GalleryStore;
+        var galleryStore = importAccess.GalleryLocation.GalleryStore;
         var collectionCatalog = await CollectionOrganizer.ReadCollectionsAsync(galleryStore, importAccess.TargetKey);
         if (mode == CollectionImportMode.KeepSourceData && collectionCatalog.Collections.Any(collectionDefinition =>
             collectionDefinition.Name.Equals(collectionSnapshot.CollectionDefinition.Name, StringComparison.OrdinalIgnoreCase)))
@@ -181,7 +181,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         return new(collectionSnapshot, collectionCatalog, tagCatalog, planItems, version);
     }
 
-    private static bool SharesStoredPath(ImageRecord first, ImageRecord second)
+    private static bool SharesStoredPath(ImageRecord imageRecordFromSource, ImageRecord imageRecordWithMatchingDestinationId)
     {
         static string Resolve(string file)
         {
@@ -190,30 +190,30 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         }
         var comparison = OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return string.Equals(Resolve(first.StoredPath), Resolve(second.StoredPath), comparison);
+        return string.Equals(Resolve(imageRecordFromSource.StoredPath), Resolve(imageRecordWithMatchingDestinationId.StoredPath), comparison);
     }
 
     private static PreparedImport PrepareImport(ImportAccess importAccess, ImportPlan importPlan, CollectionImportMode mode, string mediaRoot)
     {
         var keepsSourceData = mode == CollectionImportMode.KeepSourceData;
         var collectionDefinition = importPlan.CollectionSnapshot.CollectionDefinition with { Id = Guid.NewGuid().ToString("N") };
-        var sets = importPlan.CollectionSnapshot.Sets.ToDictionary(mediaSet => mediaSet.Id,
+        var destinationMediaSetsBySourceMediaSetId = importPlan.CollectionSnapshot.Sets.ToDictionary(mediaSet => mediaSet.Id,
             mediaSet => mediaSet with { Id = Guid.NewGuid().ToString("N"), CollectionId = collectionDefinition.Id });
         var collectionCatalog = keepsSourceData ? new CollectionCatalog(importPlan.CollectionCatalog.Collections.Add(collectionDefinition),
-            importPlan.CollectionCatalog.Sets.AddRange(sets.Values), checked(importPlan.CollectionCatalog.Revision + 1)) : null;
+            importPlan.CollectionCatalog.Sets.AddRange(destinationMediaSetsBySourceMediaSetId.Values), checked(importPlan.CollectionCatalog.Revision + 1)) : null;
         var tagCatalog = keepsSourceData ? new TagCatalog(TagCatalogStore.NormalizeTagNames(
             importPlan.TagCatalog!.Names.Concat(importPlan.CollectionSnapshot.Records.SelectMany(TagCatalogStore.TagsOf)))) : null;
         var importedAt = DateTimeOffset.UtcNow;
         var preparedItems = importPlan.PlanItems.Select(planItem =>
         {
             var imageRecord = keepsSourceData
-                ? planItem.Source with { SetId = sets[planItem.Source.SetId!].Id, Collections = [collectionDefinition.Name] }
+                ? planItem.Source with { SetId = destinationMediaSetsBySourceMediaSetId[planItem.Source.SetId!].Id, Collections = [collectionDefinition.Name] }
                 : NewUnorganizedRecord(planItem.Source, importedAt);
             imageRecord = imageRecord with { Id = planItem.Duplicate?.Id ?? Guid.NewGuid().ToString("N") };
             imageRecord = imageRecord with { StoredPath = planItem.Duplicate?.StoredPath ?? Path.Combine(mediaRoot, StoredMediaProcessor.RelativePath(imageRecord)) };
             return new PreparedItem(planItem.Source, planItem.Duplicate, imageRecord);
         }).ToArray();
-        var collectionImportReceipt = new CollectionImportReceipt(importAccess.TargetDirectory, importAccess.SourceVault.Root, importAccess.SourceIdentity,
+        var collectionImportReceipt = new CollectionImportReceipt(importAccess.TargetDirectory, importAccess.VaultStore.Root, importAccess.SourceIdentity,
             importPlan.CollectionSnapshot.CollectionDefinition.Id, collectionDefinition.Name, mode, importPlan.CollectionSnapshot.Version, preparedItems.Select(preparedItem => preparedItem.Counterpart).ToImmutableArray(),
             DestinationCommitted: false);
         return new(collectionCatalog, tagCatalog, preparedItems, collectionImportReceipt);
@@ -252,54 +252,54 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         }
     }
 
-    private static async IAsyncEnumerable<ImportCatalogEntry> ReadNewEntriesAsync(ImportAccess importAccess, PreparedItem[] preparedItems)
+    private static async IAsyncEnumerable<ImportCatalogEntry> ReadNewEntries(ImportAccess importAccess, PreparedItem[] preparedItems)
     {
-        foreach (var item in preparedItems.Where(preparedItem => preparedItem.Duplicate is null))
+        foreach (var preparedItem in preparedItems.Where(preparedItem => preparedItem.Duplicate is null))
         {
             importAccess.CancellationToken.ThrowIfCancellationRequested();
-            using var thumbnail = await importAccess.Source.ReadThumbnailAsync(item.Source.Id, importAccess.SourceKey);
-            yield return new(item.Target, VaultCrypto.Encrypt(thumbnail.Content.Span, importAccess.TargetKey, $"thumbnail:{item.Target.Id}"));
+            using var thumbnail = await importAccess.GalleryStore.ReadThumbnailAsync(preparedItem.Source.Id, importAccess.SourceKey);
+            yield return new(preparedItem.Target, VaultCrypto.Encrypt(thumbnail.Content.Span, importAccess.TargetKey, $"thumbnail:{preparedItem.Target.Id}"));
         }
     }
 
-    private static async IAsyncEnumerable<CollectionImportEdit> ReadEditsAsync(ImportAccess importAccess, PreparedItem[] preparedItems,
+    private static async IAsyncEnumerable<CollectionImportEdit> ReadEdits(ImportAccess importAccess, PreparedItem[] preparedItems,
         CollectionImportMode mode)
     {
         if (mode != CollectionImportMode.KeepSourceData) yield break;
         foreach (var preparedItem in preparedItems)
         {
             importAccess.CancellationToken.ThrowIfCancellationRequested();
-            var analysis = await importAccess.Source.ReadVisionAnalysisAsync(preparedItem.Source.Id, importAccess.SourceKey);
+            var analysis = await importAccess.GalleryStore.ReadVisionAnalysisAsync(preparedItem.Source.Id, importAccess.SourceKey);
             if (analysis is not null || preparedItem.Duplicate is not null)
                 yield return new(preparedItem.Target, analysis, preparedItem.Duplicate is not null);
         }
     }
 
-    private static Task<CollectionImportResult> ResumeSourceRemovalAsync(ImportAccess access, CollectionImportReceipt receipt) =>
-        FinishImportAsync(access, receipt, async sourceIds =>
+    private static Task<CollectionImportResult> ResumeSourceRemovalAsync(ImportAccess importAccess, CollectionImportReceipt collectionImportReceipt) =>
+        FinishImportAsync(importAccess, collectionImportReceipt, async sourceIds =>
         {
-            var snapshot = await ReadSnapshotAsync(access, receipt.CollectionId);
-            if (snapshot is null)
+            var collectionSnapshot = await ReadSnapshotAsync(importAccess, collectionImportReceipt.CollectionId);
+            if (collectionSnapshot is null)
             {
                 // Source removal may have committed before the destination receipt could be cleared.
-                if ((await access.Source.ReadRecordsAsync(access.SourceKey)).Any(record => sourceIds.Contains(record.Id)))
+                if ((await importAccess.GalleryStore.ReadRecordsAsync(importAccess.SourceKey)).Any(imageRecord => sourceIds.Contains(imageRecord.Id)))
                     throw new InvalidOperationException("The source collection was removed while its media remained in the source gallery.");
                 return;
             }
 
-            if (snapshot.Version != receipt.SourceVersion)
+            if (collectionSnapshot.Version != collectionImportReceipt.SourceVersion)
                 throw new InvalidOperationException("The source collection changed after import. Its remaining media was preserved.");
-            await VerifyCommittedMediaAsync(access, receipt);
-            await RemoveSourceCollectionAsync(access, snapshot, sourceIds);
+            await VerifyCommittedMediaAsync(importAccess, collectionImportReceipt);
+            await RemoveSourceCollectionAsync(importAccess, collectionSnapshot, sourceIds);
         });
 
-    private static Task RemoveSourceCollectionAsync(ImportAccess access, CollectionSnapshot snapshot, IReadOnlySet<string> sourceIds)
+    private static Task RemoveSourceCollectionAsync(ImportAccess importAccess, CollectionSnapshot collectionSnapshot, IReadOnlySet<string> sourceIds)
     {
-        var remaining = new CollectionCatalog(snapshot.CollectionCatalog.Collections.Remove(snapshot.CollectionDefinition),
-            snapshot.CollectionCatalog.Sets.RemoveRange(snapshot.Sets), checked(snapshot.CollectionCatalog.Revision + 1));
-        var deletions = snapshot.Records.Select(record => DriveOperationProcessor.Create(
-            DriveOperationKind.DeleteFile, record.StoredPath, record.Id, access.SourceKey)).ToArray();
-        return access.Source.CommitCollectionRemovalAsync(remaining, [.. sourceIds], deletions, access.SourceKey);
+        var collectionCatalog = new CollectionCatalog(collectionSnapshot.CollectionCatalog.Collections.Remove(collectionSnapshot.CollectionDefinition),
+            collectionSnapshot.CollectionCatalog.Sets.RemoveRange(collectionSnapshot.Sets), checked(collectionSnapshot.CollectionCatalog.Revision + 1));
+        var deletions = collectionSnapshot.Records.Select(imageRecord => DriveOperationProcessor.Create(
+            DriveOperationKind.DeleteFile, imageRecord.StoredPath, imageRecord.Id, importAccess.SourceKey)).ToArray();
+        return importAccess.GalleryStore.CommitCollectionRemovalAsync(collectionCatalog, [.. sourceIds], deletions, importAccess.SourceKey);
     }
 
     private static async Task<CollectionImportResult> FinishImportAsync(ImportAccess importAccess,
@@ -307,7 +307,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
     {
         var newMedia = collectionImportReceipt.Counterparts.Count(collectionImportCounterpart => collectionImportCounterpart.NewPath is not null);
         var duplicates = collectionImportReceipt.Counterparts.Length - newMedia;
-        var sourceMediaIdsToRemove = collectionImportReceipt.Counterparts.Select(item => item.SourceId).ToHashSet();
+        var sourceMediaIdsToRemove = collectionImportReceipt.Counterparts.Select(collectionImportCounterpart => collectionImportCounterpart.SourceId).ToHashSet();
         try { await removeSource(sourceMediaIdsToRemove); }
         catch (Exception exception)
         {
@@ -319,19 +319,19 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         return new(newMedia, duplicates, SourceConsumed: true, warning);
     }
 
-    private static async Task<string?> CompleteReceiptAsync(ImportAccess access, IReadOnlySet<string> sourceIds)
+    private static async Task<string?> CompleteReceiptAsync(ImportAccess importAccess, IReadOnlySet<string> sourceIds)
     {
         string? warning = null;
         try
         {
             if (sourceIds.Count > 0)
-                await QueuedFileDeletion.ReconcileOutstandingDeletesAsync(access.Source, access.SourceKey, sourceIds);
+                await QueuedFileDeletion.ReconcileOutstandingDeletesAsync(importAccess.GalleryStore, importAccess.SourceKey, sourceIds);
         }
         catch (Exception exception)
         {
             warning = $"Open the source gallery to resume queued file cleanup. {exception.Message}";
         }
-        try { await access.Target.GalleryStore.DeleteSettingsAsync(access.TargetKey, CollectionImportReceipt.SettingId); }
+        try { await importAccess.GalleryLocation.GalleryStore.DeleteSettingsAsync(importAccess.TargetKey, CollectionImportReceipt.SettingId); }
         catch (Exception exception)
         {
             warning = $"Reopen Import collection to clear the completed import receipt. {exception.Message} {warning}".TrimEnd();
@@ -343,7 +343,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
     {
         foreach (var collectionImportCounterpart in collectionImportReceipt.Counterparts)
         {
-            var imageRecord = await importAccess.Target.GalleryStore.TryReadRecordAsync(collectionImportCounterpart.TargetId, importAccess.TargetKey);
+            var imageRecord = await importAccess.GalleryLocation.GalleryStore.TryReadRecordAsync(collectionImportCounterpart.TargetId, importAccess.TargetKey);
             if (imageRecord is null || !imageRecord.ContentSha256.Equals(collectionImportCounterpart.ContentHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Imported media changed before source cleanup. The remaining source media was preserved.");
             await StoredMediaProcessor.VerifyContentAsync(imageRecord, importAccess.TargetKey);
@@ -352,7 +352,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
 
     private static async Task DiscardPreparationAsync(ImportAccess importAccess, CollectionImportReceipt collectionImportReceipt)
     {
-        var galleryStore = importAccess.Target.GalleryStore;
+        var galleryStore = importAccess.GalleryLocation.GalleryStore;
         foreach (var collectionImportCounterpart in collectionImportReceipt.Counterparts)
         {
             if (collectionImportCounterpart.NewPath is not { } path) continue;
@@ -368,28 +368,28 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
 
     private static async Task<CollectionSnapshot?> ReadSnapshotAsync(ImportAccess importAccess, string collectionId)
     {
-        var collectionCatalog = await CollectionOrganizer.ReadCollectionsAsync(importAccess.Source, importAccess.SourceKey);
+        var collectionCatalog = await CollectionOrganizer.ReadCollectionsAsync(importAccess.GalleryStore, importAccess.SourceKey);
         var collectionDefinition = collectionCatalog.Collections.FirstOrDefault(collectionDefinition => collectionDefinition.Id == collectionId);
         if (collectionDefinition is null) return null;
-        var sets = collectionCatalog.Sets.Where(mediaSet => mediaSet.CollectionId == collectionId).OrderBy(mediaSet => mediaSet.Order).ThenBy(set => set.Id).ToArray();
-        var setIds = sets.Select(set => set.Id).ToHashSet();
-        var records = (await importAccess.Source.ReadRecordsAsync(importAccess.SourceKey))
-            .Where(imageRecord => imageRecord.SetId is { } setId && setIds.Contains(setId)).OrderBy(record => record.Id).ToArray();
+        var sets = collectionCatalog.Sets.Where(mediaSet => mediaSet.CollectionId == collectionId).OrderBy(mediaSet => mediaSet.Order).ThenBy(mediaSet => mediaSet.Id).ToArray();
+        var setIds = sets.Select(mediaSet => mediaSet.Id).ToHashSet();
+        var records = (await importAccess.GalleryStore.ReadRecordsAsync(importAccess.SourceKey))
+            .Where(imageRecord => imageRecord.SetId is { } setId && setIds.Contains(setId)).OrderBy(imageRecord => imageRecord.Id).ToArray();
         return new(collectionCatalog, collectionDefinition, sets, records, Fingerprint(new { collectionDefinition, sets, records }, CollectionSourceFingerprint.V1));
     }
 
     private static Task<CollectionImportReceipt?> ReadTargetReceiptAsync(ImportAccess importAccess) =>
-        ReadReceiptAsync(importAccess.Target.GalleryStore, importAccess.TargetKey, importAccess.TargetDirectory);
+        ReadReceiptAsync(importAccess.GalleryLocation.GalleryStore, importAccess.TargetKey, importAccess.TargetDirectory);
 
-    internal static async Task RelocateReceiptAsync(IGalleryStore stagedStore, byte[] key,
+    internal static async Task RelocateReceiptAsync(IGalleryStore galleryStore, byte[] key,
         string previousDirectory, string destinationDirectory)
     {
-        var receipt = await ReadReceiptAsync(stagedStore, key, StorageFileSystem.ResolveDirectoryLinks(previousDirectory));
+        var receipt = await ReadReceiptAsync(galleryStore, key, StorageFileSystem.ResolveDirectoryLinks(previousDirectory));
         if (receipt is null) return;
 
         // Catalog-only relocation keeps the staged and published media paths in place.
-        var relocated = receipt with { TargetDirectory = StorageFileSystem.ResolveDirectoryLinks(destinationDirectory) };
-        await stagedStore.SaveSettingsAsync(relocated, CollectionImportReceipt.SettingId, CollectionImportReceipt.Purpose, key);
+        var collectionImportReceiptForDestination = receipt with { TargetDirectory = StorageFileSystem.ResolveDirectoryLinks(destinationDirectory) };
+        await galleryStore.SaveSettingsAsync(collectionImportReceiptForDestination, CollectionImportReceipt.SettingId, CollectionImportReceipt.Purpose, key);
     }
 
     private static async Task<CollectionImportReceipt?> ReadReceiptAsync(IGalleryStore galleryStore, byte[] key, string directory)
@@ -403,28 +403,28 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         new(collectionImportReceipt.SourceDirectory, collectionImportReceipt.CollectionName, collectionImportReceipt.Mode, collectionImportReceipt.DestinationCommitted);
 
     private static CollectionImportPreview PreviewReceipt(CollectionImportReceipt collectionImportReceipt) => new(collectionImportReceipt.CollectionName,
-        collectionImportReceipt.Counterparts.Count(collectionImportCounterpart => collectionImportCounterpart.NewPath is not null), collectionImportReceipt.Counterparts.Count(item => item.NewPath is null),
+        collectionImportReceipt.Counterparts.Count(collectionImportCounterpart => collectionImportCounterpart.NewPath is not null), collectionImportReceipt.Counterparts.Count(collectionImportCounterpart => collectionImportCounterpart.NewPath is null),
         DestinationCommitted: true, Fingerprint(collectionImportReceipt));
 
-    private static string Fingerprint<T>(T value, JsonSerializerOptions? options = null)
+    private static string Fingerprint<T>(T value, JsonSerializerOptions? jsonSerializerOptions = null)
     {
         using var sha256 = SHA256.Create();
         using var cryptoStream = new CryptoStream(Stream.Null, sha256, CryptoStreamMode.Write);
-        JsonSerializer.Serialize(cryptoStream, value, options);
+        JsonSerializer.Serialize(cryptoStream, value, jsonSerializerOptions);
         cryptoStream.FlushFinalBlock();
         return Convert.ToHexString(sha256.Hash!);
     }
 
-    private static void RequireCurrentPreview(string expected, string actual)
+    private static void RequireCurrentPreview(string submittedPreviewVersion, string currentPreviewVersion)
     {
-        if (expected != actual)
+        if (submittedPreviewVersion != currentPreviewVersion)
             throw new InvalidOperationException("The import changed after preview. Review the import again.");
     }
 
     private static void RequireMatchingSource(ImportAccess importAccess, CollectionImportReceipt? collectionImportReceipt)
     {
         if (collectionImportReceipt is not null && (collectionImportReceipt.SourceIdentity != importAccess.SourceIdentity
-            || !StorageFileSystem.PathEquals(collectionImportReceipt.SourceDirectory, importAccess.SourceVault.Root)))
+            || !StorageFileSystem.PathEquals(collectionImportReceipt.SourceDirectory, importAccess.VaultStore.Root)))
             throw new InvalidOperationException("Resume the interrupted collection import from its original source gallery first.");
     }
 
@@ -437,8 +437,8 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
             throw new InvalidOperationException("Resume the interrupted collection import using its original collection and mode.");
     }
 
-    private sealed record ImportAccess(VaultStore SourceVault, IGalleryStore Source, byte[] SourceKey,
-        GalleryLocation Target, string TargetDirectory, byte[] TargetKey, string SourceIdentity, CancellationToken CancellationToken);
+    private sealed record ImportAccess(VaultStore VaultStore, IGalleryStore GalleryStore, byte[] SourceKey,
+        GalleryLocation GalleryLocation, string TargetDirectory, byte[] TargetKey, string SourceIdentity, CancellationToken CancellationToken);
     private sealed record CollectionSnapshot(CollectionCatalog CollectionCatalog, CollectionDefinition CollectionDefinition,
         MediaSet[] Sets, ImageRecord[] Records, string Version);
     private sealed record PlanItem(ImageRecord Source, ImageRecord? Duplicate);

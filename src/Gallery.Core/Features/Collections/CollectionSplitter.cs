@@ -38,9 +38,9 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
                 .Where(record => record.SetId is { } setId && setIds.Contains(setId)).ToArray();
             var remainingCatalog = new CollectionCatalog(catalog.Collections.Remove(collection),
                 catalog.Sets.RemoveRange(sets), checked(catalog.Revision + 1));
-            var imageRecordIds = imageRecords.Select(record => record.Id).ToArray();
-            var deletions = imageRecords.Select(record =>
-                DriveOperationProcessor.Create(DriveOperationKind.DeleteFile, record.StoredPath, record.Id, key.Bytes)).ToArray();
+            var imageRecordIds = imageRecords.Select(imageRecord => imageRecord.Id).ToArray();
+            var deletions = imageRecords.Select(imageRecord =>
+                DriveOperationProcessor.Create(DriveOperationKind.DeleteFile, imageRecord.StoredPath, imageRecord.Id, key.Bytes)).ToArray();
 
             var published = await CreateDestinationAsync(destination, passphrase, new([collection], [.. sets]), imageRecords,
                 galleryStore, location.VaultStore.CatalogBackend, key.Bytes, unlockedVaultSession, progress);
@@ -83,8 +83,8 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
         return collectionSplitResult;
     }
 
-    private async Task<(string Recovery, byte[] Header)> CreateDestinationAsync(string destination, string passphrase, CollectionCatalog catalog,
-        ImageRecord[] imageRecords, IGalleryStore source, CatalogBackend backend, byte[] sourceKey,
+    private async Task<(string Recovery, byte[] Header)> CreateDestinationAsync(string destination, string passphrase, CollectionCatalog collectionCatalog,
+        ImageRecord[] imageRecords, IGalleryStore source, CatalogBackend catalogBackend, byte[] sourceKey,
         UnlockedVaultSession unlockedVaultSession, IProgress<CollectionSplitProgress>? progress)
     {
         var staging = Path.Combine(Path.GetDirectoryName(destination)!, ".gallery-split-" + Guid.NewGuid().ToString("N"));
@@ -93,15 +93,15 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
         try
         {
             progress?.Report(new(0, imageRecords.Length));
-            var created = await new VaultStore(staging).CreateVaultAsync(passphrase, catalog.Collections[0].Name, backend);
+            var created = await new VaultStore(staging).CreateVaultAsync(passphrase, collectionCatalog.Collections[0].Name, catalogBackend);
             destinationKey = created.Key;
-            var target = galleryLifetime.StoreFactory.Create(staging, backend);
+            var target = galleryLifetime.StoreFactory.Create(staging, catalogBackend);
             await target.InitializeAsync(destinationKey);
             var tagCatalog = new TagCatalog(TagCatalogStore.NormalizeTagNames(imageRecords.SelectMany(TagCatalogStore.TagsOf)));
             await using (await source.OpenOperationAsync(sourceKey))
             await using (await target.OpenOperationAsync(destinationKey))
             {
-                await target.CommitCollectionCatalogAsync([], catalog, null, destinationKey);
+                await target.CommitCollectionCatalogAsync([], collectionCatalog, null, destinationKey);
                 await target.CommitTagCatalogAsync([], tagCatalog, null, destinationKey);
                 for (var index = 0; index < imageRecords.Length; index++)
                 {

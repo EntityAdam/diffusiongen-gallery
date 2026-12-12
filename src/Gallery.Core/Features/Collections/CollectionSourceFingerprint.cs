@@ -38,9 +38,9 @@ internal static class CollectionSourceFingerprint
         };
         if (names is null) return;
 
-        var properties = type.Properties.ToDictionary(property => property.Name);
+        var propertiesByName = type.Properties.ToDictionary(property => property.Name);
         type.Properties.Clear();
         foreach (var name in names)
-            type.Properties.Add(properties[name]);
+            type.Properties.Add(propertiesByName[name]);
     }
 }

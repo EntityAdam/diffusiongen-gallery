@@ -42,7 +42,7 @@ internal sealed class VaultAccess
 
     private async Task UnlockAsync(string credential, VaultCredentialKind credentialKind)
     {
-        using var activity = VaultOpenTelemetry.Source.StartActivity("vault.unlock");
+        using var activity = VaultOpenTelemetry.ActivitySource.StartActivity("vault.unlock");
         activity?.SetTag("vault.unlock.method",
             credentialKind == VaultCredentialKind.RecoveryPhrase ? "recovery" : "passphrase");
         var started = VaultOpenTelemetry.Start(activity);

@@ -83,13 +83,13 @@ internal sealed class MediaStorageIndex(
         var revision = await galleryStore.ReadStorageRevisionAsync(keyLease.Bytes);
         var imageRecords = await galleryStore.ReadRecordsAsync(keyLease.Bytes);
         var indexedLengthsByPathFingerprint = await galleryStore.ReadMediaIndexAsync(keyLease.Bytes);
-        var indexPending = await IsPendingAsync(keyLease.Bytes);
+        var indexIsPending = await IsPendingAsync(keyLease.Bytes);
         StorageOverview overview;
-        List<(byte[] Directory, IndexedFile File)> valueTuples;
-        (overview, valueTuples) = await Task.Run(() =>
+        List<(byte[] Directory, IndexedFile File)> measuredFiles;
+        (overview, measuredFiles) = await Task.Run(() =>
             MeasureStorage(location.VaultStore.Root, imageRecords, indexedLengthsByPathFingerprint, keyLease.Bytes));
-        await IndexMeasurementsIfCurrentAsync(galleryStore, revision, valueTuples, keyLease.Bytes);
-        var storageOverview = overview with { IsIndexPending = indexPending, CatalogRevision = revision };
+        await IndexMeasurementsIfCurrentAsync(galleryStore, revision, measuredFiles, keyLease.Bytes);
+        var storageOverview = overview with { IsIndexPending = indexIsPending, CatalogRevision = revision };
         await galleryStore.SaveSettingsAsync(storageOverview, StorageOverview.SettingId, StorageOverview.SettingPurpose, keyLease.Bytes);
         var currentRevision = await galleryStore.ReadStorageRevisionAsync(keyLease.Bytes);
         return storageOverview with { IsStale = IsStaleAtRevision(storageOverview, currentRevision) };
@@ -129,7 +129,7 @@ internal sealed class MediaStorageIndex(
     {
         long imageBytes = 0;
         int imageFileCount = 0, missing = 0;
-        var valueTuples = new List<(byte[] Directory, IndexedFile File)>();
+        var measuredFiles = new List<(byte[] Directory, IndexedFile File)>();
         foreach (var path in imageRecords.Select(imageRecord => imageRecord.StoredPath).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
         {
             var targetPathFingerprint = DriveOperationProcessor.PathFingerprint(key, path);
@@ -138,12 +138,12 @@ internal sealed class MediaStorageIndex(
                 var measuredLength = StorageFileSystem.FileLength(path);
                 if (measuredLength is null) { missing++; continue; }
                 length = measuredLength.Value;
-                valueTuples.Add((DriveOperationProcessor.PathFingerprint(key, Path.GetDirectoryName(path)!), new IndexedFile(targetPathFingerprint, length)));
+                measuredFiles.Add((DriveOperationProcessor.PathFingerprint(key, Path.GetDirectoryName(path)!), new IndexedFile(targetPathFingerprint, length)));
             }
             imageFileCount++;
             imageBytes += length;
         }
-        return (imageFileCount, imageBytes, missing, valueTuples);
+        return (imageFileCount, imageBytes, missing, measuredFiles);
     }
 
     internal static async Task IndexMeasurementsIfCurrentAsync(

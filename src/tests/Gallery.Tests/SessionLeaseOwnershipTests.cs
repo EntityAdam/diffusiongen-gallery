@@ -70,7 +70,7 @@ public sealed class SessionLeaseOwnershipTests
         timeProvider.Advance(TimeSpan.FromSeconds(1));
         var atLimit = generation.HasExpired();
         var revokedBeforeCommand = generation.IsRevoked;
-        generation.Revoke(timedOut: true);
+        generation.Revoke(sessionHasTimedOut: true);
         var failure = Assert.Throws<VaultLockedException>(() => generation.Borrow());
 
         Assert.False(beforeLimit);

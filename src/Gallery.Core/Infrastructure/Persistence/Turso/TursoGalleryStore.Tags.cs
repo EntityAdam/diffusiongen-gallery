@@ -26,17 +26,17 @@ internal sealed partial class TursoGalleryStore
     {
         var existingImageRecords = await ReadBrowseRecordsAsync(dbConnection, dbTransaction,
             imageRecords.Select(imageRecord => imageRecord.Id).Distinct(StringComparer.Ordinal).ToArray(), CancellationToken.None);
-        var existingById = existingImageRecords.ToDictionary(record => record.Id, StringComparer.Ordinal);
+        var existingImageRecordsById = existingImageRecords.ToDictionary(record => record.Id, StringComparer.Ordinal);
         foreach (var record in imageRecords)
         {
             await WriteMediaRowAsync(dbConnection, dbTransaction, record, RecordWriteMode.Update);
             await UpsertMediaMetadataAsync(dbConnection, dbTransaction, record);
-            if (!existingById.TryGetValue(record.Id, out var existing)
+            if (!existingImageRecordsById.TryGetValue(record.Id, out var existing)
                 || !existing.Collections.SequenceEqual(record.Collections))
                 await ReplaceCollectionsAsync(dbConnection, dbTransaction, record);
             if (existing is null || existing.Generation != record.Generation)
                 await ReplaceGenerationAsync(dbConnection, dbTransaction, record);
-            existingById[record.Id] = record;
+            existingImageRecordsById[record.Id] = record;
         }
     }
 }

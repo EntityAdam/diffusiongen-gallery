@@ -15,7 +15,7 @@ internal static class DriveOperationProcessor
         return new(kind, targetPathFingerprint, imageId, payload);
     }
 
-    public static DriveOperationPayload Read(DriveOperation driveOperation, byte[] key)
+    public static DriveOperationPayload ReadDriveOperationPayload(DriveOperation driveOperation, byte[] key)
     {
         VaultEnvelopeValidator.Validate(driveOperation.Payload.AsSpan(), $"drive operation payload '{driveOperation.Sequence}'");
         return UnprotectPayload(driveOperation.Payload.AsSpan(), key, PayloadPurpose(driveOperation.Kind, driveOperation.Target.AsSpan()));

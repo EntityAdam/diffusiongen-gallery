@@ -16,12 +16,12 @@ internal sealed partial class TursoGalleryStore
         cancellationToken.ThrowIfCancellationRequested();
         using var dbTransaction = dbConnection.BeginTransaction();
         var revision = await ReadRevisionAsync(dbConnection);
-        var count = await CountInitialPageRecordsAsync(dbConnection, dbTransaction);
-        var catalogFitsOnOnePage = count <= pageSize;
+        var catalogRecordCount = await CountInitialPageRecordsAsync(dbConnection, dbTransaction);
+        var catalogFitsOnOnePage = catalogRecordCount <= pageSize;
         var imageRecords = await ReadInitialPageRecordsAsync(dbConnection, dbTransaction, pageSize, mode, catalogFitsOnOnePage, cancellationToken);
         dbTransaction.Commit();
         // This is an indexed query, not a hit in the legacy encrypted first-page cache.
-        return new GalleryCatalog(imageRecords, revision, count, catalogFitsOnOnePage, true, false);
+        return new GalleryCatalog(imageRecords, revision, catalogRecordCount, catalogFitsOnOnePage, true, false);
     }
 
     private static async Task<int> CountInitialPageRecordsAsync(DbConnection dbConnection, DbTransaction dbTransaction) =>

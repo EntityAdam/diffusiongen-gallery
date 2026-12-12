@@ -87,7 +87,7 @@ internal sealed class GalleryCatalogLoader(
 
     private static async Task<GalleryCatalog> ReadSnapshotAsync(IGalleryBrowseReader galleryBrowseReader, byte[] key, CancellationToken cancellationToken)
     {
-        using var activity = VaultOpenTelemetry.Source.StartActivity(GalleryLoadActivityName);
+        using var activity = VaultOpenTelemetry.ActivitySource.StartActivity(GalleryLoadActivityName);
         var started = VaultOpenTelemetry.Start(activity);
         try { return await galleryBrowseReader.ReadCatalogSnapshotAsync(key, cancellationToken); }
         finally { VaultOpenTelemetry.Record(activity, GalleryLoadElapsedMetricName, started); }
@@ -133,7 +133,7 @@ internal sealed class GalleryCatalogLoader(
 
     private async Task<List<ImageRecord>> LoadGalleryWithKeyAsync(IGalleryStore galleryStore, byte[] key, CancellationToken token)
     {
-        using var activity = VaultOpenTelemetry.Source.StartActivity(GalleryLoadActivityName);
+        using var activity = VaultOpenTelemetry.ActivitySource.StartActivity(GalleryLoadActivityName);
         var started = VaultOpenTelemetry.Start(activity);
         List<ImageRecord> records;
         try

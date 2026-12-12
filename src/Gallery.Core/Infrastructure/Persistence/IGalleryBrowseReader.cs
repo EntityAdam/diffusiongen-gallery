@@ -12,7 +12,7 @@ internal enum InitialPageMode
 internal interface IGalleryBrowseReader
 {
     Task<long> CountRecordsAsync(byte[] key, CancellationToken cancellationToken = default);
-    Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default);
+    Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken cancellationToken = default);
     Task<GalleryCatalog?> ReadInitialPageAsync(int pageSize, InitialPageMode mode, byte[] key, CancellationToken cancellationToken);
     Task<GalleryCatalog> ReadCatalogSnapshotAsync(byte[] key, CancellationToken cancellationToken);
     Task<List<ImageRecord>> ReadBrowseRecordsAsync(IEnumerable<string> ids, byte[] key, CancellationToken cancellationToken);

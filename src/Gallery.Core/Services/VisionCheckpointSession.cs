@@ -77,20 +77,20 @@ public sealed class VisionCheckpointSession
 
     public Task<int> DiscardFullDraftsAsync() => ReviewAsync(async () =>
     {
-        var count = 0;
+        var discardedFullDraftCount = 0;
         await UpdateAsync(visionCheckpoint =>
         {
             var transition = DiscardFullDrafts(visionCheckpoint);
-            count = transition.Count;
+            discardedFullDraftCount = transition.Count;
             return transition.Checkpoint;
         });
-        return count;
+        return discardedFullDraftCount;
     });
 
     private static (VisionCheckpoint Checkpoint, int Count) DiscardFullDrafts(VisionCheckpoint visionCheckpoint)
     {
-        var count = visionCheckpoint.Drafts.Count(visionDraft => !visionDraft.TagsOnly);
-        return (visionCheckpoint with { Drafts = [.. visionCheckpoint.Drafts.Where(visionDraft => visionDraft.TagsOnly)] }, count);
+        var discardedFullDraftCount = visionCheckpoint.Drafts.Count(visionDraft => !visionDraft.TagsOnly);
+        return (visionCheckpoint with { Drafts = [.. visionCheckpoint.Drafts.Where(visionDraft => visionDraft.TagsOnly)] }, discardedFullDraftCount);
     }
 
     public Task UpdateDraftTagsAsync(string previousName, string? name) =>

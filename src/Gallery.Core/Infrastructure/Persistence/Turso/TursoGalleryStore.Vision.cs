@@ -7,9 +7,9 @@ namespace Gallery.Core.Infrastructure.Persistence.Turso;
 
 internal sealed partial class TursoGalleryStore
 {
-    public Task<VisionAnalysis?> ReadVisionAnalysisAsync(string id, byte[] key) => ExecuteAsync(key, async dbConnection =>
+    public Task<VisionAnalysis?> ReadVisionAnalysisAsync(string imageId, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
-        var visionAnalysisJson = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM vision_analysis WHERE image_id=$id", null, ("$id", id));
+        var visionAnalysisJson = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM vision_analysis WHERE image_id=$id", null, ("$id", imageId));
         return visionAnalysisJson is null ? null : JsonSerializer.Deserialize<VisionAnalysis>(visionAnalysisJson);
     });
 
@@ -31,9 +31,9 @@ internal sealed partial class TursoGalleryStore
     }
 
     private static async Task UpsertVisionAnalysisAsync(DbConnection dbConnection, DbTransaction dbTransaction,
-        string id, VisionAnalysis visionAnalysis)
+        string imageId, VisionAnalysis visionAnalysis)
     {
         await NonQueryAsync(dbConnection, "INSERT INTO vision_analysis(image_id,payload) VALUES($id,$payload) ON CONFLICT(image_id) DO UPDATE SET payload=excluded.payload", dbTransaction,
-            ("$id", id), ("$payload", JsonSerializer.Serialize(visionAnalysis)));
+            ("$id", imageId), ("$payload", JsonSerializer.Serialize(visionAnalysis)));
     }
 }
