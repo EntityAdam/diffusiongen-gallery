@@ -1,4 +1,9 @@
 window.galleryViewer = {
+    attachComparison: function (slider) {
+        slider.addEventListener("input", () => {
+            slider.parentElement.style.setProperty("--split", slider.value + "%");
+        });
+    },
     celebrate: async function (element) {
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         const burst = side => {

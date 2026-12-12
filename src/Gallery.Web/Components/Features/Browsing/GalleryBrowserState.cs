@@ -112,6 +112,21 @@ public sealed class GalleryBrowserState : IDisposable
         if (!disposed && vault.IsUnlocked) QuickFilters = views.OrderBy(view => view.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    internal (ImageRecord A, ImageRecord B)? ComparisonPair
+    {
+        get
+        {
+            if (TrashActive || librarySelection.Count != 2) return null;
+            var bId = SelectionAnchor is not null && librarySelection.Contains(SelectionAnchor)
+                ? SelectionAnchor : librarySelection.Last();
+            var aId = librarySelection.First(id => id != bId);
+            if (!catalog.ImagesById.TryGetValue(aId, out var a) || !catalog.ImagesById.TryGetValue(bId, out var b)
+                || a.IsVideo || b.IsVideo || a.Width <= 0 || a.Height <= 0 || b.Width <= 0 || b.Height <= 0
+                || (long)a.Width * b.Height != (long)b.Width * a.Height) return null;
+            return (a, b);
+        }
+    }
+
     public void ClearSelection()
     {
         librarySelection.Clear();

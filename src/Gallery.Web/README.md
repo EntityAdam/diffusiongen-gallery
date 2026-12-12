@@ -273,7 +273,12 @@ The sidebar includes **Gallery**, **Change view**, **Filters**, **Organize**, **
 Collapse it to an icon rail when you need more space.
 
 **Change view**, between Gallery and Filters, opens a drawer with thumbnail size,
-grouping, sorting, and full-screen view.
+grouping, sorting, full-screen view, and **Compare**.
+
+Select exactly two still images with the same aspect ratio to enable **Compare**.
+Their resolutions can differ. Drag the vertical divider right to reveal more of
+the second image or left to reveal more of the first. You can also focus the
+slider and use the arrow keys. Press `Esc` to close and keep your selection.
 
 **Organize**, directly below Filters, opens a right-side drawer for moving selected
 media into collection sets and adding or removing tags.
