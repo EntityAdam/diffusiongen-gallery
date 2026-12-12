@@ -46,11 +46,11 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         }
     }
 
-    public async Task<long> ReadStorageRevisionAsync(byte[]? key = null)
+    public async Task<long> ReadStorageRevisionAsync(byte[]? key = null, CancellationToken cancellationToken = default)
     {
         await using var sqliteConnection = await OpenAsync();
         using var sqliteCommand = GalleryStoreCommandFactory.CreateReadStorageRevision(sqliteConnection);
-        return await ReadRequiredStorageRevisionAsync(sqliteCommand, CancellationToken.None);
+        return await ReadRequiredStorageRevisionAsync(sqliteCommand, cancellationToken);
     }
 
     private static async Task<long> ReadRequiredStorageRevisionAsync(SqliteCommand sqliteCommand, CancellationToken token)
@@ -158,13 +158,13 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         return Convert.ToInt64(await command.ExecuteScalarAsync(token));
     }
 
-    public async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key)
+    public async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default)
     {
         var activity = Activity.Current is { OperationName: GalleryLoadOperationName, IsAllDataRequested: true } load ? load : null;
         var openStarted = VaultOpenTelemetry.Start(activity);
         await using var sqliteConnection = await OpenAsync();
         VaultOpenTelemetry.Record(activity, "gallery.load.connection_open_ms", openStarted);
-        return await ReadImageRecordsAsync(sqliteConnection, key, activity);
+        return await ReadImageRecordsAsync(sqliteConnection, key, activity, token);
     }
 
     private static async Task<List<ImageRecord>> ReadImageRecordsAsync(SqliteConnection sqliteConnection, byte[] key, Activity? activity,
@@ -390,28 +390,29 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
     }
 
     // Caller holds Gate so backfill and ingestion cannot interleave in this process.
-    public Task BackfillFingerprintsAsync(byte[] key) =>
-        BackfillInTransactionAsync(key);
+    public Task BackfillFingerprintsAsync(byte[] key, CancellationToken cancellationToken = default) =>
+        BackfillInTransactionAsync(key, cancellationToken);
 
-    private async Task BackfillInTransactionAsync(byte[] key)
+    private async Task BackfillInTransactionAsync(byte[] key, CancellationToken token)
     {
         await using var sqliteConnection = await OpenAsync();
         using var sqliteTransaction = sqliteConnection.BeginTransaction();
-        var recordsMissingFingerprints = await ReadRecordsMissingFingerprintsAsync(sqliteConnection, sqliteTransaction);
+        var recordsMissingFingerprints = await ReadRecordsMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, token);
         if (Activity.Current is { OperationName: GalleryLoadOperationName } activity)
             activity.SetTag("gallery.load.backfill_fingerprint_count", recordsMissingFingerprints.Count);
-        await UpdateMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, recordsMissingFingerprints, key);
+        await UpdateMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, recordsMissingFingerprints, key, token);
         sqliteTransaction.Commit();
     }
 
     private static async Task<List<(string Id, byte[] Record)>> ReadRecordsMissingFingerprintsAsync(
         SqliteConnection sqliteConnection,
-        SqliteTransaction sqliteTransaction)
+        SqliteTransaction sqliteTransaction,
+        CancellationToken token)
     {
         using var sqliteCommand = GalleryStoreCommandFactory.CreateReadRecordsMissingFingerprints(sqliteConnection, sqliteTransaction);
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
+        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync(token);
         var recordsMissingFingerprints = new List<(string Id, byte[] Record)>();
-        while (await sqliteDataReader.ReadAsync())
+        while (await sqliteDataReader.ReadAsync(token))
             recordsMissingFingerprints.Add(MapImageRecord(sqliteDataReader));
         return recordsMissingFingerprints;
     }
@@ -420,7 +421,8 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         SqliteConnection sqliteConnection,
         SqliteTransaction sqliteTransaction,
         List<(string Id, byte[] Record)> recordsMissingFingerprints,
-        byte[] key)
+        byte[] key,
+        CancellationToken token)
     {
         string id;
         byte[] record;
@@ -430,7 +432,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
             record = imageRecord.Record;
             using var sqliteCommand = GalleryStoreCommandFactory.CreateUpdateFingerprint(
                 sqliteConnection, sqliteTransaction, id, EncodeContentFingerprint(key, DecodeRecord(id, record, key).Sha256));
-            await sqliteCommand.ExecuteNonQueryAsync();
+            await sqliteCommand.ExecuteNonQueryAsync(token);
         }
     }
 

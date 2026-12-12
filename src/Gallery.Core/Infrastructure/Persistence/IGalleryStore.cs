@@ -18,7 +18,7 @@ internal interface IGalleryStore : IGalleryBrowseReader, IGalleryMediaStoreReade
     Task InitializeAsync(byte[] key);
     Task PrepareForPublicationAsync(byte[] key);
     Task DeleteSettingsAsync(byte[] key, params string[] ids);
-    Task<long> ReadStorageRevisionAsync(byte[] key);
+    Task<long> ReadStorageRevisionAsync(byte[] key, CancellationToken cancellationToken = default);
     async Task<List<CatalogImportSource>> ReadImportSourcesAsync(byte[] key) => (await ReadRecordsAsync(key))
         .Select(record => new CatalogImportSource(record.Id, record.SourcePath, record.Sha256, record.OriginalBytes,
             record.OriginalDeletion)).ToList();

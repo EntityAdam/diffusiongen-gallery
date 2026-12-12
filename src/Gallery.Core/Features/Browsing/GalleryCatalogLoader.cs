@@ -24,51 +24,55 @@ internal sealed class GalleryCatalogLoader(
     public async Task<GalleryCatalog> LoadInitialPageAsync(int pageSize = 49, bool markedOnly = false, CancellationToken cancellationToken = default)
     {
         GalleryCatalogValidator.ValidatePageSize(pageSize);
-        var generation = vaultSession.AcquireUnlockedSession();
-        using var lease = generation.Borrow();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generation.RevocationToken);
-        cancellationToken = linked.Token;
-        var store = galleryLifetime.Current.GalleryStore;
-        try
+        return await ReadUnlockedAsync(async (store, _, key, token) =>
         {
-            var snapshot = await Task.Run(
-                () => ReadInitialSnapshotAsync(store, pageSize, markedOnly, lease.Bytes, cancellationToken), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (CanCompleteBrowseCatalog(snapshot))
-                snapshot = await Task.Run(() => CompleteBrowseCatalogAsync(store, snapshot, lease.Bytes, cancellationToken), cancellationToken);
-            return snapshot;
-        }
-        catch (Exception error) when (IsCanceledStorageFailure(error, cancellationToken)) { throw new OperationCanceledException(cancellationToken); }
+            var snapshot = await ReadInitialSnapshotAsync(store, pageSize, markedOnly, key, token);
+            token.ThrowIfCancellationRequested();
+            return CanCompleteBrowseCatalog(snapshot) ? await CompleteBrowseCatalogAsync(store, snapshot, key, token) : snapshot;
+        }, cancellationToken);
     }
 
-    public async Task<GalleryCatalog> LoadCatalogAsync(CancellationToken cancellationToken = default)
-    {
-        var generation = vaultSession.AcquireUnlockedSession();
-        using var lease = generation.Borrow();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generation.RevocationToken);
-        cancellationToken = linked.Token;
-        var store = galleryLifetime.Current.GalleryStore;
-        try
+    public async Task<GalleryCatalog> LoadCatalogAsync(CancellationToken cancellationToken = default) =>
+        await ReadUnlockedAsync(async (store, generation, key, token) =>
         {
-            var snapshot = await Task.Run(() => ReadSnapshotAsync(store, lease.Bytes, cancellationToken), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
+            var snapshot = await ReadSnapshotAsync(store, key, token);
+            token.ThrowIfCancellationRequested();
             if (generation.IsRevoked) throw new OperationCanceledException("The gallery session ended.");
-            if (snapshot.IsCurrent)
-                snapshot = await Task.Run(() => CompleteBrowseCatalogAsync(store, snapshot, lease.Bytes, cancellationToken), cancellationToken);
-            return snapshot;
-        }
-        catch (Exception error) when (IsCanceledStorageFailure(error, cancellationToken)) { throw new OperationCanceledException(cancellationToken); }
-    }
+            return snapshot.IsCurrent ? await CompleteBrowseCatalogAsync(store, snapshot, key, token) : snapshot;
+        }, cancellationToken);
 
     public async Task<List<ImageRecord>> ReloadRecordsAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default)
     {
         var capturedIds = ids.ToArray();
+        return await ReadUnlockedAsync((store, _, key, token) => store.ReadBrowseRecordsAsync(capturedIds, key, token),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs one catalog read with a leased key and a token that also observes vault lock. Storage failures caused by that
+    /// cancellation surface as <see cref="OperationCanceledException"/> so every entry point reports cancellation alike.
+    /// </summary>
+    /// <remarks>
+    /// No <c>Task.Run</c>: the store dispatches its blocking driver work to dedicated catalog threads
+    /// (<see cref="DatabaseThreadScheduler"/>), so awaiting it here does not block the caller's thread.
+    /// </remarks>
+    private async Task<T> ReadUnlockedAsync<T>(Func<IGalleryStore, UnlockedVaultSession, byte[], CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
         var generation = vaultSession.AcquireUnlockedSession();
         using var lease = generation.Borrow();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generation.RevocationToken);
-        cancellationToken = linked.Token;
-        IGalleryBrowseReader reader = galleryLifetime.Current.GalleryStore;
-        return await Task.Run(() => reader.ReadBrowseRecordsAsync(capturedIds, lease.Bytes, cancellationToken), cancellationToken);
+        var token = linked.Token;
+        try
+        {
+            var store = galleryLifetime.Current.GalleryStore;
+            return await DatabaseThreadScheduler.Shared.RunAsync(
+                () => read(store, generation, lease.Bytes, token), token);
+        }
+        catch (Exception error) when (IsCanceledStorageFailure(error, token))
+        {
+            throw new OperationCanceledException("The operation was canceled.", error, token);
+        }
     }
 
     private static async Task<GalleryCatalog> ReadInitialSnapshotAsync(
@@ -91,72 +95,68 @@ internal sealed class GalleryCatalogLoader(
 
     private async Task<GalleryCatalog> CompleteBrowseCatalogAsync(IGalleryStore store, GalleryCatalog snapshot, byte[] key, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
         // Normal catalogs take only the empty backfill/index checks. Legacy backfills retain the existing behavior.
         await store.Gate.WaitAsync(token);
         try
         {
-            if (await store.ReadStorageRevisionAsync(key) != snapshot.Revision) return snapshot with { IsCurrent = false };
-            await store.BackfillFingerprintsAsync(key);
+            if (await store.ReadStorageRevisionAsync(key, token) != snapshot.Revision) return snapshot with { IsCurrent = false };
+            await store.BackfillFingerprintsAsync(key, token);
             snapshot = await BackfillGenerationAsync(store, snapshot, key, token);
         }
         finally { store.Gate.Release(); }
-        token.ThrowIfCancellationRequested();
-        await mediaStorageIndex.ScheduleAsync(snapshot.Records, key);
+        await mediaStorageIndex.ScheduleAsync(snapshot.Records, key, token);
+        // Observing a previous drive failure only awaits that run; it is not cancellable work.
         await driveQueue.StartAfterObservingPreviousFailureAsync();
         token.ThrowIfCancellationRequested();
         return snapshot;
     }
 
     /// <summary>Counts catalog entries without reading or decoding media records.</summary>
-    public async Task<long> CountRecordsAsync(CancellationToken cancellationToken = default)
-    {
-        var generation = vaultSession.AcquireUnlockedSession();
-        using var key = generation.Borrow();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generation.RevocationToken);
-        IGalleryBrowseReader reader = galleryLifetime.Current.GalleryStore;
-        var count = await reader.CountRecordsAsync(key.Bytes, linked.Token);
-        linked.Token.ThrowIfCancellationRequested();
-        return count;
-    }
+    public async Task<long> CountRecordsAsync(CancellationToken cancellationToken = default) =>
+        await ReadUnlockedAsync(async (store, _, key, token) =>
+        {
+            var count = await store.CountRecordsAsync(key, token);
+            token.ThrowIfCancellationRequested();
+            return count;
+        }, cancellationToken);
 
-    public async Task<List<ImageRecord>> ListAsync()
-    {
-        using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        IGalleryBrowseReader reader = galleryLifetime.Current.GalleryStore;
-        return await reader.ReadRecordsAsync(key.Bytes);
-    }
+    public async Task<List<ImageRecord>> ListAsync(CancellationToken cancellationToken = default) =>
+        await ReadUnlockedAsync(async (store, _, key, token) =>
+        {
+            var records = await store.ReadRecordsAsync(key, token);
+            token.ThrowIfCancellationRequested();
+            return records;
+        }, cancellationToken);
 
-    public async Task<List<ImageRecord>> LoadAsync()
-    {
-        using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        return await LoadGalleryWithKeyAsync(galleryLifetime.Current.GalleryStore, key.Bytes);
-    }
+    public async Task<List<ImageRecord>> LoadAsync(CancellationToken cancellationToken = default) =>
+        await ReadUnlockedAsync((store, _, key, token) => LoadGalleryWithKeyAsync(store, key, token), cancellationToken);
 
-    private async Task<List<ImageRecord>> LoadGalleryWithKeyAsync(IGalleryStore store, byte[] key)
+    private async Task<List<ImageRecord>> LoadGalleryWithKeyAsync(IGalleryStore store, byte[] key, CancellationToken token)
     {
         using var activity = VaultOpenTelemetry.Source.StartActivity(GalleryLoadActivityName);
         var started = VaultOpenTelemetry.Start(activity);
         List<ImageRecord> records;
         try
         {
-            await store.Gate.WaitAsync();
+            await store.Gate.WaitAsync(token);
             VaultOpenTelemetry.Record(activity, "gallery.load.gate_wait_ms", started);
             try
             {
-                var revision = await store.ReadStorageRevisionAsync(key);
-                records = await store.ReadRecordsAsync(key);
+                var revision = await store.ReadStorageRevisionAsync(key, token);
+                records = await store.ReadRecordsAsync(key, token);
+                token.ThrowIfCancellationRequested();
                 var backfillStarted = VaultOpenTelemetry.Start(activity);
-                await store.BackfillFingerprintsAsync(key);
+                await store.BackfillFingerprintsAsync(key, token);
                 VaultOpenTelemetry.Record(activity, "gallery.load.backfill_fingerprint_ms", backfillStarted);
                 backfillStarted = VaultOpenTelemetry.Start(activity);
                 var snapshot = new GalleryCatalog(records, revision, records.Count, IsComplete: true, IsCurrent: true, CacheHit: false);
-                records = (await BackfillGenerationAsync(store, snapshot, key, CancellationToken.None)).Records;
+                records = (await BackfillGenerationAsync(store, snapshot, key, token)).Records;
                 VaultOpenTelemetry.Record(activity, "gallery.load.backfill_generation_ms", backfillStarted);
             }
             finally { store.Gate.Release(); }
             var scheduleStarted = VaultOpenTelemetry.Start(activity);
-            await mediaStorageIndex.ScheduleAsync(records, key);
+            await mediaStorageIndex.ScheduleAsync(records, key, token);
+            token.ThrowIfCancellationRequested();
             VaultOpenTelemetry.Record(activity, "gallery.load.schedule_media_index_ms", scheduleStarted);
             driveQueue.Start();
             return records;

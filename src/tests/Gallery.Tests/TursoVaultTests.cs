@@ -185,6 +185,32 @@ public sealed class TursoVaultTests
     }
 
     [Fact]
+    public async Task Cancellation_cancels_a_dispatched_full_record_read_while_waiting_for_the_database_gate()
+    {
+        using var fixture = new StoreFixture();
+        await fixture.Store.InitializeAsync(fixture.Key);
+        var databaseGate = (SemaphoreSlim)typeof(TursoGalleryStore)
+            .GetField("databaseGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Store)!;
+        await databaseGate.WaitAsync();
+        using var cancellation = new CancellationTokenSource();
+        var scheduler = new DatabaseThreadScheduler(1, TimeSpan.FromSeconds(5));
+        var store = new DedicatedThreadGalleryStore(fixture.Store, scheduler);
+        try
+        {
+            var read = store.ReadRecordsAsync(fixture.Key, cancellation.Token);
+            await scheduler.RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(read.IsCompleted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            databaseGate.Release();
+        }
+    }
+
+    [Fact]
     public async Task Missing_media_and_thumbnail_failures_include_query_shape_context()
     {
         using var fixture = new StoreFixture();
@@ -274,10 +300,12 @@ public sealed class TursoVaultTests
     {
         await using var sqlite = new VaultFixture(CatalogBackend.Sqlite);
         await sqlite.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        Assert.IsType<GalleryStore>(new GalleryStoreFactory(CatalogBackend.Turso).Create(sqlite.VaultRoot));
+        Assert.IsType<GalleryStore>(Assert.IsType<DedicatedThreadGalleryStore>(
+            new GalleryStoreFactory(CatalogBackend.Turso).Create(sqlite.VaultRoot)).Inner);
         await using var turso = new VaultFixture(CatalogBackend.Turso);
         await turso.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        Assert.IsType<TursoGalleryStore>(new GalleryStoreFactory(CatalogBackend.Sqlite).Create(turso.VaultRoot));
+        Assert.IsType<TursoGalleryStore>(Assert.IsType<DedicatedThreadGalleryStore>(
+            new GalleryStoreFactory(CatalogBackend.Sqlite).Create(turso.VaultRoot)).Inner);
         using var header = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(turso.VaultRoot, "vault.json")));
         Assert.Equal(2, header.RootElement.GetProperty("Version").GetInt32());
         Assert.Equal("turso-v1", header.RootElement.GetProperty("CatalogFormat").GetString());

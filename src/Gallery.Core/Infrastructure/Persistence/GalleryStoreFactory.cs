@@ -22,10 +22,10 @@ internal sealed class GalleryStoreFactory(CatalogBackend newCatalogBackend = Cat
     public IGalleryStore Create(string vaultRoot, CatalogBackend backend) =>
         CreateForDatabase(Path.Combine(vaultRoot, CatalogFileName), backend);
 
-    public IGalleryStore CreateForDatabase(string databasePath, CatalogBackend backend) => backend switch
+    public IGalleryStore CreateForDatabase(string databasePath, CatalogBackend backend) => new DedicatedThreadGalleryStore(backend switch
     {
         CatalogBackend.Sqlite => new GalleryStore(databasePath),
         CatalogBackend.Turso => new TursoGalleryStore(databasePath),
         _ => throw new InvalidOperationException("Unsupported catalog storage adapter.")
-    };
+    });
 }

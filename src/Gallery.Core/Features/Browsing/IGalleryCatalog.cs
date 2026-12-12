@@ -9,8 +9,8 @@ public interface IGalleryCatalog
     Task<GalleryCatalog> LoadCatalogAsync(CancellationToken cancellationToken = default);
     Task<List<ImageRecord>> ReloadRecordsAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default);
     Task<long> CountRecordsAsync(CancellationToken cancellationToken = default);
-    Task<List<ImageRecord>> ListAsync();
-    Task<List<ImageRecord>> LoadAsync();
+    Task<List<ImageRecord>> ListAsync(CancellationToken cancellationToken = default);
+    Task<List<ImageRecord>> LoadAsync(CancellationToken cancellationToken = default);
     List<ImageRecord> Filter(IEnumerable<ImageRecord> records, GalleryFilter filter,
         IReadOnlySet<string>? awaitingApprovalIds = null);
     List<PromptGroup> GroupByPrompt(IEnumerable<ImageRecord> records);
