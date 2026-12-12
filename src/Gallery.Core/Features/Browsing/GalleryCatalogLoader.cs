@@ -65,7 +65,9 @@ internal sealed class GalleryCatalogLoader(
         var token = linked.Token;
         try
         {
-            return await read(galleryLifetime.Current.GalleryStore, generation, lease.Bytes, token);
+            var store = galleryLifetime.Current.GalleryStore;
+            return await DatabaseThreadScheduler.Shared.RunAsync(
+                () => read(store, generation, lease.Bytes, token), token);
         }
         catch (Exception error) when (IsCanceledStorageFailure(error, token))
         {
