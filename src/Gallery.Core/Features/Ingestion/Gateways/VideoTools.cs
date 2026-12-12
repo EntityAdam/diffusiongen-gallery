@@ -16,7 +16,7 @@ internal sealed class VideoTools
     private const string FfmpegExecutable = "ffmpeg";
     private const string FfprobeExecutable = "ffprobe";
     private const string InvalidProbeValueFormat = "ffprobe returned an invalid {0} value '{1}'.";
-    private const long MaxFrameBytes = 256L * 1024 * 1024;
+    private const long MaxStandardOutputBytes = 256L * 1024 * 1024;
     private const int MaxStandardErrorCharacters = 4096;
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(60);
 
@@ -130,20 +130,20 @@ internal sealed class VideoTools
         return null;
     }
 
-    private static bool IsPlayableVideoStream(JsonElement stream) =>
-        ReadString(stream, "codec_type") == "video" && !IsAttachedPicture(stream);
+    private static bool IsPlayableVideoStream(JsonElement jsonElement) =>
+        ReadString(jsonElement, "codec_type") == "video" && !IsAttachedPicture(jsonElement);
 
-    private static int ReadStreamIndex(JsonElement index) =>
-        index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out int parsed) && parsed >= 0
-            ? parsed
+    private static int ReadStreamIndex(JsonElement jsonElement) =>
+        jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetInt32(out int streamIndex) && streamIndex >= 0
+            ? streamIndex
             : throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
-                InvalidProbeValueFormat, "index", index.GetRawText()));
+                InvalidProbeValueFormat, "index", jsonElement.GetRawText()));
 
     private static bool IsAttachedPicture(JsonElement stream) =>
         stream.TryGetProperty("disposition", out JsonElement disposition)
-        && disposition.TryGetProperty("attached_pic", out JsonElement attachedPicture)
-        && attachedPicture.ValueKind == JsonValueKind.Number
-        && attachedPicture.GetInt32() == 1;
+        && disposition.TryGetProperty("attached_pic", out JsonElement attachedPictureIndicator)
+        && attachedPictureIndicator.ValueKind == JsonValueKind.Number
+        && attachedPictureIndicator.GetInt32() == 1;
 
     private static FormatMetadata ReadFormatMetadata(JsonElement root)
     {
@@ -164,11 +164,11 @@ internal sealed class VideoTools
             throw new InvalidOperationException($"ffprobe returned invalid format tags '{formatTags.GetRawText()}'.");
 
         var tags = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
-        foreach (JsonProperty tag in formatTags.EnumerateObject())
+        foreach (JsonProperty jsonProperty in formatTags.EnumerateObject())
         {
-            if (tag.Value.ValueKind != JsonValueKind.String)
-                throw new InvalidOperationException($"ffprobe returned an invalid tag value '{tag.Value.GetRawText()}' for '{tag.Name}'.");
-            tags.Add(new(tag.Name, tag.Value.GetString()!));
+            if (jsonProperty.Value.ValueKind != JsonValueKind.String)
+                throw new InvalidOperationException($"ffprobe returned an invalid tag value '{jsonProperty.Value.GetRawText()}' for '{jsonProperty.Name}'.");
+            tags.Add(new(jsonProperty.Name, jsonProperty.Value.GetString()!));
         }
         return tags.ToImmutable();
     }
@@ -230,9 +230,9 @@ internal sealed class VideoTools
             return Process.Start(processStartInfo)
                 ?? throw new InvalidOperationException($"Could not start {executableName}.");
         }
-        catch (Win32Exception exception)
+        catch (Win32Exception win32Exception)
         {
-            throw new InvalidOperationException($"Could not start {executableName}.", exception);
+            throw new InvalidOperationException($"Could not start {executableName}.", win32Exception);
         }
     }
 
@@ -255,9 +255,9 @@ internal sealed class VideoTools
             standardOutput = await ReadProcessResultAsync(process, executableName,
                 processExitTask!, standardOutputTask!, standardErrorTask!);
         }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException operationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            failure = new InvalidOperationException($"{executableName} timed out reading the video.", exception);
+            failure = new InvalidOperationException($"{executableName} timed out reading the video.", operationCanceledException);
         }
         catch (Exception exception)
         {
@@ -325,13 +325,13 @@ internal sealed class VideoTools
         await processExitTask;
     }
 
-    private static async Task StopProcessAsync(Process process, Task? processExitTask)
+    private static async Task StopProcessAsync(Process process, Task? task)
     {
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);
         }
-        if (processExitTask is not null) await process.WaitForExitAsync();
+        if (task is not null) await process.WaitForExitAsync();
     }
 
     private static async Task<List<Exception>> ObserveDrainFailuresAsync(Task<byte[]>? standardOutputTask,
@@ -360,10 +360,10 @@ internal sealed class VideoTools
         return new($"{executableName} could not read the video{(detail is null ? "." : $": {detail}")}");
     }
 
-    private static async Task<Exception?> ObserveFailureAsync(Task? operation)
+    private static async Task<Exception?> ObserveFailureAsync(Task? task)
     {
-        if (operation is null) return null;
-        try { await operation; return null; }
+        if (task is null) return null;
+        try { await task; return null; }
         catch (Exception exception) { return exception; }
     }
 
@@ -371,12 +371,12 @@ internal sealed class VideoTools
     {
         using var memoryStream = new MemoryStream();
         var chunkBytes = new byte[81920];
-        int read;
-        while ((read = await stream.ReadAsync(chunkBytes, cancellationToken)) > 0)
+        int bytesRead;
+        while ((bytesRead = await stream.ReadAsync(chunkBytes, cancellationToken)) > 0)
         {
-            if (read > MaxFrameBytes - memoryStream.Length)
+            if (bytesRead > MaxStandardOutputBytes - memoryStream.Length)
                 throw new InvalidOperationException("ffmpeg output exceeded the size limit.");
-            memoryStream.Write(chunkBytes, 0, read);
+            memoryStream.Write(chunkBytes, 0, bytesRead);
         }
         return memoryStream.ToArray();
     }
@@ -384,20 +384,20 @@ internal sealed class VideoTools
     internal static async Task<string> ReadBoundedStandardErrorAsync(TextReader textReader, CancellationToken cancellationToken)
     {
         var stringBuilder = new StringBuilder(MaxStandardErrorCharacters);
-        var chunk = new char[4096];
-        int read;
-        while ((read = await textReader.ReadAsync(chunk, cancellationToken)) > 0)
+        var chunkCharacters = new char[4096];
+        int charactersRead;
+        while ((charactersRead = await textReader.ReadAsync(chunkCharacters, cancellationToken)) > 0)
         {
-            if (read >= MaxStandardErrorCharacters)
+            if (charactersRead >= MaxStandardErrorCharacters)
             {
                 stringBuilder.Clear();
-                stringBuilder.Append(chunk, read - MaxStandardErrorCharacters, MaxStandardErrorCharacters);
+                stringBuilder.Append(chunkCharacters, charactersRead - MaxStandardErrorCharacters, MaxStandardErrorCharacters);
             }
             else
             {
-                int excess = stringBuilder.Length + read - MaxStandardErrorCharacters;
+                int excess = stringBuilder.Length + charactersRead - MaxStandardErrorCharacters;
                 if (excess > 0) stringBuilder.Remove(0, excess);
-                stringBuilder.Append(chunk, 0, read);
+                stringBuilder.Append(chunkCharacters, 0, charactersRead);
             }
         }
         return stringBuilder.ToString();

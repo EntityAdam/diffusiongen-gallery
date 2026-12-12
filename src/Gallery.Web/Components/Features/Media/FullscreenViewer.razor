@@ -354,7 +354,7 @@
 
     private async Task CollectionMovedAsync(CollectionMutation result)
     {
-        OrganizationHistory.Record(result.Undo);
+        OrganizationHistory.Record(result.UndoState);
         await ApplyCollectionMutationAsync(result);
         quickEdit = null;
     }

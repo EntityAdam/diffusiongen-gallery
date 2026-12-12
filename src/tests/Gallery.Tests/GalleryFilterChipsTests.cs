@@ -14,7 +14,7 @@ public sealed class GalleryFilterChipsTests
         var filter = new GalleryFilter
         {
             Search = "forest", Prompt = "exact prompt", DiffusionModel = "diffusion", Collection = "collection",
-            Tag = "cat, dog", Folder = "folder", IncludesUnorganizedOnly = true, MinRating = 4,
+            CommaSeparatedTagNames = "cat, dog", Folder = "folder", IncludesUnorganizedOnly = true, MinRating = 4,
             IncludesFavoritesOnly = true, Review = "pending", Deletion = "marked", Media = "video",
             Orientation = "portrait", MinWidth = 1024, MinHeight = 512, Analysis = GalleryFilter.AwaitingApproval,
             Model = "vision", Vision = new() { Subject = "person", Relationship = "holds", Object = "book", Attribute = "color", Value = "blue" },
@@ -36,10 +36,10 @@ public sealed class GalleryFilterChipsTests
     [Fact]
     public void RemovingATag_LeavesOtherTagsAndMatchesCaseInsensitively()
     {
-        var filter = new GalleryFilter { Tag = "cat, CAT, dog, big cat", Search = "portrait" };
+        var filter = new GalleryFilter { CommaSeparatedTagNames = "cat, CAT, dog, big cat", Search = "portrait" };
         Assert.Equal(3, GalleryFilterChips.Create(filter).Count(chip => chip.Key.StartsWith("tag:")));
         var removed = GalleryFilterChips.Remove(filter, "tag:CAT");
-        Assert.Equal("dog, big cat", removed.Tag);
+        Assert.Equal("dog, big cat", removed.CommaSeparatedTagNames);
         Assert.Equal("portrait", removed.Search);
     }
 }

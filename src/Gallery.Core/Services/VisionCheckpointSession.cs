@@ -12,10 +12,10 @@ public sealed class VisionCheckpointSession
     public CancellationToken RevocationToken { get; }
     public VisionCheckpoint State { get; private set; }
 
-    internal VisionCheckpointSession(VisionCheckpoint state, CancellationToken revocationToken,
+    internal VisionCheckpointSession(VisionCheckpoint visionCheckpoint, CancellationToken revocationToken,
         Func<VisionCheckpoint, Task> save, Func<VisionDraft, VisionCheckpoint, Task<ImageRecord>> approve)
     {
-        State = state;
+        State = visionCheckpoint;
         RevocationToken = revocationToken;
         this.save = save;
         this.approve = approve;
@@ -27,25 +27,25 @@ public sealed class VisionCheckpointSession
         try
         {
             RevocationToken.ThrowIfCancellationRequested();
-            var next = update(State);
-            await save(next);
+            var visionCheckpoint = update(State);
+            await save(visionCheckpoint);
             RevocationToken.ThrowIfCancellationRequested();
-            State = next;
+            State = visionCheckpoint;
         }
         finally { gate.Release(); }
     }
 
-    public Task StageAsync(VisionDraft draft) => UpdateAsync(state => StageDraftAndDequeue(state, draft));
+    public Task StageAsync(VisionDraft visionDraft) => UpdateAsync(visionCheckpoint => StageDraftAndDequeue(visionCheckpoint, visionDraft));
 
-    private static VisionCheckpoint StageDraftAndDequeue(VisionCheckpoint state, VisionDraft draft) => state with
+    private static VisionCheckpoint StageDraftAndDequeue(VisionCheckpoint visionCheckpoint, VisionDraft visionDraft) => visionCheckpoint with
     {
-        Drafts = [.. state.Drafts.Where(item => item.Id != draft.Id || item.TagsOnly != draft.TagsOnly), draft],
-        Queue = [.. state.Queue.Where(item => item.Id != draft.Id || item.TagsOnly != draft.TagsOnly)]
+        Drafts = [.. visionCheckpoint.Drafts.Where(item => item.Id != visionDraft.Id || item.TagsOnly != visionDraft.TagsOnly), visionDraft],
+        Queue = [.. visionCheckpoint.Queue.Where(item => item.Id != visionDraft.Id || item.TagsOnly != visionDraft.TagsOnly)]
     };
 
-    public Task DismissAsync(string id, bool tagsOnly = false) => UpdateAsync(state => state with
+    public Task DismissAsync(string id, bool tagsOnly = false) => UpdateAsync(visionCheckpoint => visionCheckpoint with
     {
-        Drafts = [.. state.Drafts.Where(item => item.Id != id || item.TagsOnly != tagsOnly)]
+        Drafts = [.. visionCheckpoint.Drafts.Where(visionDraft => visionDraft.Id != id || visionDraft.TagsOnly != tagsOnly)]
     });
 
     public Task<ImageRecord?> ApproveDraftAsync(VisionDraft expected) => ReviewAsync<ImageRecord?>(async () =>
@@ -59,48 +59,48 @@ public sealed class VisionCheckpointSession
             if (draft != expected)
                 throw new InvalidOperationException("This suggestion changed. Refresh it before accepting.");
 
-            var next = State with { Drafts = [.. State.Drafts.Where(item => item != draft)] };
-            var approved = await approve(draft, next);
+            var visionCheckpoint = State with { Drafts = [.. State.Drafts.Where(item => item != draft)] };
+            var imageRecord = await approve(draft, visionCheckpoint);
             RevocationToken.ThrowIfCancellationRequested();
-            State = next;
-            return approved;
+            State = visionCheckpoint;
+            return imageRecord;
         }
         finally { gate.Release(); }
     });
 
-    public Task<bool> DismissDraftAsync(VisionDraft expected) => ReviewAsync(async () =>
+    public Task<bool> DismissDraftAsync(VisionDraft visionDraft) => ReviewAsync(async () =>
     {
-        if (!State.Drafts.Contains(expected)) return false;
-        await RemoveDraftAsync(expected);
+        if (!State.Drafts.Contains(visionDraft)) return false;
+        await RemoveDraftAsync(visionDraft);
         return true;
     });
 
     public Task<int> DiscardFullDraftsAsync() => ReviewAsync(async () =>
     {
-        var count = 0;
-        await UpdateAsync(state =>
+        var discardedFullDraftCount = 0;
+        await UpdateAsync(visionCheckpoint =>
         {
-            var transition = DiscardFullDrafts(state);
-            count = transition.Count;
+            var transition = DiscardFullDrafts(visionCheckpoint);
+            discardedFullDraftCount = transition.Count;
             return transition.Checkpoint;
         });
-        return count;
+        return discardedFullDraftCount;
     });
 
-    private static (VisionCheckpoint Checkpoint, int Count) DiscardFullDrafts(VisionCheckpoint state)
+    private static (VisionCheckpoint Checkpoint, int Count) DiscardFullDrafts(VisionCheckpoint visionCheckpoint)
     {
-        var count = state.Drafts.Count(draft => !draft.TagsOnly);
-        return (state with { Drafts = [.. state.Drafts.Where(draft => draft.TagsOnly)] }, count);
+        var discardedFullDraftCount = visionCheckpoint.Drafts.Count(visionDraft => !visionDraft.TagsOnly);
+        return (visionCheckpoint with { Drafts = [.. visionCheckpoint.Drafts.Where(visionDraft => visionDraft.TagsOnly)] }, discardedFullDraftCount);
     }
 
     public Task UpdateDraftTagsAsync(string previousName, string? name) =>
-        UpdateAsync(state => RewriteDraftTags(state, previousName, name));
+        UpdateAsync(visionCheckpoint => RewriteDraftTags(visionCheckpoint, previousName, name));
 
-    private static VisionCheckpoint RewriteDraftTags(VisionCheckpoint state, string previousName, string? name) =>
-        state with { Drafts = [.. state.Drafts.Select(draft => RewriteDraftTags(draft, previousName, name))] };
+    private static VisionCheckpoint RewriteDraftTags(VisionCheckpoint visionCheckpoint, string previousName, string? name) =>
+        visionCheckpoint with { Drafts = [.. visionCheckpoint.Drafts.Select(visionDraft => RewriteDraftTags(visionDraft, previousName, name))] };
 
-    private static VisionDraft RewriteDraftTags(VisionDraft draft, string previousName, string? name) =>
-        draft with { Tags = RewriteTags(draft.Tags, previousName, name) };
+    private static VisionDraft RewriteDraftTags(VisionDraft visionDraft, string previousName, string? name) =>
+        visionDraft with { Tags = RewriteTags(visionDraft.Tags, previousName, name) };
 
     private static string RewriteTags(string tags, string previousName, string? name) =>
         string.Join(", ", tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -108,9 +108,9 @@ public sealed class VisionCheckpointSession
             .Where(tag => tag is not null)
             .Distinct(StringComparer.OrdinalIgnoreCase));
 
-    private Task RemoveDraftAsync(VisionDraft draft) => UpdateAsync(state => state with
+    private Task RemoveDraftAsync(VisionDraft visionDraft) => UpdateAsync(visionCheckpoint => visionCheckpoint with
     {
-        Drafts = [.. state.Drafts.Where(item => item != draft)]
+        Drafts = [.. visionCheckpoint.Drafts.Where(item => item != visionDraft)]
     });
 
     private async Task<T> ReviewAsync<T>(Func<Task<T>> review)

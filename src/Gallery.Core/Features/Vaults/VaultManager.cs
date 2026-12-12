@@ -13,13 +13,13 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
         string passphrase,
         string confirmation,
         string? name,
-        MediaStorageOptions? storageOptions)
+        MediaStorageOptions? mediaStorageOptions)
     {
         ValidateCredentialConfirmation(passphrase, confirmation);
         ValidatePassphrase(passphrase);
         var galleryName = NormalizeGalleryName(name ?? VaultStore.DefaultGalleryName);
-        if (storageOptions is not null)
-            storageOptions = GallerySettings.NormalizeMediaStorageOptions(storageOptions);
+        if (mediaStorageOptions is not null)
+            mediaStorageOptions = GallerySettings.NormalizeMediaStorageOptions(mediaStorageOptions);
 
         await galleryLifetime.Gate.WaitAsync();
         try
@@ -29,7 +29,7 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
             EnsureCheckout();
             VaultCreationPublication.RecoverInterruptedCreation(vaultRoot);
             EnsureVaultDoesNotExist(vaultRoot);
-            return await CreateAndPublishVaultAsync(vaultRoot, passphrase, galleryName, storageOptions);
+            return await CreateAndPublishVaultAsync(vaultRoot, passphrase, galleryName, mediaStorageOptions);
         }
         finally { galleryLifetime.Gate.Release(); }
     }
@@ -59,21 +59,21 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
         string vaultRoot,
         string passphrase,
         string galleryName,
-        MediaStorageOptions? storageOptions)
+        MediaStorageOptions? mediaStorageOptions)
     {
         var staging = VaultCreationPublication.CreateStagingDirectory(vaultRoot);
         byte[]? createdKey = null;
         try
         {
-            var stagedVaultStore = new VaultStore(staging);
-            var createdVault = await stagedVaultStore.CreateVaultAsync(passphrase, galleryName, galleryLifetime.StoreFactory.NewCatalogBackend);
+            var vaultStore = new VaultStore(staging);
+            var createdVault = await vaultStore.CreateVaultAsync(passphrase, galleryName, galleryLifetime.StoreFactory.NewCatalogBackend);
             createdKey = createdVault.Key;
-            await InitializeStagedCatalogAsync(staging, storageOptions, createdKey);
+            await InitializeStagedCatalogAsync(staging, mediaStorageOptions, createdKey);
             EnsureActive();
             SaveVaultHistory(vaultRoot);
             vaultSession.PublishUnlock(createdKey, () =>
             {
-                VaultCreationPublication.Prepare(staging, vaultRoot);
+                VaultCreationPublication.PublishCreationReceipt(staging, vaultRoot);
                 var catalogPath = Path.Combine(vaultRoot, GalleryStoreFactory.CatalogFileName);
                 try
                 {
@@ -114,12 +114,12 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
     }
 
     private async Task InitializeStagedCatalogAsync(
-        string staging, MediaStorageOptions? storageOptions, byte[] createdKey)
+        string staging, MediaStorageOptions? mediaStorageOptions, byte[] createdKey)
     {
         var stagedStore = galleryLifetime.StoreFactory.Create(staging);
         await stagedStore.InitializeAsync(createdKey);
-        if (storageOptions is not null)
-            await stagedStore.SaveSettingsAsync(storageOptions, MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose, createdKey);
+        if (mediaStorageOptions is not null)
+            await stagedStore.SaveSettingsAsync(mediaStorageOptions, MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose, createdKey);
         await stagedStore.PrepareForPublicationAsync(createdKey);
     }
 
@@ -133,7 +133,7 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
     }
 
     private void EnsureActive() =>
-        ObjectDisposedException.ThrowIf(galleryLifetime.IsDisposed, galleryLifetime);
+        ObjectDisposedException.ThrowIf(galleryLifetime.HasStartedDisposal, galleryLifetime);
 
     private void EnsureCheckout() => galleryLifetime.EnsureCheckout();
 

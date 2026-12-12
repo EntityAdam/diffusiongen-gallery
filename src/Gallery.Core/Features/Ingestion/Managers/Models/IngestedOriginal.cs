@@ -16,4 +16,4 @@ public sealed record IngestedOriginal(string Id, string Name, string SourcePath,
     public OriginalSourceDeletion? OriginalDeletion { get; init; }
 }
 
-public sealed record OriginalDeletionResult(IngestedOriginal Original, string? Error);
+public sealed record OriginalDeletionResult(IngestedOriginal IngestedOriginal, string? Error);

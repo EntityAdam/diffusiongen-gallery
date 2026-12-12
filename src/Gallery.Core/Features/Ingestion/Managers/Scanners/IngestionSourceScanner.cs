@@ -39,39 +39,39 @@ internal static class IngestionSourceScanner
 
     public static IEnumerable<string> DiscoverMediaPaths(string folder, FolderSearchScope searchScope)
     {
-        var options = new EnumerationOptions
+        var enumerationOptions = new EnumerationOptions
         {
             RecurseSubdirectories = searchScope == FolderSearchScope.Descendants,
             IgnoreInaccessible = false,
             AttributesToSkip = FileAttributes.ReparsePoint
         };
-        return Directory.EnumerateFiles(folder, "*", options)
+        return Directory.EnumerateFiles(folder, "*", enumerationOptions)
             .Where(path => Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)
                 && !Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar)
                     .Any(ImportSource.IsStagingDirectoryName));
     }
 
-    public static void ValidateScan(IngestionScan scan, string folder, FolderSearchScope scope, string catalogRoot, string mediaRoot)
+    public static void ValidateScan(IngestionScan ingestionScan, string folder, FolderSearchScope scope, string catalogRoot, string mediaRoot)
     {
-        if (!ScanMatchesRequest(scan, folder, scope, catalogRoot, mediaRoot))
+        if (!ScanMatchesRequest(ingestionScan, folder, scope, catalogRoot, mediaRoot))
             throw new InvalidOperationException("The source or gallery location changed. Scan the folder again before ingesting.");
     }
 
     private static bool ScanMatchesRequest(
-        IngestionScan scan, string folder, FolderSearchScope scope, string catalogRoot, string mediaRoot) =>
-        scan.Folder == folder && scan.SearchScope == scope
-        && scan.CatalogRoot == catalogRoot && scan.MediaRoot == mediaRoot;
+        IngestionScan ingestionScan, string folder, FolderSearchScope scope, string catalogRoot, string mediaRoot) =>
+        ingestionScan.Folder == folder && ingestionScan.SearchScope == scope
+        && ingestionScan.CatalogRoot == catalogRoot && ingestionScan.MediaRoot == mediaRoot;
 
     public static IngestionSpaceEstimate MeasureSpace(
-        IngestionScan scan, ImmutableArray<IngestionScanFile> files)
+        IngestionScan ingestionScan, ImmutableArray<IngestionScanFile> files)
     {
-        var mediaDrive = ReadIngestionDiskSpace(scan.MediaRoot);
-        var catalogDrive = ReadIngestionDiskSpace(scan.CatalogRoot);
-        var mediaAvailable = mediaDrive.AvailableBytes;
-        var catalogAvailable = mediaDrive.Name == catalogDrive.Name
-            ? mediaAvailable : catalogDrive.AvailableBytes;
-        return CalculateIngestionSpace(files.Length, files.Sum(file => file.Bytes),
-            mediaAvailable, catalogAvailable, mediaDrive.Name == catalogDrive.Name);
+        var mediaDiskSpace = ReadIngestionDiskSpace(ingestionScan.MediaRoot);
+        var catalogDiskSpace = ReadIngestionDiskSpace(ingestionScan.CatalogRoot);
+        var mediaAvailable = mediaDiskSpace.AvailableBytes;
+        var catalogAvailable = mediaDiskSpace.Name == catalogDiskSpace.Name
+            ? mediaAvailable : catalogDiskSpace.AvailableBytes;
+        return CalculateIngestionSpace(files.Length, files.Sum(ingestionScanFile => ingestionScanFile.Bytes),
+            mediaAvailable, catalogAvailable, mediaDiskSpace.Name == catalogDiskSpace.Name);
     }
 
     internal static IngestionSpaceEstimate CalculateIngestionSpace(
@@ -93,8 +93,8 @@ internal static class IngestionSourceScanner
     {
         var path = Path.GetFullPath(directory);
         var drives = DriveInfo.GetDrives();
-        var mountName = SelectIngestionMount(path, drives.Select(drive => drive.Name));
-        return drives.FirstOrDefault(drive => drive.Name == mountName)
+        var mountName = SelectIngestionMount(path, drives.Select(driveInfo => driveInfo.Name));
+        return drives.FirstOrDefault(driveInfo => driveInfo.Name == mountName)
             ?? new DriveInfo(Path.GetPathRoot(path) ?? throw new IOException("Cannot determine the destination drive."));
     }
 
@@ -121,8 +121,8 @@ internal static class IngestionSourceScanner
                     new Win32Exception(Marshal.GetLastWin32Error()));
             return (Path.GetPathRoot(directory)!.ToUpperInvariant(), checked((long)available));
         }
-        var drive = FindIngestionDrive(directory);
-        return (drive.Name, drive.AvailableFreeSpace);
+        var driveInfo = FindIngestionDrive(directory);
+        return (driveInfo.Name, driveInfo.AvailableFreeSpace);
     }
 
     private static bool IsWindowsUncPath(string directory) =>
@@ -135,13 +135,13 @@ internal static class IngestionSourceScanner
 
     public static void ValidateScannedFiles(ImmutableArray<IngestionScanFile> files)
     {
-        foreach (var file in files) ValidateScannedFile(file);
+        foreach (var ingestionScanFile in files) ValidateScannedFile(ingestionScanFile);
     }
 
-    private static void ValidateScannedFile(IngestionScanFile file)
+    private static void ValidateScannedFile(IngestionScanFile ingestionScanFile)
     {
-        var fileInfo = new FileInfo(file.Path);
-        if (!fileInfo.Exists || fileInfo.Length != file.Bytes || fileInfo.LastWriteTimeUtc != file.LastWriteTimeUtc)
+        var fileInfo = new FileInfo(ingestionScanFile.Path);
+        if (!fileInfo.Exists || fileInfo.Length != ingestionScanFile.Bytes || fileInfo.LastWriteTimeUtc != ingestionScanFile.LastWriteTimeUtc)
             throw new IOException("A scanned source file changed or was removed. Scan the folder again before ingesting.");
     }
 }

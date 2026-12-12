@@ -49,13 +49,13 @@ internal static class BrowsingWorkspaceFixture
             var available = markedOnly ? Records.Where(record => record.IsMarkedForDeletion).ToList() : Records;
             var complete = releaseFullLoad is null || available.Count <= pageSize;
             var page = complete ? available : available.Take(pageSize).ToList();
-            return Task.FromResult(new GalleryCatalog(page, 0, available.Count, complete, IsCurrent: true, CacheHit: false));
+            return Task.FromResult(new GalleryCatalog(page, 0, available.Count, complete, IsCurrent: true, WasServedFromCache: false));
         }
 
         public async Task<GalleryCatalog> LoadCatalogAsync(CancellationToken cancellationToken)
         {
             if (releaseFullLoad is not null) await releaseFullLoad.WaitAsync(cancellationToken);
-            return new GalleryCatalog(Records, 0, Records.Count, IsComplete: true, IsCurrent: true, CacheHit: false);
+            return new GalleryCatalog(Records, 0, Records.Count, IsComplete: true, IsCurrent: true, WasServedFromCache: false);
         }
 
         public Task<List<ImageRecord>> ReloadRecordsAsync(IEnumerable<string> ids, CancellationToken cancellationToken)
@@ -78,7 +78,7 @@ internal static class BrowsingWorkspaceFixture
     internal sealed class ThumbnailMedia : IGalleryMedia
     {
         public Task<string> ThumbnailAsync(string id) => Task.FromResult("");
-        public Task<Stream> OpenThumbnailAsync(string id) => Task.FromResult<Stream>(new MemoryStream());
+        public Task<Stream> ReadBrowsingThumbnailAsync(string id) => Task.FromResult<Stream>(new MemoryStream());
         public Task<string> PreviewAsync(string id, ImageResolution resolution) => throw new NotSupportedException();
         public Task<string> ViewerImageAsync(string id, ImageResolution resolution) => throw new NotSupportedException();
         public Task<(Stream Content, string ContentType)> OpenMediaAsync(string id) => throw new NotSupportedException();

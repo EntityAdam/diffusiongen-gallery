@@ -4,12 +4,12 @@ namespace Gallery.Core.Infrastructure.Persistence;
 
 internal static class SavedViewProcessor
 {
-    public static void Replace(List<SavedView> views, string name, GalleryFilter galleryFilter)
+    public static void Replace(List<SavedView> savedViews, string name, GalleryFilter galleryFilter)
     {
-        Remove(views, name);
-        views.Add(new SavedView(name, galleryFilter with { }));
+        Remove(savedViews, name);
+        savedViews.Add(new SavedView(name, galleryFilter with { }));
     }
 
-    public static void Remove(List<SavedView> views, string name) =>
-        views.RemoveAll(savedView => savedView.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    public static void Remove(List<SavedView> savedViews, string name) =>
+        savedViews.RemoveAll(savedView => savedView.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 }

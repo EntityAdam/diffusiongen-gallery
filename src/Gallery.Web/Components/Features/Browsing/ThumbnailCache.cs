@@ -225,7 +225,7 @@ internal sealed class ThumbnailCache(IGalleryVault vault, IGalleryMedia media, I
 
     private async Task<bool> LoadObjectUrlAsync(string id, Entry entry)
     {
-        using var stream = await media.OpenThumbnailAsync(id);
+        using var stream = await media.ReadBrowsingThumbnailAsync(id);
         if (!IsCurrent(id, entry)) return Discard(infinite: true);
 
         var bytes = stream.Length;

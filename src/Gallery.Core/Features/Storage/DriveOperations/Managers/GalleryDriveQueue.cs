@@ -56,8 +56,8 @@ internal sealed class GalleryDriveQueue : IDisposable
 
     internal DriveFailureSnapshot? CaptureFailure() => driveOperationPlayer.CaptureFailure();
 
-    internal Task StartAfterCommitAsync(DriveFailureSnapshot? previousFailure) =>
-        driveOperationPlayer.StartAfterCommitAsync(previousFailure);
+    internal Task StartAfterCommitAsync(DriveFailureSnapshot? driveFailureSnapshot) =>
+        driveOperationPlayer.StartAfterCommitAsync(driveFailureSnapshot);
 
     public Task StopAsync() => driveOperationPlayer.StopAsync();
 
@@ -68,7 +68,7 @@ internal sealed class GalleryDriveQueue : IDisposable
     public void ResumeDriveOperations() => driveOperationPlayer.Resume();
 
     /// <summary>Discards queued and failed drive work. Files those operations would have changed stay as they are.</summary>
-    public async Task CancelDriveOperationsAsync()
+    public async Task CancelUnfinishedDriveOperationsAsync()
     {
         await galleryLifetime.Gate.WaitAsync();
         try
@@ -105,7 +105,7 @@ internal sealed class GalleryDriveQueue : IDisposable
         await galleryLifetime.Gate.WaitAsync();
         try
         {
-            ObjectDisposedException.ThrowIf(galleryLifetime.IsDisposed, this);
+            ObjectDisposedException.ThrowIf(galleryLifetime.HasStartedDisposal, this);
             await driveOperationPlayer.RefreshAsync();
         }
         finally { galleryLifetime.Gate.Release(); }
@@ -139,9 +139,9 @@ internal sealed class GalleryDriveQueue : IDisposable
         try { return vaultSession.AcquireUnlockedSession().Borrow(); }
         catch (VaultLockedException)
         {
-            if (galleryLifetime.Current.Checkout is null)
+            if (galleryLifetime.Current.VaultCheckout is null)
             {
-                using var checkoutProbe = VaultCheckout.Acquire(galleryLifetime.Current.VaultStore.Root);
+                using var vaultCheckout = VaultCheckout.Acquire(galleryLifetime.Current.VaultStore.Root);
             }
             throw;
         }
@@ -328,19 +328,19 @@ internal sealed class GalleryDriveQueue : IDisposable
 
         private List<IndexedFile> CreateDirectoryIndex(IEnumerable<FileSystemInfo> directoryEntries) =>
             directoryEntries.OfType<FileInfo>()
-                .Where(file => file.Extension is StoredMediaProcessor.EncryptedPngExtension or StoredMediaProcessor.EncryptedMp4Extension)
-                .Select(file => new IndexedFile(VaultCrypto.PathFingerprint(Key, file.FullName), file.Length))
+                .Where(fileInfo => fileInfo.Extension is StoredMediaProcessor.EncryptedPngExtension or StoredMediaProcessor.EncryptedMp4Extension)
+                .Select(fileInfo => new IndexedFile(VaultCrypto.PathFingerprint(Key, fileInfo.FullName), fileInfo.Length))
                 .ToList();
 
         private List<NewDriveOperation> CreateRecoveryDriveOperations(IEnumerable<FileSystemInfo> directoryEntries) =>
-            directoryEntries.OfType<FileInfo>().Where(file => IsRemovalStagingFile(file.FullName))
-                .Select(file => DriveOperationProcessor.Create(DriveOperationKind.RecoverStaged, file.FullName, null, Key))
+            directoryEntries.OfType<FileInfo>().Where(fileInfo => IsRemovalStagingFile(fileInfo.FullName))
+                .Select(fileInfo => DriveOperationProcessor.Create(DriveOperationKind.RecoverStaged, fileInfo.FullName, null, Key))
                 .ToList();
 
         private List<NewDriveOperation> CreateSubdirectoryScanOperations(IEnumerable<FileSystemInfo> directoryEntries) =>
             directoryEntries.OfType<DirectoryInfo>()
-                .Select(directory => DriveOperationProcessor.Create(DriveOperationKind.ScanDirectory,
-                    directory.FullName, null, Key, operationIsRecursive: true))
+                .Select(directoryInfo => DriveOperationProcessor.Create(DriveOperationKind.ScanDirectory,
+                    directoryInfo.FullName, null, Key, operationIsRecursive: true))
                 .ToList();
 
         // Finishes removal recovery when ciphertext was staged before its catalog row was deleted.
@@ -386,12 +386,12 @@ internal sealed class GalleryDriveQueue : IDisposable
                 var plain = VaultCrypto.Decrypt(envelope, Key, $"image:{imageId}");
                 CryptographicOperations.ZeroMemory(plain);
             }
-            catch (CryptographicException exception)
+            catch (CryptographicException cryptographicException)
             {
                 throw new DriveOperationConflictException("Staged media is not authentic ciphertext.",
                     LogEventGallery.DriveOperationConflict,
                     new ContextualData()
-                        .Add("Image.Id", imageId), exception);
+                        .Add("Image.Id", imageId), cryptographicException);
             }
         }
 

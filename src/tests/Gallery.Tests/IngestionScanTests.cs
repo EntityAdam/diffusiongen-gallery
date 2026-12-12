@@ -246,7 +246,7 @@ public sealed class IngestionScanTests
         File.Delete(unselectedVideo);
         ImportProgress? final = null;
 
-        await fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, scan: scan, includeVideos: false,
+        await fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, ingestionScan: scan, includeVideos: false,
             sourceRetention: SourceRetention.DeleteAfterVerification,
             reportProgress: update => { final = update; return Task.CompletedTask; });
 
@@ -278,7 +278,7 @@ public sealed class IngestionScanTests
         else await File.WriteAllBytesAsync(source, new byte[7]);
 
         var error = await Assert.ThrowsAsync<IOException>(() =>
-            fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, scan: scan));
+            fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, ingestionScan: scan));
 
         Assert.Contains("Scan the folder again", error.Message);
         Assert.Empty(await fixture.Scope.Catalog.ListAsync());
@@ -295,7 +295,7 @@ public sealed class IngestionScanTests
         await File.WriteAllBytesAsync(Path.Combine(folder, "clip.mp4"), arrangement.Bytes);
         var scan = await fixture.Scope.Ingestion.ScanFolderAsync(folder, FolderSearchScope.SelectedFolder);
 
-        await fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, scan: scan,
+        await fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, ingestionScan: scan,
             includeImages: false, includeVideos: true, sourceRetention: SourceRetention.DeleteAfterVerification);
 
         Assert.True(Assert.Single(await fixture.Scope.Catalog.ListAsync()).IsVideo);
@@ -313,9 +313,9 @@ public sealed class IngestionScanTests
         Directory.CreateDirectory(other);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            fixture.Scope.Ingestion.ImportFolderAsync(other, scan.SearchScope, scan: scan));
+            fixture.Scope.Ingestion.ImportFolderAsync(other, scan.SearchScope, ingestionScan: scan));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            fixture.Scope.Ingestion.ImportFolderAsync(scan.Folder, FolderSearchScope.Descendants, scan: scan));
+            fixture.Scope.Ingestion.ImportFolderAsync(scan.Folder, FolderSearchScope.Descendants, ingestionScan: scan));
         Assert.Empty(await fixture.Scope.Catalog.ListAsync());
     }
 
@@ -347,7 +347,7 @@ public sealed class IngestionScanTests
         Assert.False(space.HasEnoughSpace);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             fixture.Scope.Ingestion.ImportFolderAsync(scan.Folder, scan.SearchScope,
-                scan: scan, includeImages: false, includeVideos: false));
+                ingestionScan: scan, includeImages: false, includeVideos: false));
     }
 
     [Fact]
@@ -359,7 +359,7 @@ public sealed class IngestionScanTests
         var scan = await fixture.Scope.Ingestion.ScanFolderAsync(fixture.Root, FolderSearchScope.SelectedFolder);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            fixture.Scope.Ingestion.ImportFolderAsync(scan.Folder, scan.SearchScope, scan: scan, includeImages: false));
+            fixture.Scope.Ingestion.ImportFolderAsync(scan.Folder, scan.SearchScope, ingestionScan: scan, includeImages: false));
 
         Assert.Contains("ffmpeg", error.Message);
         Assert.Empty(await fixture.Scope.Catalog.ListAsync());

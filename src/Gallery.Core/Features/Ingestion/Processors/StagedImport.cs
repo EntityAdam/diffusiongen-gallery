@@ -4,27 +4,27 @@ using Gallery.Core.Features.Ingestion;
 namespace Gallery.Core.Features.Ingestion.Processors;
 
 /// <summary>Records the catalog entry associated with a staged ciphertext file.</summary>
-internal sealed record StagedImport(ImportCatalogEntry Entry);
+internal sealed record StagedImport(ImportCatalogEntry ImportCatalogEntry);
 
 internal static class StagedImportWriter
 {
-    internal static async Task<StagedImport> WriteAsync(PreparedImport prepared)
+    internal static async Task<StagedImport> WriteAsync(PreparedImport preparedImport)
     {
-        var staged = new StagedImport(new ImportCatalogEntry(prepared.Record, prepared.EncryptedThumbnail));
-        var path = staged.Entry.Record.StoredPath;
+        var stagedImport = new StagedImport(new ImportCatalogEntry(preparedImport.ImageRecord, preparedImport.EncryptedThumbnail));
+        var path = stagedImport.ImportCatalogEntry.ImageRecord.StoredPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var fileStream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
             await using (fileStream)
             {
-                await fileStream.WriteAsync(prepared.EncryptedMedia.AsMemory());
+                await fileStream.WriteAsync(preparedImport.EncryptedMedia.AsMemory());
                 fileStream.Flush(flushToDisk: true);
             }
         }
         catch (Exception writeError)
         {
-            try { RemoveUncommitted(staged); }
+            try { RemoveUncommitted(stagedImport); }
             catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
             {
                 throw new IOException($"Writing the import failed and incomplete ciphertext remains at '{path}'.",
@@ -32,11 +32,11 @@ internal static class StagedImportWriter
             }
             throw;
         }
-        return staged;
+        return stagedImport;
     }
 
     internal static void RemoveUncommitted(StagedImport stagedImport)
     {
-        File.Delete(stagedImport.Entry.Record.StoredPath);
+        File.Delete(stagedImport.ImportCatalogEntry.ImageRecord.StoredPath);
     }
 }

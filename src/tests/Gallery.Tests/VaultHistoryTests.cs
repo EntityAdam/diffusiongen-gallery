@@ -112,11 +112,11 @@ public sealed class VaultHistoryTests : IDisposable
         using var reopened = GalleryScope.Create(result.Directory, options, new HttpClient());
         Assert.Equal(source, reopened.Vault.VaultRoot);
         Assert.Equal(new[] { new GalleryLocation(source, "Source gallery"), new GalleryLocation(result.Directory, "Shard gallery") },
-            reopened.Vault.KnownGalleries);
+            reopened.Vault.KnownGalleryLocations);
     }
 
     [Fact]
-    public async Task KnownGalleries_TracksCreatedAndOpenedGalleries_AndReadsCurrentNames()
+    public async Task KnownGalleryLocations_TracksCreatedAndOpenedGalleries_AndReadsCurrentNames()
     {
         var first = Path.Combine(root, "first");
         var options = new GalleryRuntimeOptions { StateDirectory = Path.Combine(root, "state") };
@@ -128,26 +128,26 @@ public sealed class VaultHistoryTests : IDisposable
         await gallery.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase, "Second gallery");
         await gallery.Vault.CloseVaultAsync();
         await gallery.Vault.OpenExistingVaultAsync(first);
-        Assert.Equal(2, gallery.Vault.KnownGalleries.Count);
-        Assert.Equal(first, gallery.Vault.KnownGalleries[0].Directory);
+        Assert.Equal(2, gallery.Vault.KnownGalleryLocations.Count);
+        Assert.Equal(first, gallery.Vault.KnownGalleryLocations[0].Directory);
         Assert.False(gallery.Vault.IsUnlocked);
         await gallery.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
         await gallery.Vault.RenameVaultAsync("Renamed gallery");
-        Assert.Equal("Renamed gallery", gallery.Vault.KnownGalleries[0].Name);
+        Assert.Equal("Renamed gallery", gallery.Vault.KnownGalleryLocations[0].Name);
         await gallery.Vault.CloseVaultAsync();
 
         // An invalid selection must not be remembered or replace the current gallery.
         await Assert.ThrowsAsync<InvalidOperationException>(() => gallery.Vault.OpenExistingVaultAsync(Path.Combine(root, "missing")));
-        Assert.Equal(2, gallery.Vault.KnownGalleries.Count);
+        Assert.Equal(2, gallery.Vault.KnownGalleryLocations.Count);
         Assert.Equal(first, gallery.Vault.VaultRoot);
 
         using var reopened = GalleryScope.Create(second, options, new HttpClient());
         Assert.Equal(first, reopened.Vault.VaultRoot);
-        Assert.Equal(2, reopened.Vault.KnownGalleries.Count);
-        Assert.Equal("Renamed gallery", reopened.Vault.KnownGalleries[0].Name);
+        Assert.Equal(2, reopened.Vault.KnownGalleryLocations.Count);
+        Assert.Equal("Renamed gallery", reopened.Vault.KnownGalleryLocations[0].Name);
 
         File.Delete(Path.Combine(second, "vault.json"));
-        Assert.Equal("Renamed gallery", Assert.Single(gallery.Vault.KnownGalleries).Name);
+        Assert.Equal("Renamed gallery", Assert.Single(gallery.Vault.KnownGalleryLocations).Name);
     }
 
     public void Dispose()

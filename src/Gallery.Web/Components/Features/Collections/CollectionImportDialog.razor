@@ -117,7 +117,7 @@ else
         {
             pending = await GalleryCollections.ReadPendingCollectionImportAsync();
             directory = pending?.Directory ?? "";
-            knownGalleries = GalleryVault.KnownGalleries.Where(gallery => gallery.Directory != GalleryVault.VaultRoot).ToArray();
+            knownGalleries = GalleryVault.KnownGalleryLocations.Where(gallery => gallery.Directory != GalleryVault.VaultRoot).ToArray();
             knownGalleryNames = knownGalleries.ToDictionary(gallery => gallery.Directory, gallery => gallery.Name);
         }
         catch (Exception exception) { error = exception.Message; }

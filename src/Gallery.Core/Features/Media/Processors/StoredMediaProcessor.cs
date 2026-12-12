@@ -12,65 +12,65 @@ internal static class StoredMediaProcessor
     private const long MaximumUnclassifiedEnvelopeBytes =
         MediaSizeLimits.MaxVideoBytes + VaultCrypto.EnvelopeHeaderSizeBytes;
 
-    public static string RelativePath(ImageRecord record)
+    public static string RelativePath(ImageRecord imageRecord)
     {
-        if (!IsValidStorageIdentifier(record.Id))
+        if (!IsValidStorageIdentifier(imageRecord.Id))
             throw new InvalidOperationException("The gallery contains an invalid media identifier.");
-        return Path.Combine("images", record.Id[..2], record.Id[2..4],
-            record.Id + (record.IsVideo ? EncryptedMp4Extension : EncryptedPngExtension));
+        return Path.Combine("images", imageRecord.Id[..2], imageRecord.Id[2..4],
+            imageRecord.Id + (imageRecord.IsVideo ? EncryptedMp4Extension : EncryptedPngExtension));
     }
 
-    private static bool IsValidStorageIdentifier(string imageId) =>
-        imageId.Length >= 4 && imageId.All(char.IsAsciiHexDigit);
+    private static bool IsValidStorageIdentifier(string mediaId) =>
+        mediaId.Length >= 4 && mediaId.All(char.IsAsciiHexDigit);
 
-    public static Task<byte[]> ReadAsync(ImageRecord record, byte[] key) =>
-        ReadAsync(record.StoredPath, record.Id, key,
-            (record.IsVideo ? MediaSizeLimits.MaxVideoBytes : MediaSizeLimits.MaxImageBytes)
+    public static Task<byte[]> ReadAsync(ImageRecord imageRecord, byte[] key) =>
+        ReadAsync(imageRecord.StoredPath, imageRecord.Id, key,
+            (imageRecord.IsVideo ? MediaSizeLimits.MaxVideoBytes : MediaSizeLimits.MaxImageBytes)
             + VaultCrypto.EnvelopeHeaderSizeBytes);
 
-    public static Task<byte[]> ReadAsync(string path, string imageId, byte[] key) =>
-        ReadAsync(path, imageId, key, MaximumUnclassifiedEnvelopeBytes);
+    public static Task<byte[]> ReadAsync(string path, string mediaId, byte[] key) =>
+        ReadAsync(path, mediaId, key, MaximumUnclassifiedEnvelopeBytes);
 
-    private static Task<byte[]> ReadAsync(string path, string imageId, byte[] key, long maximumEnvelopeBytes) =>
-        EncryptedFile.ReadAndDecryptAsync(path, key, $"image:{imageId}", maximumEnvelopeBytes,
-            $"stored media '{imageId}'", $"Stored media '{imageId}' exceeds the supported size.");
+    private static Task<byte[]> ReadAsync(string path, string mediaId, byte[] key, long maximumEnvelopeBytes) =>
+        EncryptedFile.ReadAndDecryptAsync(path, key, $"image:{mediaId}", maximumEnvelopeBytes,
+            $"stored media '{mediaId}'", $"Stored media '{mediaId}' exceeds the supported size.");
 
     public static (byte[] EncryptedMedia, byte[] EncryptedThumbnail) EncryptImport(
-        ImageRecord record, ReadOnlySpan<byte> content, ReadOnlySpan<byte> thumbnail, byte[] key) =>
-        (VaultCrypto.Encrypt(content, key, $"image:{record.Id}"),
-            VaultCrypto.Encrypt(thumbnail, key, $"thumbnail:{record.Id}"));
+        ImageRecord imageRecord, ReadOnlySpan<byte> content, ReadOnlySpan<byte> thumbnail, byte[] key) =>
+        (VaultCrypto.Encrypt(content, key, $"image:{imageRecord.Id}"),
+            VaultCrypto.Encrypt(thumbnail, key, $"thumbnail:{imageRecord.Id}"));
 
-    internal static async Task VerifyCiphertextAsync(string path, string imageId, byte[] key)
+    internal static async Task VerifyCiphertextAsync(string path, string mediaId, byte[] key)
     {
-        var plain = await ReadAsync(path, imageId, key);
-        CryptographicOperations.ZeroMemory(plain);
+        var plaintextMediaBytes = await ReadAsync(path, mediaId, key);
+        CryptographicOperations.ZeroMemory(plaintextMediaBytes);
     }
 
-    internal static async Task VerifyContentAsync(ImageRecord record, byte[] key)
+    internal static async Task VerifyContentAsync(ImageRecord imageRecord, byte[] key)
     {
-        var plain = await ReadAsync(record, key);
-        try { VerifyContentHash(record, plain); }
-        finally { CryptographicOperations.ZeroMemory(plain); }
+        var mediaContentBytes = await ReadAsync(imageRecord, key);
+        try { VerifyContentHash(imageRecord, mediaContentBytes); }
+        finally { CryptographicOperations.ZeroMemory(mediaContentBytes); }
     }
 
-    internal static async Task CopyEncryptedAsync(ImageRecord source, string targetId, string targetPath,
+    internal static async Task CopyEncryptedAsync(ImageRecord imageRecord, string targetId, string targetPath,
         byte[] sourceKey, byte[] targetKey)
     {
-        var plain = await ReadAsync(source, sourceKey);
-        byte[] encrypted;
+        var plaintext = await ReadAsync(imageRecord, sourceKey);
+        byte[] encryptedBytes;
         try
         {
-            VerifyContentHash(source, plain);
-            encrypted = VaultCrypto.Encrypt(plain, targetKey, $"image:{targetId}");
+            VerifyContentHash(imageRecord, plaintext);
+            encryptedBytes = VaultCrypto.Encrypt(plaintext, targetKey, $"image:{targetId}");
         }
-        finally { CryptographicOperations.ZeroMemory(plain); }
-        await EncryptedFile.WriteNewAsync(targetPath, encrypted);
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+        await EncryptedFile.WriteNewAsync(targetPath, encryptedBytes);
         await VerifyCiphertextAsync(targetPath, targetId, targetKey);
     }
 
-    private static void VerifyContentHash(ImageRecord record, byte[] plain)
+    private static void VerifyContentHash(ImageRecord imageRecord, byte[] mediaContentBytes)
     {
-        if (!Convert.ToHexString(SHA256.HashData(plain)).Equals(record.ContentSha256, StringComparison.OrdinalIgnoreCase))
-            throw new CryptographicException($"Stored media '{record.Name}' does not match its catalog fingerprint.");
+        if (!Convert.ToHexString(SHA256.HashData(mediaContentBytes)).Equals(imageRecord.ContentSha256, StringComparison.OrdinalIgnoreCase))
+            throw new CryptographicException($"Stored media '{imageRecord.Name}' does not match its catalog fingerprint.");
     }
 }

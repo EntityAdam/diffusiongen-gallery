@@ -6,15 +6,15 @@ namespace Gallery.Core.Features.Browsing.Filtering;
 
 internal static class GalleryFilterProcessor
 {
-    public static IEnumerable<ImageRecord> Filter(GalleryFilter filter, IEnumerable<ImageRecord> records,
+    public static IEnumerable<ImageRecord> Filter(GalleryFilter galleryFilter, IEnumerable<ImageRecord> imageRecords,
         IReadOnlySet<string>? awaitingApprovalIds = null)
     {
-        var tags = filter.Tag.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var diffusionModel = filter.DiffusionModel?.Trim() ?? "";
-        var searchCanCrossFields = filter.Search.Contains(' ');
-        var matchingImages = records.Where(imageRecord =>
-            Matches(filter, imageRecord, awaitingApprovalIds, tags, diffusionModel, searchCanCrossFields));
-        return OrderImages(matchingImages, filter.Sort);
+        var tags = galleryFilter.CommaSeparatedTagNames.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var diffusionModel = galleryFilter.DiffusionModel?.Trim() ?? "";
+        var searchCanCrossFields = galleryFilter.Search.Contains(' ');
+        var matchingImages = imageRecords.Where(imageRecord =>
+            Matches(galleryFilter, imageRecord, awaitingApprovalIds, tags, diffusionModel, searchCanCrossFields));
+        return OrderImages(matchingImages, galleryFilter.Sort);
     }
 
     private static bool Matches(GalleryFilter galleryFilter, ImageRecord imageRecord,

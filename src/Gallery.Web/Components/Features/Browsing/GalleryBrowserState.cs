@@ -180,7 +180,7 @@ public sealed class GalleryBrowserState : IDisposable
     internal async Task ViewTagAsync(string tag)
     {
         FilterInputRevision++;
-        Filter = new() { Tag = tag };
+        Filter = new() { CommaSeparatedTagNames = tag };
         BrowsingFilter = null;
         ActiveTool = "filters";
         await ResetPageAndSelectionAsync();
@@ -247,7 +247,7 @@ public sealed class GalleryBrowserState : IDisposable
 
     private async Task<bool> ChangeActiveToolAsync(string value, bool resetView = false)
     {
-        value = UiPreferences.ActiveTools.Contains(value) ? value : "";
+        value = UiPreferences.ActiveToolOptions.Contains(value) ? value : "";
         var changed = ActiveTool != value;
         var wasTrash = TrashActive;
         ActiveTool = value;

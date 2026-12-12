@@ -15,10 +15,10 @@ internal static class ExportMediaNameFormatter
     public static string SafeFileName(string name)
     {
         // Archive entries may be extracted on any OS, so both separators are invalid regardless of host.
-        var safe = ReplaceUnsafeFileNameCharacters(name).Trim().TrimEnd(' ', '.');
-        if (safe.Length == 0) return "image";
-        if (IsReservedWindowsDeviceName(safe)) safe = "_" + safe;
-        return safe.Length > MaxFileNameLength ? safe[..MaxFileNameLength].TrimEnd(' ', '.') : safe;
+        var cleanedFileName = ReplaceUnsafeFileNameCharacters(name).Trim().TrimEnd(' ', '.');
+        if (cleanedFileName.Length == 0) return "image";
+        if (IsReservedWindowsDeviceName(cleanedFileName)) cleanedFileName = "_" + cleanedFileName;
+        return cleanedFileName.Length > MaxFileNameLength ? cleanedFileName[..MaxFileNameLength].TrimEnd(' ', '.') : cleanedFileName;
     }
 
     private static string ReplaceUnsafeFileNameCharacters(string name) =>
@@ -27,9 +27,9 @@ internal static class ExportMediaNameFormatter
     private static bool IsUnsafeFileNameCharacter(char character) =>
         char.IsControl(character) || character is '<' or '>' or '"' or ':' or '/' or '\\' or '|' or '?' or '*';
 
-    private static bool IsReservedWindowsDeviceName(string safeName)
+    private static bool IsReservedWindowsDeviceName(string fileNameCandidate)
     {
-        var stem = safeName.Split('.')[0].TrimEnd(' ');
+        var stem = fileNameCandidate.Split('.')[0].TrimEnd(' ');
         return stem.Equals("CON", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase)

@@ -18,37 +18,37 @@ internal static class QueuedFileDeletion
             var ownedPaths = (await galleryStore.ReadRecordsAsync(key))
                 .Select(record => Path.GetFullPath(record.StoredPath))
                 .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            foreach (var operation in await galleryStore.ReadOutstandingDeletesAsync(key))
+            foreach (var driveOperation in await galleryStore.ReadOutstandingDeletesAsync(key))
             {
-                if (onlyMediaIds is not null && (operation.ImageId is null || !onlyMediaIds.Contains(operation.ImageId))) continue;
-                var payload = DriveOperationProcessor.Read(operation, key);
+                if (onlyMediaIds is not null && (driveOperation.ImageId is null || !onlyMediaIds.Contains(driveOperation.ImageId))) continue;
+                var payload = DriveOperationProcessor.ReadDriveOperationPayload(driveOperation, key);
                 var path = Path.GetFullPath(payload.Path);
-                if (!DriveOperationProcessor.PathFingerprint(key, path).AsSpan().SequenceEqual(operation.Target.AsSpan()))
+                if (!DriveOperationProcessor.PathFingerprint(key, path).AsSpan().SequenceEqual(driveOperation.Target.AsSpan()))
                     throw new InvalidOperationException("Queued deletion path does not match its authenticated target.");
                 if (!ownedPaths.Contains(path))
-                    await DeleteObsoleteCiphertextAsync(galleryStore, operation, path, key);
+                    await DeleteObsoleteCiphertextAsync(galleryStore, driveOperation, path, key);
                 await galleryStore.CompleteDriveOperationsAsync(
-                    [new DriveOperationResult(operation.Sequence, operation.Revision, DriveOperationOutcome.Done)], key);
+                    [new DriveOperationResult(driveOperation.Sequence, driveOperation.Revision, DriveOperationOutcome.Done)], key);
             }
         }
         finally { galleryStore.Gate.Release(); }
     }
 
     private static async Task DeleteObsoleteCiphertextAsync(
-        IGalleryStore store, DriveOperation operation, string path, byte[] key)
+        IGalleryStore galleryStore, DriveOperation driveOperation, string path, byte[] key)
     {
         var fileAttributes = GetFileAttributesOrNull(path, File.GetAttributes);
         if (fileAttributes is { } attributes)
         {
             if (attributes.HasFlag(FileAttributes.Directory))
                 throw new IOException("Queued ciphertext deletion points to a directory.");
-            if (operation.ImageId is null || attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (driveOperation.ImageId is null || attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new InvalidOperationException("Queued ciphertext ownership cannot be verified.");
-            await StoredMediaProcessor.VerifyCiphertextAsync(path, operation.ImageId, key);
+            await StoredMediaProcessor.VerifyCiphertextAsync(path, driveOperation.ImageId, key);
             try { File.Delete(path); }
             catch (DirectoryNotFoundException) { }
         }
-        await store.RemoveIndexedFileAsync(DriveOperationProcessor.PathFingerprint(key, path), key);
+        await galleryStore.RemoveIndexedFileAsync(DriveOperationProcessor.PathFingerprint(key, path), key);
     }
 
     internal static FileAttributes? GetFileAttributesOrNull(

@@ -104,7 +104,7 @@ public sealed class GalleryBrowsingInteractionTests
         var filter = new GalleryFilter
         {
             Review = "reviewed", Deletion = "marked", Media = "video", Orientation = "portrait",
-            Analysis = "analyzed", MinRating = 4, Tag = "cat, dog", Vision = new() { Subject = "cat" }
+            Analysis = "analyzed", MinRating = 4, CommaSeparatedTagNames = "cat, dog", Vision = new() { Subject = "cat" }
         };
         GalleryFilter? changed = null;
         var panel = ui.Render<GalleryFilterPanel>(p => p.Add(c => c.Filter, filter)
@@ -112,7 +112,7 @@ public sealed class GalleryBrowsingInteractionTests
         if (label == "Tags")
         {
             await panel.Find("button[aria-label='Remove tag cat']").ClickAsync();
-            Assert.Equal(filter with { Tag = "dog" }, changed);
+            Assert.Equal(filter with { CommaSeparatedTagNames = "dog" }, changed);
         }
         await panel.Find($"button[aria-label='Clear {label}']").ClickAsync();
         Assert.Equal(label switch
@@ -123,7 +123,7 @@ public sealed class GalleryBrowsingInteractionTests
             "Orientations" => filter with { Orientation = GalleryFilter.AnyValue },
             "Analysis statuses" => filter with { Analysis = GalleryFilter.AnyValue },
             "Ratings" => filter with { MinRating = 0 },
-            "Tags" => filter with { Tag = "" },
+            "Tags" => filter with { CommaSeparatedTagNames = "" },
             _ => throw new ArgumentOutOfRangeException(nameof(label))
         }, changed);
     }
@@ -132,7 +132,7 @@ public sealed class GalleryBrowsingInteractionTests
     public async Task Removing_search_chip_rejects_pending_browser_edits_and_preserves_other_filters()
     {
         await using var ui = CreateContext();
-        var filter = new GalleryFilter { Search = "portrait", Tag = "cat, dog", MinRating = 4 };
+        var filter = new GalleryFilter { Search = "portrait", CommaSeparatedTagNames = "cat, dog", MinRating = 4 };
         var changes = new List<GalleryFilter>();
         var panel = ui.Render<GalleryFilterPanel>(p => p.Add(c => c.Filter, filter)
             .Add(c => c.Changed, changes.Add));

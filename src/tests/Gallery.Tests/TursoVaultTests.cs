@@ -72,8 +72,8 @@ public sealed class TursoVaultTests
         var page = await service.Catalog.LoadInitialPageAsync(1);
         Assert.False(page.IsComplete);
         Assert.Equal(2, page.TotalRecords);
-        Assert.Single(page.Records);
-        Assert.Equal(2, (await service.Catalog.LoadCatalogAsync()).Records.Count);
+        Assert.Single(page.ImageRecords);
+        Assert.Equal(2, (await service.Catalog.LoadCatalogAsync()).ImageRecords.Count);
         await service.Records.UpdateAsync(first.Id, edit => edit with { Rating = 5, UserDescription = "private user note", Collections = ["Favorites λ"] });
         await service.Ingestion.VerifyImportedAsync(first.Id);
         var originals = await service.Ingestion.ScanOriginalsAsync();
@@ -141,10 +141,10 @@ public sealed class TursoVaultTests
         var markedPage = await fixture.Store.ReadInitialPageAsync(1, InitialPageMode.Marked, fixture.Key, CancellationToken.None);
         var completePage = await fixture.Store.ReadInitialPageAsync(2, InitialPageMode.Marked, fixture.Key, CancellationToken.None);
 
-        Assert.Equal(active.Id, Assert.Single(activePage!.Records).Id);
-        Assert.Equal(marked.Id, Assert.Single(markedPage!.Records).Id);
+        Assert.Equal(active.Id, Assert.Single(activePage!.ImageRecords).Id);
+        Assert.Equal(marked.Id, Assert.Single(markedPage!.ImageRecords).Id);
         Assert.True(completePage!.IsComplete);
-        Assert.Equal(new[] { active.Id, marked.Id }.Order(), completePage.Records.Select(record => record.Id).Order());
+        Assert.Equal(new[] { active.Id, marked.Id }.Order(), completePage.ImageRecords.Select(record => record.Id).Order());
     }
 
     [Fact]

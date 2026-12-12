@@ -16,35 +16,35 @@ internal static class TagCsvProcessor
             ReadHeader(textFieldParser);
             return ReadTagRows(textFieldParser);
         }
-        catch (MalformedLineException exception)
+        catch (MalformedLineException malformedLineException)
         {
-            throw new InvalidOperationException($"Invalid CSV quoting near line {exception.LineNumber}.", exception);
+            throw new InvalidOperationException($"Invalid CSV quoting near line {malformedLineException.LineNumber}.", malformedLineException);
         }
-        catch (DecoderFallbackException exception)
+        catch (DecoderFallbackException decoderFallbackException)
         {
-            throw new InvalidOperationException("The tag CSV must contain valid UTF-8 text.", exception);
+            throw new InvalidOperationException("The tag CSV must contain valid UTF-8 text.", decoderFallbackException);
         }
     }
 
-    public static string[] ReadAndClear(MemoryStream content)
+    public static string[] ReadAndClear(MemoryStream memoryStream)
     {
         try
         {
-            content.Position = 0;
-            return Read(content).ToArray();
+            memoryStream.Position = 0;
+            return Read(memoryStream).ToArray();
         }
-        finally { CryptographicOperations.ZeroMemory(content.GetBuffer()); }
+        finally { CryptographicOperations.ZeroMemory(memoryStream.GetBuffer()); }
     }
 
-    public static string[] ValidateRows(IReadOnlyList<string> rows, IReadOnlyCollection<string> existingNames) =>
-        rows.Select((name, index) =>
+    public static string[] ValidateRows(IReadOnlyList<string> csvTagNames, IReadOnlyCollection<string> existingNames) =>
+        csvTagNames.Select((name, index) =>
         {
             try { return TagNameValidator.ValidateTagName(name); }
-            catch (InvalidOperationException exception)
+            catch (InvalidOperationException invalidOperationException)
             {
-                var existingName = name.Trim();
-                if (existingNames.Contains(existingName, StringComparer.OrdinalIgnoreCase)) return existingName;
-                throw new InvalidOperationException($"CSV tag {index + 1}: {exception.Message}", exception);
+                var trimmedName = name.Trim();
+                if (existingNames.Contains(trimmedName, StringComparer.OrdinalIgnoreCase)) return trimmedName;
+                throw new InvalidOperationException($"CSV tag {index + 1}: {invalidOperationException.Message}", invalidOperationException);
             }
         }).ToArray();
 
@@ -61,8 +61,8 @@ internal static class TagCsvProcessor
             throw new InvalidOperationException("The CSV must have one column with the header 'tag'.");
     }
 
-    private static bool IsTagHeader(string[]? header) =>
-        header is { Length: 1 } && header[0].Trim().Equals("tag", StringComparison.OrdinalIgnoreCase);
+    private static bool IsTagHeader(string[]? headerFields) =>
+        headerFields is { Length: 1 } && headerFields[0].Trim().Equals("tag", StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<string> ReadTagRows(TextFieldParser textFieldParser)
     {
@@ -85,8 +85,8 @@ internal static class TagCsvProcessor
 
     private static string FormatCsv(IEnumerable<string> tags)
     {
-        var csvText = new StringBuilder("tag\r\n");
-        foreach (var tag in tags) csvText.Append('"').Append(tag.Replace("\"", "\"\"")).Append("\"\r\n");
-        return csvText.ToString();
+        var stringBuilder = new StringBuilder("tag\r\n");
+        foreach (var tag in tags) stringBuilder.Append('"').Append(tag.Replace("\"", "\"\"")).Append("\"\r\n");
+        return stringBuilder.ToString();
     }
 }

@@ -99,29 +99,29 @@ public static class StructuredVision
 
     private static ImmutableArray<VisionEntity> ReadEntities(JsonElement entities, List<string> warnings)
     {
-        var candidates = new List<VisionEntity>();
+        var visionEntities = new List<VisionEntity>();
         foreach (var entity in entities.EnumerateArray())
-            if (ReadEntity(entity, warnings) is { } candidate) candidates.Add(candidate);
-        var duplicates = candidates.GroupBy(entity => entity.Id, StringComparer.Ordinal)
+            if (ReadEntity(entity, warnings) is { } visionEntity) visionEntities.Add(visionEntity);
+        var duplicateEntityIds = visionEntities.GroupBy(visionEntity => visionEntity.Id, StringComparer.Ordinal)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
             .ToHashSet(StringComparer.Ordinal);
-        if (duplicates.Count > 0) AddWarning(warnings, "Duplicate entity IDs were excluded from search.");
-        return candidates.Where(entity => !duplicates.Contains(entity.Id)).ToImmutableArray();
+        if (duplicateEntityIds.Count > 0) AddWarning(warnings, "Duplicate entity IDs were excluded from search.");
+        return visionEntities.Where(visionEntity => !duplicateEntityIds.Contains(visionEntity.Id)).ToImmutableArray();
     }
 
-    private static VisionEntity? ReadEntity(JsonElement entity, List<string> warnings)
+    private static VisionEntity? ReadEntity(JsonElement jsonElement, List<string> warnings)
     {
-        var id = Text(entity, "id");
+        var id = Text(jsonElement, "id");
         if (id.Length == 0)
         {
             AddWarning(warnings, "An entity without a usable ID was excluded from search.");
             return null;
         }
 
-        var attributes = ReadAttributes(entity, id, warnings);
-        var kind = Text(entity, "kind");
-        var summary = Text(entity, "description");
+        var attributes = ReadAttributes(jsonElement, id, warnings);
+        var kind = Text(jsonElement, "kind");
+        var summary = Text(jsonElement, "description");
         if (kind.Length == 0 || summary.Length == 0) AddWarning(warnings, $"Entity '{DiagnosticId(id)}' is missing its kind or description.");
         return new(id, kind, summary, attributes);
     }
@@ -135,53 +135,53 @@ public static class StructuredVision
         }
 
         var attributes = ImmutableArray.CreateBuilder<VisionAttribute>();
-        var warnedAboutUnusableAttribute = false;
+        var hasWarnedAboutUnusableAttribute = false;
         foreach (var value in values.EnumerateArray())
         {
             var name = Text(value, "name");
-            var text = Text(value, "value");
-            if (IsUsableAttribute(name, text)) attributes.Add(new(name, text));
-            else if (!warnedAboutUnusableAttribute)
+            var attributeValue = Text(value, "value");
+            if (IsUsableAttribute(name, attributeValue)) attributes.Add(new(name, attributeValue));
+            else if (!hasWarnedAboutUnusableAttribute)
             {
                 AddWarning(warnings, $"Entity '{DiagnosticId(id)}' has an unusable attribute.");
-                warnedAboutUnusableAttribute = true;
+                hasWarnedAboutUnusableAttribute = true;
             }
         }
         return attributes.ToImmutable();
     }
 
-    private static bool IsUsableAttribute(string name, string text) => name.Length > 0 && text.Length > 0;
+    private static bool IsUsableAttribute(string name, string attributeValue) => name.Length > 0 && attributeValue.Length > 0;
 
     private static ImmutableArray<VisionRelation> ReadRelationships(JsonElement root,
         ImmutableArray<VisionEntity> safeEntities, List<string> warnings)
     {
         if (!root.TryGetProperty("relationships", out var relations)) return [];
-        var entityIds = safeEntities.Select(entity => entity.Id).ToHashSet(StringComparer.Ordinal);
+        var entityIds = safeEntities.Select(visionEntity => visionEntity.Id).ToHashSet(StringComparer.Ordinal);
         var safeRelations = ImmutableArray.CreateBuilder<VisionRelation>();
         foreach (var relation in relations.EnumerateArray())
         {
-            var subject = Text(relation, "subjectId");
+            var subjectId = Text(relation, "subjectId");
             var predicate = Text(relation, "predicate");
-            var target = Text(relation, "objectId");
-            if (IsSearchableRelation(subject, predicate, target, entityIds)) safeRelations.Add(new(subject, predicate, target));
+            var objectId = Text(relation, "objectId");
+            if (IsSearchableRelation(subjectId, predicate, objectId, entityIds)) safeRelations.Add(new(subjectId, predicate, objectId));
             else AddWarning(warnings, "A relationship has missing, duplicate or unresolved entity/sub-part references and was excluded from search.");
         }
         return safeRelations.ToImmutable();
     }
 
-    private static bool IsSearchableRelation(string subject, string predicate, string target, HashSet<string> entityIds) =>
-        entityIds.Contains(subject) && entityIds.Contains(target) && predicate.Length > 0;
+    private static bool IsSearchableRelation(string subjectId, string predicate, string objectId, HashSet<string> entityIds) =>
+        entityIds.Contains(subjectId) && entityIds.Contains(objectId) && predicate.Length > 0;
 
     private static VisionAnalysisResult CreateAnalysisResult(string json, string description, IEnumerable<string> tags,
         ImmutableArray<VisionEntity> entities, ImmutableArray<VisionRelation> relationships, List<string> warnings)
     {
         var runId = Guid.NewGuid().ToString("N");
-        var analysis = new VisionAnalysis
+        var visionAnalysis = new VisionAnalysis
         {
             RunId = runId, Json = json, Warnings = warnings.Distinct().ToImmutableArray(),
             Facts = new() { RunId = runId, Entities = entities, Relationships = relationships }
         };
-        return new(description, string.Join(", ", tags), Analysis: analysis, Warning: string.Join(" ", analysis.Warnings));
+        return new(description, string.Join(", ", tags), VisionAnalysis: visionAnalysis, Warning: string.Join(" ", visionAnalysis.Warnings));
     }
 
     private static IEnumerable<string> ReadTags(JsonElement root, string field, List<string> warnings)
@@ -195,15 +195,15 @@ public static class StructuredVision
         var tagNames = new List<string>();
         foreach (var value in values.EnumerateArray())
         {
-            var text = value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
-            if (IsUsableTagText(text) && tagNames.Count < 100) tagNames.Add(text);
+            var tagName = value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
+            if (IsUsableTagText(tagName) && tagNames.Count < 100) tagNames.Add(tagName);
             else AddWarning(warnings, $"Unusable or excess entries in '{field}' were excluded from tag assignments.");
         }
         return tagNames;
     }
 
-    private static bool IsUsableTagText(string text) =>
-        text.Length is > 0 and <= 100 && !text.Contains(',') && !text.Any(char.IsControl);
+    private static bool IsUsableTagText(string tagName) =>
+        tagName.Length is > 0 and <= 100 && !tagName.Contains(',') && !tagName.Any(char.IsControl);
 
     private static void AddWarning(List<string> warnings, string warning)
     {
@@ -236,35 +236,35 @@ public static class StructuredVision
     public static string Text(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object
         && value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString()! : "";
 
-    public static bool Matches(VisionFacts? facts, string contentHash, VisionQuery? query)
+    public static bool Matches(VisionFacts? visionFacts, string contentHash, VisionQuery? visionQuery)
     {
-        if (query is null || query.IsEmpty) return true;
-        if (facts is null || facts.SourceContentHash != contentHash) return false;
-        if (IsEntityOnlyQuery(query))
-            return MatchesEntityQuery(facts, query);
-        return MatchesRelationshipQuery(facts, query);
+        if (visionQuery is null || visionQuery.IsEmpty) return true;
+        if (visionFacts is null || visionFacts.SourceContentHash != contentHash) return false;
+        if (IsEntityOnlyQuery(visionQuery))
+            return MatchesEntityQuery(visionFacts, visionQuery);
+        return MatchesRelationshipQuery(visionFacts, visionQuery);
     }
 
-    private static bool IsEntityOnlyQuery(VisionQuery query) => query.Relationship.Length == 0 && query.Object.Length == 0;
+    private static bool IsEntityOnlyQuery(VisionQuery visionQuery) => visionQuery.Relationship.Length == 0 && visionQuery.Object.Length == 0;
 
-    private static bool MatchesEntityQuery(VisionFacts facts, VisionQuery query) =>
-        facts.Entities.Any(entity => MatchesKind(entity, query.Subject) && MatchesAttributes(entity, query));
+    private static bool MatchesEntityQuery(VisionFacts visionFacts, VisionQuery visionQuery) =>
+        visionFacts.Entities.Any(visionEntity => MatchesKind(visionEntity, visionQuery.Subject) && MatchesAttributes(visionEntity, visionQuery));
 
-    private static bool MatchesRelationshipQuery(VisionFacts facts, VisionQuery query)
+    private static bool MatchesRelationshipQuery(VisionFacts visionFacts, VisionQuery visionQuery)
     {
-        var entitiesById = facts.Entities.ToDictionary(entity => entity.Id, StringComparer.Ordinal);
-        return facts.Relationships.Any(relation =>
-            (query.Relationship.Length == 0 || relation.Predicate.Equals(query.Relationship, StringComparison.OrdinalIgnoreCase))
-            && entitiesById.TryGetValue(relation.SubjectId, out var subject) && MatchesKind(subject, query.Subject)
-            && entitiesById.TryGetValue(relation.ObjectId, out var target) && MatchesKind(target, query.Object)
-            && MatchesAttributes(target, query));
+        var entitiesById = visionFacts.Entities.ToDictionary(visionEntity => visionEntity.Id, StringComparer.Ordinal);
+        return visionFacts.Relationships.Any(visionRelation =>
+            (visionQuery.Relationship.Length == 0 || visionRelation.Predicate.Equals(visionQuery.Relationship, StringComparison.OrdinalIgnoreCase))
+            && entitiesById.TryGetValue(visionRelation.SubjectId, out var subject) && MatchesKind(subject, visionQuery.Subject)
+            && entitiesById.TryGetValue(visionRelation.ObjectId, out var target) && MatchesKind(target, visionQuery.Object)
+            && MatchesAttributes(target, visionQuery));
     }
 
-    private static bool MatchesKind(VisionEntity entity, string kind) =>
-        kind.Length == 0 || entity.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase);
+    private static bool MatchesKind(VisionEntity visionEntity, string kind) =>
+        kind.Length == 0 || visionEntity.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase);
 
-    private static bool MatchesAttributes(VisionEntity entity, VisionQuery query) =>
-        (query.Attribute.Length == 0 && query.Value.Length == 0) || entity.Attributes.Any(attribute =>
-            (query.Attribute.Length == 0 || attribute.Name.Equals(query.Attribute, StringComparison.OrdinalIgnoreCase))
-            && (query.Value.Length == 0 || attribute.Value.Contains(query.Value, StringComparison.OrdinalIgnoreCase)));
+    private static bool MatchesAttributes(VisionEntity visionEntity, VisionQuery visionQuery) =>
+        (visionQuery.Attribute.Length == 0 && visionQuery.Value.Length == 0) || visionEntity.Attributes.Any(visionAttribute =>
+            (visionQuery.Attribute.Length == 0 || visionAttribute.Name.Equals(visionQuery.Attribute, StringComparison.OrdinalIgnoreCase))
+            && (visionQuery.Value.Length == 0 || visionAttribute.Value.Contains(visionQuery.Value, StringComparison.OrdinalIgnoreCase)));
 }

@@ -8,12 +8,12 @@ internal static class BackupChain
     internal const int MaximumChainLength = 10_000;
 
     internal static int Visit(
-        IBackupTarget target, string archiveName, HashSet<string> visited, string invalidChainMessage)
+        IBackupTarget backupTarget, string archiveName, HashSet<string> visitedArchiveNames, string invalidChainMessage)
     {
-        target.ValidateArchiveName(archiveName);
-        if (!visited.Add(archiveName) || visited.Count > MaximumChainLength)
+        backupTarget.ValidateArchiveName(archiveName);
+        if (!visitedArchiveNames.Add(archiveName) || visitedArchiveNames.Count > MaximumChainLength)
             throw new InvalidOperationException(invalidChainMessage);
-        return visited.Count;
+        return visitedArchiveNames.Count;
     }
 
     internal static void ValidateManifest(BackupArchive.Manifest manifest, string invalidManifestMessage)

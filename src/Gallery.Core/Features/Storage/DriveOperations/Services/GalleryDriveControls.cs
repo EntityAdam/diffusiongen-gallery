@@ -19,7 +19,7 @@ internal sealed class GalleryDriveControls(GalleryDriveQueue galleryDriveQueue) 
 
     /// <summary>Discards queued and failed drive work. Files those operations would have changed stay as they are.</summary>
 
-    public Task CancelDriveOperationsAsync() => galleryDriveQueue.CancelDriveOperationsAsync();
+    public Task CancelDriveOperationsAsync() => galleryDriveQueue.CancelUnfinishedDriveOperationsAsync();
 
     public Task RetryFailedDriveOperationsAsync() => galleryDriveQueue.RetryFailedDriveOperationsAsync();
 

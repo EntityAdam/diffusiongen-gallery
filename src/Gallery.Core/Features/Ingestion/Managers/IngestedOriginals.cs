@@ -10,70 +10,70 @@ namespace Gallery.Core.Features.Ingestion.Managers;
 
 internal static class IngestedOriginals
 {
-    internal static IngestedOriginal Scan(ImageRecord record) =>
-        new(record.Id, record.OriginalName, record.SourcePath, record.OriginalBytes, ReadStatus(record))
-        { OriginalDeletion = record.OriginalDeletion };
+    internal static IngestedOriginal Scan(ImageRecord imageRecord) =>
+        new(imageRecord.Id, imageRecord.OriginalName, imageRecord.SourcePath, imageRecord.OriginalBytes, ReadStatus(imageRecord))
+        { OriginalDeletion = imageRecord.OriginalDeletion };
 
-    internal static async Task<OriginalDeletionResult> DeleteAsync(IGalleryStore store, MediaImporter importer,
-        IngestedOriginal selected, byte[] key, CancellationToken cancellationToken)
+    internal static async Task<OriginalDeletionResult> DeleteAsync(IGalleryStore galleryStore, MediaImporter mediaImporter,
+        IngestedOriginal ingestedOriginal, byte[] key, CancellationToken cancellationToken)
     {
-        await store.Gate.WaitAsync(cancellationToken);
-        OriginalSourceDeletionRecorder? deletion = null;
+        await galleryStore.Gate.WaitAsync(cancellationToken);
+        OriginalSourceDeletionRecorder? originalSourceDeletionRecorder = null;
         try
         {
-            var record = await store.TryReadRecordAsync(selected.Id, key);
-            if (record is null) return new(selected, "The gallery item is no longer available.");
-            if (record.SourcePath != selected.SourcePath || record.OriginalBytes != selected.Bytes)
-                return new(selected, "The recorded source changed. Scan originals again.");
+            var imageRecord = await galleryStore.TryReadRecordAsync(ingestedOriginal.Id, key);
+            if (imageRecord is null) return new(ingestedOriginal, "The gallery item is no longer available.");
+            if (imageRecord.SourcePath != ingestedOriginal.SourcePath || imageRecord.OriginalBytes != ingestedOriginal.Bytes)
+                return new(ingestedOriginal, "The recorded source changed. Scan originals again.");
 
-            var status = ReadStatus(record);
+            var status = ReadStatus(imageRecord);
             if (status != IngestedOriginalStatus.Found)
-                return new(selected with { Status = status, OriginalDeletion = record.OriginalDeletion }, StatusError(status));
+                return new(ingestedOriginal with { Status = status, OriginalDeletion = imageRecord.OriginalDeletion }, StatusError(status));
 
-            await importer.VerifyImportedAsync(record.Id, key);
+            await mediaImporter.VerifyImportedAsync(imageRecord.Id, key);
             cancellationToken.ThrowIfCancellationRequested();
-            deletion = new(store, record, OriginalSourceDeletionMethod.OriginalsCleanup, key);
-            await deletion.DeletePathAsync();
-            return new(selected with { Status = IngestedOriginalStatus.Deleted, OriginalDeletion = deletion.State }, null);
+            originalSourceDeletionRecorder = new(galleryStore, imageRecord, OriginalSourceDeletionMethod.OriginalsCleanup, key);
+            await originalSourceDeletionRecorder.DeletePathAsync();
+            return new(ingestedOriginal with { Status = IngestedOriginalStatus.Deleted, OriginalDeletion = originalSourceDeletionRecorder.State }, null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
             or GalleryException or CryptographicException or UnknownImageFormatException or InvalidImageContentException
             or CatalogStorageException or DbException or AggregateException)
         {
-            return new(deletion is null ? selected : selected with
+            return new(originalSourceDeletionRecorder is null ? ingestedOriginal : ingestedOriginal with
             {
-                Status = deletion.SourceWasDeleted ? IngestedOriginalStatus.Deleted : selected.Status,
-                OriginalDeletion = deletion.State
+                Status = originalSourceDeletionRecorder.SourceWasDeleted ? IngestedOriginalStatus.Deleted : ingestedOriginal.Status,
+                OriginalDeletion = originalSourceDeletionRecorder.State
             }, exception.Message);
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
-    private static IngestedOriginalStatus ReadStatus(ImageRecord record)
+    private static IngestedOriginalStatus ReadStatus(ImageRecord imageRecord)
     {
-        if (!Path.IsPathFullyQualified(record.SourcePath)) return IngestedOriginalStatus.NoRecordedPath;
-        if (record.Sha256.Length == 0 || record.Sha256 != record.ContentSha256)
+        if (!Path.IsPathFullyQualified(imageRecord.SourcePath)) return IngestedOriginalStatus.NoRecordedPath;
+        if (imageRecord.Sha256.Length == 0 || imageRecord.Sha256 != imageRecord.ContentSha256)
             return IngestedOriginalStatus.NoExactGalleryCopy;
 
         try
         {
-            var file = new FileInfo(record.SourcePath);
-            var attributes = file.Attributes;
-            if (attributes == (FileAttributes)(-1)) return AbsentStatus(record);
+            var fileInfo = new FileInfo(imageRecord.SourcePath);
+            var attributes = fileInfo.Attributes;
+            if (attributes == (FileAttributes)(-1)) return AbsentStatus(imageRecord);
             if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                 return IngestedOriginalStatus.Unavailable;
-            return file.Length == record.OriginalBytes
+            return fileInfo.Length == imageRecord.OriginalBytes
                 ? IngestedOriginalStatus.Found : IngestedOriginalStatus.SizeChanged;
         }
-        catch (FileNotFoundException) { return AbsentStatus(record); }
+        catch (FileNotFoundException) { return AbsentStatus(imageRecord); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return IngestedOriginalStatus.Unavailable;
         }
     }
 
-    private static IngestedOriginalStatus AbsentStatus(ImageRecord record) =>
-        record.OriginalDeletion?.DeletedAt is null ? IngestedOriginalStatus.Missing : IngestedOriginalStatus.Deleted;
+    private static IngestedOriginalStatus AbsentStatus(ImageRecord imageRecord) =>
+        imageRecord.OriginalDeletion?.DeletedAt is null ? IngestedOriginalStatus.Missing : IngestedOriginalStatus.Deleted;
 
     private static string StatusError(IngestedOriginalStatus status) => status switch
     {

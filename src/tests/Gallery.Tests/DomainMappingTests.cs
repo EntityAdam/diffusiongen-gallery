@@ -24,10 +24,10 @@ public sealed class DomainMappingTests
         Assert.Equal("image/png", image.ContentType);
         Assert.Equal("existing", image.Prompt);
         Assert.Equal(["saved"], image.Collections.ToArray());
-        Assert.True(scan.Groups.Length == 1,
-            $"Cached scan group count: Expected: 1; Actual: {scan.Groups.Length}.");
-        Assert.Equal(["first", "second"], scan.Groups[0].ImageIds.ToArray());
-        var serializedGroup = JsonSerializer.SerializeToElement(scan.Groups[0]);
+        Assert.True(scan.DuplicateGroups.Length == 1,
+            $"Cached scan group count: Expected: 1; Actual: {scan.DuplicateGroups.Length}.");
+        Assert.Equal(["first", "second"], scan.DuplicateGroups[0].ImageIds.ToArray());
+        var serializedGroup = JsonSerializer.SerializeToElement(scan.DuplicateGroups[0]);
         Assert.True(serializedGroup.TryGetProperty("Ids", out _));
         Assert.False(serializedGroup.TryGetProperty("ImageIds", out _));
         var serializedImage = JsonSerializer.SerializeToElement(image);

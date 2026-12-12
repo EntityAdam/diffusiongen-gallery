@@ -11,7 +11,7 @@ public interface IGalleryVault
     bool VaultExists { get; }
     string VaultRoot { get; }
     Task<string> CreateVaultAsync(string passphrase, string confirmation, string? name = null,
-        MediaStorageOptions? storageOptions = null);
+        MediaStorageOptions? mediaStorageOptions = null);
     Task UnlockWithPassphraseAsync(string passphrase);
     Task UnlockWithRecoveryPhraseAsync(string recoveryPhrase);
     Task ChangePassphraseAsync(string passphrase, string confirmation);
@@ -22,7 +22,7 @@ public interface IGalleryVault
     void Panic();
     void LockVault();
     string VaultName { get; }
-    IReadOnlyList<GalleryLocation> KnownGalleries { get; }
+    IReadOnlyList<GalleryLocation> KnownGalleryLocations { get; }
     Task OpenExistingVaultAsync(string directory);
     Task SelectNewVaultAsync(string directory);
     Task CloseVaultAsync();

@@ -142,7 +142,7 @@ public sealed class EncryptedIngressBoundaryTests
     {
         var driveOperation = new DriveOperation(42, DriveOperationKind.DeleteFile, new byte[32], null, MalformedEnvelope(wrongMagic), 0, 0);
 
-        var exception = Assert.Throws<CryptographicException>(() => DriveOperationProcessor.Read(driveOperation, []));
+        var exception = Assert.Throws<CryptographicException>(() => DriveOperationProcessor.ReadDriveOperationPayload(driveOperation, []));
 
         AsserterExceptionContract.AssertMessageContains(["Invalid encrypted file format", "drive operation payload '42'"], exception.Message);
     }

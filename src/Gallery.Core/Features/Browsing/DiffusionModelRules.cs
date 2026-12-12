@@ -5,12 +5,12 @@ namespace Gallery.Core.Features.Browsing;
 
 internal static class DiffusionModelRules
 {
-    public static List<DiffusionModelGroup> GroupByDiffusionModel(IEnumerable<ImageRecord> records)
+    public static List<DiffusionModelGroup> GroupByDiffusionModel(IEnumerable<ImageRecord> imageRecords)
     {
         Dictionary<string, List<ImageRecord>> imagesByModel;
         List<string> orderedModels;
         List<ImageRecord> imagesWithoutModel;
-        (imagesByModel, orderedModels, imagesWithoutModel) = CollectModelBuckets(records);
+        (imagesByModel, orderedModels, imagesWithoutModel) = CollectModelBuckets(imageRecords);
         var diffusionModelGroups = OrderModelGroups(imagesByModel, orderedModels);
         if (imagesWithoutModel.Count > 0)
             diffusionModelGroups.Add(new("", imagesWithoutModel.ToImmutableArray()));
@@ -24,12 +24,12 @@ internal static class DiffusionModelRules
         var orderedModels = new List<string>();
         var imagesWithoutModel = new List<ImageRecord>();
 
-        foreach (var image in orderedImages)
+        foreach (var imageRecord in orderedImages)
         {
-            var model = image.Generation?.Model.Trim() ?? "";
+            var model = imageRecord.Generation?.Model.Trim() ?? "";
             if (model.Length == 0)
             {
-                imagesWithoutModel.Add(image);
+                imagesWithoutModel.Add(imageRecord);
                 continue;
             }
 
@@ -39,7 +39,7 @@ internal static class DiffusionModelRules
                 imagesByModel.Add(model, modelImages);
                 orderedModels.Add(model);
             }
-            modelImages.Add(image);
+            modelImages.Add(imageRecord);
         }
         return (imagesByModel, orderedModels, imagesWithoutModel);
     }

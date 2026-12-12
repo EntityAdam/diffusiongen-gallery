@@ -15,25 +15,25 @@ internal static class IngestionProgressCallbackGuard
 
     internal static bool IsActive(string vaultRoot)
     {
-        for (var scope = currentScope.Value; scope is not null; scope = scope.Parent)
+        for (var guardScope = currentScope.Value; guardScope is not null; guardScope = guardScope.Parent)
         {
-            if (Volatile.Read(ref scope.Active) != 0 && PathsEqual(scope.VaultRoot, vaultRoot)) return true;
+            if (Volatile.Read(ref guardScope.Active) != 0 && PathsEqual(guardScope.VaultRoot, vaultRoot)) return true;
         }
         return false;
     }
 
     internal static async Task RunAsync(string vaultRoot, Func<Task> callback)
     {
-        var scope = Enter(vaultRoot);
+        var guardScope = Enter(vaultRoot);
         try { await callback(); }
-        finally { Exit(scope); }
+        finally { Exit(guardScope); }
     }
 
     internal static void Run(string vaultRoot, Action callback)
     {
-        var scope = Enter(vaultRoot);
+        var guardScope = Enter(vaultRoot);
         try { callback(); }
-        finally { Exit(scope); }
+        finally { Exit(guardScope); }
     }
 
     internal static void ThrowIfActive(string operation, string vaultRoot)
@@ -45,15 +45,15 @@ internal static class IngestionProgressCallbackGuard
 
     private static GuardScope Enter(string vaultRoot)
     {
-        var scope = new GuardScope(vaultRoot, currentScope.Value);
-        currentScope.Value = scope;
-        return scope;
+        var guardScope = new GuardScope(vaultRoot, currentScope.Value);
+        currentScope.Value = guardScope;
+        return guardScope;
     }
 
-    private static void Exit(GuardScope scope)
+    private static void Exit(GuardScope guardScope)
     {
-        Interlocked.Exchange(ref scope.Active, 0);
-        currentScope.Value = scope.Parent;
+        Interlocked.Exchange(ref guardScope.Active, 0);
+        currentScope.Value = guardScope.Parent;
     }
 
     private static bool PathsEqual(string left, string right) =>

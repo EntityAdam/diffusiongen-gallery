@@ -10,8 +10,8 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
 {
     private readonly byte[] key = key.ToArray();
     private readonly VaultLeaseState vaultLeaseState = vaultLeaseState;
-    private readonly CancellationTokenSource revocation = new();
-    internal CancellationToken RevocationToken => revocation.Token;
+    private readonly CancellationTokenSource cancellationTokenSource = new();
+    internal CancellationToken RevocationToken => cancellationTokenSource.Token;
     internal bool IsRevoked { get; private set; }
     internal bool HasTimedOut { get; private set; }
     internal bool HasPendingTimeoutNotification { get; private set; }
@@ -52,13 +52,13 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
     {
         var leasedKeyBytes = key.ToArray();
         if (leaseActivityPolicy == LeaseActivityPolicy.RefreshInactivityDeadline) vaultLeaseState.RecordActivity();
-        vaultLeaseState.ActiveLeases++;
+        vaultLeaseState.ActiveLeaseCount++;
         return new KeyLease(leasedKeyBytes, vaultLeaseState);
     }
 
     private void RequireActive()
     {
-        if (HasExpired()) Revoke(timedOut: true);
+        if (HasExpired()) Revoke(sessionHasTimedOut: true);
         if (IsRevoked)
             throw new VaultLockedException(HasTimedOut
                     ? "The gallery locked automatically due to inactivity."
@@ -67,15 +67,15 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
                 new ContextualData().Add("Vault.State", HasTimedOut ? "timed_out" : "revoked"));
     }
 
-    internal void Revoke(bool timedOut = false)
+    internal void Revoke(bool sessionHasTimedOut = false)
     {
         lock (vaultLeaseState.SyncRoot)
         {
             IsRevoked = true;
             CryptographicOperations.ZeroMemory(key);
             // Signal immediately, but run cancellation callbacks outside the session's synchronization lock.
-            _ = revocation.CancelAsync();
-            if (timedOut)
+            _ = cancellationTokenSource.CancelAsync();
+            if (sessionHasTimedOut)
             {
                 HasTimedOut = true;
                 HasPendingTimeoutNotification = true;

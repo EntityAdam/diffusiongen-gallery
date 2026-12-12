@@ -17,7 +17,7 @@ internal sealed class PendingImport(int index, string path)
     public string Path { get; } = path;
     public string Name => System.IO.Path.GetFileName(Path);
     public long Started { get; } = Stopwatch.GetTimestamp();
-    public ImportCatalogEntry? StagedEntry => stagedImport?.Entry;
+    public ImportCatalogEntry? StagedEntry => stagedImport?.ImportCatalogEntry;
     public ImportSource? OpenedSource { get; private set; }
     public ImageRecord? CommittedRecord { get; private set; }
     public bool WasSkipped { get; set; }
@@ -26,45 +26,45 @@ internal sealed class PendingImport(int index, string path)
     public ImportSource OpenSource(SourceRetention retention) =>
         OpenedSource = new ImportSource(Path, retention == SourceRetention.DeleteAfterVerification);
 
-    public async Task StageAsync(PreparedImport prepared) =>
-        stagedImport = await StagedImportWriter.WriteAsync(prepared);
+    public async Task StageAsync(PreparedImport preparedImport) =>
+        stagedImport = await StagedImportWriter.WriteAsync(preparedImport);
 
     public void AcceptCommit()
     {
-        CommittedRecord = stagedImport!.Entry.Record;
+        CommittedRecord = stagedImport!.ImportCatalogEntry.ImageRecord;
         stagedImport = null;
     }
 
-    public void RecordFailure(Exception failure) => Failure = Failure is { } previous
-        ? new AggregateException(previous, failure)
+    public void RecordFailure(Exception failure) => Failure = Failure is { } exceptionStoredOnImport
+        ? new AggregateException(exceptionStoredOnImport, failure)
         : failure;
 
-    public async Task CloseSourceAsync(IngestionTimings? timings)
+    public async Task CloseSourceAsync(IngestionTimings? ingestionTimings)
     {
-        if (OpenedSource is not { } source) return;
+        if (OpenedSource is not { } importSource) return;
         OpenedSource = null;
         var start = Stopwatch.GetTimestamp();
-        try { await source.DisposeAsync(); }
-        finally { timings?.Record(IngestionStage.CloseSource, start); }
+        try { await importSource.DisposeAsync(); }
+        finally { ingestionTimings?.Record(IngestionStage.CloseSource, start); }
     }
 
-    public async Task<Exception?> CleanupAsync(IngestionTimings? timings)
+    public async Task<Exception?> CleanupAsync(IngestionTimings? ingestionTimings)
     {
         Exception? failure = null;
-        try { await CloseSourceAsync(timings); }
+        try { await CloseSourceAsync(ingestionTimings); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             failure = exception;
         }
 
-        if (stagedImport is { } staged)
+        if (this.stagedImport is { } stagedImport)
         {
-            stagedImport = null;
-            try { StagedImportWriter.RemoveUncommitted(staged); }
+            this.stagedImport = null;
+            try { StagedImportWriter.RemoveUncommitted(stagedImport); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 var removeFailure = new IOException("Uncommitted ciphertext could not be removed.", exception);
-                failure = failure is null ? removeFailure : new AggregateException(failure, removeFailure);
+                failure = failure is null ? removeFailure : new global::System.AggregateException(failure, removeFailure);
             }
         }
 

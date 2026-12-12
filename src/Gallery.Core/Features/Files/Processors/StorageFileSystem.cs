@@ -16,12 +16,12 @@ internal static class StorageFileSystem
 
     internal static string ResolveDirectoryLinks(string directory)
     {
-        var current = new DirectoryInfo(directory);
-        if (current.Parent is not { } parent) return current.FullName;
-        var path = Path.Combine(ResolveDirectoryLinks(parent.FullName), current.Name);
+        var inputDirectoryInfo = new DirectoryInfo(directory);
+        if (inputDirectoryInfo.Parent is not { } parent) return inputDirectoryInfo.FullName;
+        var path = Path.Combine(ResolveDirectoryLinks(parent.FullName), inputDirectoryInfo.Name);
         var info = new DirectoryInfo(path);
-        var target = info.LinkTarget is null ? null : info.ResolveLinkTarget(returnFinalTarget: true);
-        return target is null ? path : ResolveDirectoryLinks(target.FullName);
+        var fileSystemInfo = info.LinkTarget is null ? null : info.ResolveLinkTarget(returnFinalTarget: true);
+        return fileSystemInfo is null ? path : ResolveDirectoryLinks(fileSystemInfo.FullName);
     }
 
     internal static long? FileLength(string path)

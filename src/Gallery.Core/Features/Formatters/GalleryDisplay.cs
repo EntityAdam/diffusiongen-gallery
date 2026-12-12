@@ -6,17 +6,17 @@ internal static class GalleryDisplayFormatter
 {
     private const string ModelExtension = ".safetensors";
 
-    internal static string FormatModelFilename(string model) => RemoveModelExtension(SelectFilename(model));
+    internal static string FormatModelFilename(string modelPath) => RemoveModelExtension(SelectFilename(modelPath));
 
-    private static string SelectFilename(string model) => model.Replace('\\', '/').Split('/')[^1];
+    private static string SelectFilename(string modelPath) => modelPath.Replace('\\', '/').Split('/')[^1];
 
     private static string RemoveModelExtension(string filename) =>
         filename.EndsWith(ModelExtension, StringComparison.OrdinalIgnoreCase) ? filename[..^ModelExtension.Length] : filename;
 
-    internal static string FormatDuration(ImageRecord image)
+    internal static string FormatDuration(ImageRecord imageRecord)
     {
-        ArgumentNullException.ThrowIfNull(image);
-        return RenderDuration(NormalizeDuration(image.DurationSeconds));
+        ArgumentNullException.ThrowIfNull(imageRecord);
+        return RenderDuration(NormalizeDuration(imageRecord.DurationSeconds));
     }
 
     private static TimeSpan NormalizeDuration(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds)));

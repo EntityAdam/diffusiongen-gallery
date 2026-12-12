@@ -15,14 +15,14 @@ internal sealed partial class VisionService
     public async Task<string> SuggestSetAsync(string collection, IReadOnlyList<MediaSet> sets, IReadOnlyList<ImageRecord> images,
         CancellationToken cancellationToken = default)
     {
-        ValidateSystemPrompt(settings.SetSuggestionSystemPrompt, SetSuggestionSystemPromptLabel);
+        ValidateSystemPrompt(visionSettings.SetSuggestionSystemPrompt, SetSuggestionSystemPromptLabel);
         var payload = BuildSetSuggestionPayload(collection, sets, images);
-        using var jsonDocument = await CompleteTextAsync(settings.Model, settings.RequestTimeoutSeconds,
-            settings.SetSuggestionSystemPrompt, payload, cancellationToken);
-        var id = ReadRequiredResponseString(jsonDocument.RootElement, "setId");
-        if (IsSuggestionOutsideCollection(id, sets))
+        using var jsonDocument = await CompleteTextAsync(visionSettings.Model, visionSettings.RequestTimeoutSeconds,
+            visionSettings.SetSuggestionSystemPrompt, payload, cancellationToken);
+        var suggestedSetId = ReadRequiredResponseString(jsonDocument.RootElement, "setId");
+        if (IsSuggestionOutsideCollection(suggestedSetId, sets))
             throw new InvalidOperationException("The model suggested a set outside this collection. No media were moved.");
-        return id;
+        return suggestedSetId;
     }
 
     private static string BuildSetSuggestionPayload(string collection, IReadOnlyList<MediaSet> sets, IReadOnlyList<ImageRecord> images) =>
@@ -33,23 +33,23 @@ internal sealed partial class VisionService
             media = images.Select(image => new { image.Description, image.Tags })
         });
 
-    private static bool IsSuggestionOutsideCollection(string id, IReadOnlyList<MediaSet> sets) =>
-        id.Length > 0 && !sets.Any(set => set.Id == id);
+    private static bool IsSuggestionOutsideCollection(string suggestedSetId, IReadOnlyList<MediaSet> sets) =>
+        suggestedSetId.Length > 0 && !sets.Any(set => set.Id == suggestedSetId);
 
-    private async Task<JsonDocument> CompleteTextAsync(string model, int requestTimeoutSeconds, string system, string prompt,
+    private async Task<JsonDocument> CompleteTextAsync(string model, int requestTimeoutSeconds, string systemPrompt, string prompt,
         CancellationToken cancellationToken)
     {
-        using var httpRequestMessage = CreateTextCompletionRequest(model, requestTimeoutSeconds, system, prompt);
+        using var httpRequestMessage = CreateTextCompletionRequest(model, requestTimeoutSeconds, systemPrompt, prompt);
         return await SendAndReadCompletionAsync(httpRequestMessage, requestTimeoutSeconds, cancellationToken);
     }
 
-    private HttpRequestMessage CreateTextCompletionRequest(string model, int requestTimeoutSeconds, string system, string prompt)
+    private HttpRequestMessage CreateTextCompletionRequest(string model, int requestTimeoutSeconds, string systemPrompt, string prompt)
     {
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, new Uri(ValidateRequest(model, requestTimeoutSeconds), "chat/completions"));
         httpRequestMessage.Content = JsonContent.Create(new
         {
-            model, temperature = settings.TextTemperature, max_tokens = settings.TextMaxTokens,
-            messages = new[] { new { role = "system", content = system }, new { role = "user", content = prompt } }
+            model, temperature = visionSettings.TextTemperature, max_tokens = visionSettings.TextMaxTokens,
+            messages = new[] { new { role = "system", content = systemPrompt }, new { role = "user", content = prompt } }
         });
         return httpRequestMessage;
     }

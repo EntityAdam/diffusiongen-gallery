@@ -29,21 +29,21 @@ internal sealed class BackupTargetAzure : IBackupTarget
         return prefix;
     }
 
-    internal static void ValidateDestination(StoredBackupSettings settings) => _ = CreateClient(settings.AzureConnectionString);
+    internal static void ValidateDestination(StoredBackupSettings storedBackupSettings) => _ = CreateClient(storedBackupSettings.AzureConnectionString);
 
     private static BlobClientOptions CreateOptions(HttpClient? httpClient)
     {
-        var options = new BlobClientOptions();
-        if (httpClient is not null) options.Transport = new HttpClientTransport(httpClient);
-        return options;
+        var blobClientOptions = new BlobClientOptions();
+        if (httpClient is not null) blobClientOptions.Transport = new HttpClientTransport(httpClient);
+        return blobClientOptions;
     }
 
     private static BlobServiceClient CreateClient(string connectionString, HttpClient? httpClient = null)
     {
         try { return new BlobServiceClient(connectionString, CreateOptions(httpClient)); }
-        catch (FormatException exception)
+        catch (FormatException formatException)
         {
-            throw new InvalidOperationException("The Azure Storage connection string is invalid.", exception);
+            throw new InvalidOperationException("The Azure Storage connection string is invalid.", formatException);
         }
     }
 
@@ -58,28 +58,28 @@ internal sealed class BackupTargetAzure : IBackupTarget
 
     public async Task<IReadOnlyList<string>> ListAsync()
     {
-        var names = await ReadTopLevelArchiveNamesAsync();
-        return OrderArchiveNames(names);
+        var topLevelArchiveNames = await ReadTopLevelArchiveNamesAsync();
+        return OrderArchiveNames(topLevelArchiveNames);
     }
 
     private async Task<List<string>> ReadTopLevelArchiveNamesAsync()
     {
-        var names = new List<string>();
+        var topLevelArchiveNames = new List<string>();
         var blobPrefix = prefix.Length == 0 ? "" : prefix + "/";
         await foreach (var blob in blobContainerClient.GetBlobsAsync(prefix: blobPrefix))
         {
             var name = blob.Name[blobPrefix.Length..];
-            if (IsTopLevelArchiveName(name)) names.Add(name);
+            if (IsTopLevelArchiveName(name)) topLevelArchiveNames.Add(name);
         }
-        return names;
+        return topLevelArchiveNames;
     }
 
     private static bool IsTopLevelArchiveName(string name) =>
         !name.Contains('/') && name.EndsWith(".zip", StringComparison.Ordinal)
         && BackupArchiveNameValidator.IsValid(name);
 
-    private static string[] OrderArchiveNames(IEnumerable<string> names) =>
-        names.OrderDescending(StringComparer.Ordinal).ToArray();
+    private static string[] OrderArchiveNames(IEnumerable<string> archiveNames) =>
+        archiveNames.OrderDescending(StringComparer.Ordinal).ToArray();
 
     public async Task<bool> ExistsAsync(string name) =>
         (await Blob(name).ExistsAsync()).Value;
@@ -99,10 +99,10 @@ internal sealed class BackupTargetAzure : IBackupTarget
             throw new InvalidOperationException("The SAS URL must address a container, not a storage account or an individual blob.");
         var queryValuesByParameterName = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(part => part.Split('=', 2))
-            .GroupBy(part => Uri.UnescapeDataString(part[0].Replace('+', ' ')), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key,
-                group => string.Join(',', group.Select(part => part.Length == 2
-                    ? Uri.UnescapeDataString(part[1].Replace('+', ' ')) : "")), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(queryParts => Uri.UnescapeDataString(queryParts[0].Replace('+', ' ')), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(queryParameterEntries => queryParameterEntries.Key,
+                queryParameterEntries => string.Join(',', queryParameterEntries.Select(queryParts => queryParts.Length == 2
+                    ? Uri.UnescapeDataString(queryParts[1].Replace('+', ' ')) : "")), StringComparer.OrdinalIgnoreCase);
         if (!IsContainerSasWithReadAndListPermissions(queryValuesByParameterName))
             throw new InvalidOperationException("Use a container-level SAS URL with read and list permissions.");
         return uri;

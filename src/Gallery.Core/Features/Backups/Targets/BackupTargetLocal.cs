@@ -50,12 +50,12 @@ internal sealed class BackupTargetLocal(string directory) : IBackupTarget
             await using (var source = new FileStream(
                 sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (var temporary = new FileStream(
+            await using (var archiveStagingStream = new FileStream(
                 temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await source.CopyToAsync(temporary);
-                await temporary.FlushAsync();
+                await source.CopyToAsync(archiveStagingStream);
+                await archiveStagingStream.FlushAsync();
             }
             File.Move(temporaryPath, destinationPath, overwrite: false);
         }

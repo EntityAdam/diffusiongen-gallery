@@ -38,12 +38,12 @@ public sealed class GalleryIngestionTests
             var primary = new IOException("catalog commit failed");
             item.RecordFailure(primary);
 
-            var cleanup = Assert.IsType<IOException>(await item.CleanupAsync(timings: null));
+            var cleanup = Assert.IsType<IOException>(await item.CleanupAsync(ingestionTimings: null));
             var failure = Assert.IsType<AggregateException>(item.Failure);
             Assert.Collection(failure.InnerExceptions, error => Assert.Same(primary, error), error => Assert.Same(cleanup, error));
             Assert.Null(item.OpenedSource);
             Assert.Null(item.StagedEntry);
-            Assert.Null(await item.CleanupAsync(timings: null));
+            Assert.Null(await item.CleanupAsync(ingestionTimings: null));
             Assert.Same(failure, item.Failure);
         }
         finally { directory.Delete(recursive: true); }
@@ -120,7 +120,7 @@ public sealed class GalleryIngestionTests
         await fixture.InitializeAsync();
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(MakePng()), "thumbnail.png", "folder");
 
-        using var thumbnailStream = await fixture.Scope.Media.OpenThumbnailAsync(image.Id);
+        using var thumbnailStream = await fixture.Scope.Media.ReadBrowsingThumbnailAsync(image.Id);
         Assert.True(thumbnailStream.CanRead);
         var signature = new byte[8];
         Assert.Equal(signature.Length, await thumbnailStream.ReadAsync(signature));
@@ -451,10 +451,10 @@ public sealed class GalleryIngestionTests
 
         // Assert
         Assert.Equal((3, 2, 1, 0), (report.FilesFound, report.Imported, report.Skipped, report.Failed));
-        Assert.Equal(3, report.Stages.Single(stage => stage.Stage == IngestionStage.File).Count);
+        Assert.Equal(3, report.StageTimings.Single(stage => stage.Stage == IngestionStage.File).Count);
         // Parallel workers can both decode the duplicate before one is rejected at persist time.
-        Assert.InRange(report.Stages.Single(stage => stage.Stage == IngestionStage.Decode).Count, 2, 3);
-        Assert.Equal(1, report.Stages.Single(stage => stage.Stage == IngestionStage.CatalogInsert).Count);
+        Assert.InRange(report.StageTimings.Single(stage => stage.Stage == IngestionStage.Decode).Count, 2, 3);
+        Assert.Equal(1, report.StageTimings.Single(stage => stage.Stage == IngestionStage.CatalogInsert).Count);
         Assert.Equal(bytes.Length * 2L + MakePng(30, 18).Length, report.SourceBytes);
         Assert.True(report.WallMs > 0, $"Expected ingestion wall time greater than 0 ms; Actual: {report.WallMs} ms.");
         foreach (var forbidden in new[] { "secret-folder-name", "private-", fixture.Root, Path.GetTempPath() })

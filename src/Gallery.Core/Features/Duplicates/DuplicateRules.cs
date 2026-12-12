@@ -9,19 +9,19 @@ internal static class DuplicateRules
     public const int Threshold = 6;
     public static int HammingDistance(ulong firstHash, ulong secondHash) => BitOperations.PopCount(firstHash ^ secondHash);
 
-    public static List<DuplicateGroup> GroupDuplicates(IReadOnlyList<ImageRecord> records,
+    public static List<DuplicateGroup> GroupDuplicates(IReadOnlyList<ImageRecord> imageRecords,
         Func<ImageRecord, ulong> hashOf, Func<string, long?> fileLength)
     {
-        var imageHashes = CollectImageHashes(records, hashOf);
-        var parentIndexes = CreateParentIndexes(records.Count);
-        ConnectDuplicateRecords(records, imageHashes, parentIndexes);
+        var imageHashes = CollectImageHashes(imageRecords, hashOf);
+        var parentIndexes = CreateParentIndexes(imageRecords.Count);
+        ConnectDuplicateRecords(imageRecords, imageHashes, parentIndexes);
         var duplicateGroups = CollectDuplicateComponents(parentIndexes)
-            .Select(componentIndexes => CreateDuplicateGroup(componentIndexes, records, imageHashes, fileLength));
+            .Select(componentIndexes => CreateDuplicateGroup(componentIndexes, imageRecords, imageHashes, fileLength));
         return OrderDuplicateGroups(duplicateGroups);
     }
 
-    private static ulong[] CollectImageHashes(IReadOnlyList<ImageRecord> records, Func<ImageRecord, ulong> hashOf) =>
-        records.Select(hashOf).ToArray();
+    private static ulong[] CollectImageHashes(IReadOnlyList<ImageRecord> imageRecords, Func<ImageRecord, ulong> hashOf) =>
+        imageRecords.Select(hashOf).ToArray();
 
     private static int[] CreateParentIndexes(int recordCount) => Enumerable.Range(0, recordCount).ToArray();
 
@@ -31,14 +31,14 @@ internal static class DuplicateRules
             .Where(component => component.Count() > 1)
             .Select(component => component.ToList());
 
-    private static void ConnectDuplicateRecords(IReadOnlyList<ImageRecord> records, ulong[] imageHashes,
+    private static void ConnectDuplicateRecords(IReadOnlyList<ImageRecord> imageRecords, ulong[] imageHashes,
         int[] parentIndexes)
     {
-        for (var candidateIndex = 0; candidateIndex < records.Count; candidateIndex++)
-            for (var comparisonIndex = candidateIndex + 1; comparisonIndex < records.Count; comparisonIndex++)
+        for (var candidateIndex = 0; candidateIndex < imageRecords.Count; candidateIndex++)
+            for (var comparisonIndex = candidateIndex + 1; comparisonIndex < imageRecords.Count; comparisonIndex++)
             {
-                var candidateRecord = records[candidateIndex];
-                var comparisonRecord = records[comparisonIndex];
+                var candidateRecord = imageRecords[candidateIndex];
+                var comparisonRecord = imageRecords[comparisonIndex];
                 if (candidateRecord.MediaType != comparisonRecord.MediaType) continue;
                 if (AreDuplicates(candidateRecord, comparisonRecord, imageHashes[candidateIndex],
                     imageHashes[comparisonIndex]))
@@ -46,11 +46,11 @@ internal static class DuplicateRules
             }
     }
 
-    private static DuplicateGroup CreateDuplicateGroup(List<int> componentIndexes, IReadOnlyList<ImageRecord> records,
+    private static DuplicateGroup CreateDuplicateGroup(List<int> componentIndexes, IReadOnlyList<ImageRecord> imageRecords,
         ulong[] imageHashes, Func<string, long?> fileLength)
     {
         var maximumDistance = MaximumGroupDistance(componentIndexes, imageHashes);
-        var duplicateRecords = componentIndexes.Select(index => records[index]).ToList();
+        var duplicateRecords = componentIndexes.Select(index => imageRecords[index]).ToList();
         var imageRecord = PickKeeper(duplicateRecords);
         var orderedDuplicateRecords = OrderDuplicateRecords(duplicateRecords, imageRecord);
         var groupIsExact = AllRecordsMatchExactly(duplicateRecords, imageRecord);
@@ -83,18 +83,18 @@ internal static class DuplicateRules
     private static long CalculateReclaimableBytes(
         List<ImageRecord> orderedDuplicateRecords, Func<string, long?> fileLength) =>
         orderedDuplicateRecords.Skip(1)
-            .Sum(duplicateImageRecord => fileLength(duplicateImageRecord.StoredPath) ?? 0);
+            .Sum(imageRecord => fileLength(imageRecord.StoredPath) ?? 0);
 
     private static List<DuplicateGroup> OrderDuplicateGroups(IEnumerable<DuplicateGroup> duplicateGroups) =>
         duplicateGroups.OrderByDescending(duplicateGroup => duplicateGroup.ReclaimableBytes)
-            .ThenByDescending(group => group.ImageIds.Length).ToList();
+            .ThenByDescending(duplicateGroup => duplicateGroup.ImageIds.Length).ToList();
 
     private static bool AreDuplicates(ImageRecord candidateRecord, ImageRecord comparisonRecord, ulong candidateHash,
         ulong comparisonHash) =>
         RecordsMatchExactly(candidateRecord, comparisonRecord)
         || (HammingDistance(candidateHash, comparisonHash) <= Threshold && SimilarShape(candidateRecord, comparisonRecord));
 
-    public static ImageRecord PickDuplicateKeeper(IEnumerable<ImageRecord> records) => PickKeeper(records);
+    public static ImageRecord PickDuplicateKeeper(IEnumerable<ImageRecord> imageRecords) => PickKeeper(imageRecords);
 
     public static HashSet<string> InitialDuplicateKeepers(IReadOnlyCollection<ImageRecord> duplicateImageRecords) =>
         InitialKeepers(duplicateImageRecords);
@@ -118,8 +118,8 @@ internal static class DuplicateRules
             ? unmarkedImageIds : [PickKeeper(groupRecords).Id];
     }
 
-    private static HashSet<string> CollectUnmarkedIds(IEnumerable<ImageRecord> records) =>
-        records.Where(imageRecord => !imageRecord.IsMarkedForDeletion).Select(imageRecord => imageRecord.Id).ToHashSet();
+    private static HashSet<string> CollectUnmarkedIds(IEnumerable<ImageRecord> imageRecords) =>
+        imageRecords.Where(imageRecord => !imageRecord.IsMarkedForDeletion).Select(imageRecord => imageRecord.Id).ToHashSet();
 
     private static bool HasPartialDeletionDecision(IReadOnlyCollection<string> unmarkedIds, int recordCount) =>
         unmarkedIds.Count > 0 && unmarkedIds.Count < recordCount;

@@ -9,29 +9,31 @@ public sealed record CollectionCatalog(ImmutableArray<CollectionDefinition> Coll
     public const string SettingId = "collection-hierarchy";
     public const string SettingPurpose = "collection-hierarchy:v1";
     public static CollectionCatalog Empty { get; } = new([], []);
-    public string PathOf(ImageRecord image)
+    public string PathOf(ImageRecord imageRecord)
     {
-        var set = Sets.FirstOrDefault(item => item.Id == image.SetId);
-        if (set is null) return "Unorganized";
+        var mediaSet = Sets.FirstOrDefault(item => item.Id == imageRecord.SetId);
+        if (mediaSet is null) return "Unorganized";
 
-        var collections = Collections.Where(collection => collection.Id == set.CollectionId).Take(2).ToArray();
+        var collections = Collections.Where(collectionDefinition => collectionDefinition.Id == mediaSet.CollectionId).Take(2).ToArray();
         if (collections.Length != 1)
             throw new InvalidOperationException(
-                $"Set '{set.Id}' expected exactly one parent collection with ID '{set.CollectionId}', but found {(collections.Length == 0 ? "no matches" : "multiple matches")}.");
-        return $"{collections[0].Name} / {set.Name}";
+                $"Set '{mediaSet.Id}' expected exactly one parent collection with ID '{mediaSet.CollectionId}', but found {(collections.Length == 0 ? "no matches" : "multiple matches")}.");
+        return $"{collections[0].Name} / {mediaSet.Name}";
     }
 }
 
 // Undo contains only organization data. Fresh notes, tags and ratings are preserved when it is applied.
 public sealed record MediaPlacement(string Id, string? SetId, long Order, ImmutableArray<string> Collections, ImmutableArray<string> LegacyCollections);
-public sealed record CollectionUndo(CollectionCatalog Before, long ExpectedRevision, ImmutableArray<MediaPlacement> BeforeMedia, ImmutableArray<MediaPlacement> AfterMedia, string? RenamedCollectionId = null)
+public sealed record CollectionUndo(
+    CollectionCatalog collectionCatalog, long ExpectedRevision, ImmutableArray<MediaPlacement> BeforeMediaPlacements,
+    ImmutableArray<MediaPlacement> AfterMediaPlacements, string? RenamedCollectionId = null)
 {
     internal object? ResourceIdentity { get; init; }
     internal ImmutableArray<SavedViewCollectionChange>? RenamedViewChanges { get; init; }
 }
 
 internal sealed record SavedViewCollectionChange(string Name, string BeforeCollection, string AfterCollection);
-public sealed record CollectionMutation(CollectionCatalog Catalog, CollectionUndo Undo)
+public sealed record CollectionMutation(CollectionCatalog UpdatedCatalog, CollectionUndo UndoState)
 {
     public ImmutableArray<ImageRecord> ChangedRecords { get; init; } = [];
 }

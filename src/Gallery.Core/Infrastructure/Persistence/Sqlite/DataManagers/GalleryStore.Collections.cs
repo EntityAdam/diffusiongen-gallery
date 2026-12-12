@@ -8,78 +8,78 @@ namespace Gallery.Core.Infrastructure.Persistence.Sqlite.DataManagers;
 
 internal sealed partial class GalleryStore
 {
-    public async Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> records, CollectionCatalog catalog,
+    public async Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> imageRecords, CollectionCatalog collectionCatalog,
         IReadOnlyList<SavedView>? views, byte[] key)
     {
-        await using var connection = await OpenAsync();
-        using var transaction = connection.BeginTransaction();
-        await UpdateCatalogRecordsAsync(connection, transaction, records, key);
-        await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
-            EncodeSetting(catalog, CollectionCatalog.SettingPurpose, key));
+        await using var sqliteConnection = await OpenAsync();
+        using var sqliteTransaction = sqliteConnection.BeginTransaction();
+        await UpdateCatalogRecordsAsync(sqliteConnection, sqliteTransaction, imageRecords, key);
+        await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, CollectionCatalog.SettingId,
+            EncodeSetting(collectionCatalog, CollectionCatalog.SettingPurpose, key));
         if (views is not null)
-            await SaveCatalogSettingAsync(connection, transaction, SavedViewsId, EncodeSetting(views, SavedViewsPurpose, key));
-        transaction.Commit();
+            await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, SavedViewsId, EncodeSetting(views, SavedViewsPurpose, key));
+        sqliteTransaction.Commit();
     }
 
-    public async Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+    public async Task CommitCollectionRemovalAsync(CollectionCatalog collectionCatalog, IReadOnlyList<string> removedImageIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key)
     {
-        await using var connection = await OpenAsync();
-        using var transaction = connection.BeginTransaction();
-        foreach (var id in removedIds)
-            await DeleteImageAsync(connection, transaction, id);
-        await EnqueueAsync(connection, transaction, deletions);
-        await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
-            EncodeSetting(remainingCatalog, CollectionCatalog.SettingPurpose, key));
-        transaction.Commit();
+        await using var sqliteConnection = await OpenAsync();
+        using var sqliteTransaction = sqliteConnection.BeginTransaction();
+        foreach (var removedImageId in removedImageIds)
+            await DeleteImageAsync(sqliteConnection, sqliteTransaction, removedImageId);
+        await EnqueueAsync(sqliteConnection, sqliteTransaction, deletions);
+        await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, CollectionCatalog.SettingId,
+            EncodeSetting(collectionCatalog, CollectionCatalog.SettingPurpose, key));
+        sqliteTransaction.Commit();
     }
 
-    public async Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
-        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key)
+    public async Task CommitCollectionImportAsync(CollectionCatalog? collectionCatalog, TagCatalog? tagCatalog, CollectionImportReceipt collectionImportReceipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMediaCatalogEntries, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key)
     {
-        await using var connection = await OpenAsync();
-        using var transaction = connection.BeginTransaction();
-        await foreach (var entry in newMedia)
-            await InsertImportCatalogEntryAsync(connection, transaction, entry, key);
-        await foreach (var edit in edits)
+        await using var sqliteConnection = await OpenAsync();
+        using var sqliteTransaction = sqliteConnection.BeginTransaction();
+        await foreach (var importCatalogEntry in newMediaCatalogEntries)
+            await InsertImportCatalogEntryAsync(sqliteConnection, sqliteTransaction, importCatalogEntry, key);
+        await foreach (var collectionImportEdit in edits)
         {
-            if (edit.Existing) await WriteUpdatedRecordAsync(connection, transaction, edit.Record, key, CancellationToken.None);
-            if (edit.Analysis is { } analysis)
-                await SaveVisionAnalysisAsync(connection, transaction, edit.Record.Id,
-                    EncodeSetting(analysis, $"vision-analysis:v1:{edit.Record.Id}", key));
-            else if (edit.Existing)
+            if (collectionImportEdit.ImageRecordExists) await WriteUpdatedRecordAsync(sqliteConnection, sqliteTransaction, collectionImportEdit.ImageRecord, key, CancellationToken.None);
+            if (collectionImportEdit.VisionAnalysis is { } analysis)
+                await SaveVisionAnalysisAsync(sqliteConnection, sqliteTransaction, collectionImportEdit.ImageRecord.Id,
+                    EncodeSetting(analysis, $"vision-analysis:v1:{collectionImportEdit.ImageRecord.Id}", key));
+            else if (collectionImportEdit.ImageRecordExists)
             {
-                using var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText = "DELETE FROM vision_analysis WHERE image_id = $id";
-                command.Parameters.AddWithValue("$id", edit.Record.Id);
-                await command.ExecuteNonQueryAsync();
+                using var sqliteCommand = sqliteConnection.CreateCommand();
+                sqliteCommand.Transaction = sqliteTransaction;
+                sqliteCommand.CommandText = "DELETE FROM vision_analysis WHERE image_id = $id";
+                sqliteCommand.Parameters.AddWithValue("$id", collectionImportEdit.ImageRecord.Id);
+                await sqliteCommand.ExecuteNonQueryAsync();
             }
         }
-        if (catalog is not null)
-            await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
-                EncodeSetting(catalog, CollectionCatalog.SettingPurpose, key));
-        if (tags is not null)
-            await SaveCatalogSettingAsync(connection, transaction, TagCatalog.SettingId, EncodeSetting(tags, TagCatalog.SettingPurpose, key));
-        await SaveCatalogSettingAsync(connection, transaction, CollectionImportReceipt.SettingId,
-            EncodeSetting(receipt, CollectionImportReceipt.Purpose, key));
-        transaction.Commit();
+        if (collectionCatalog is not null)
+            await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, CollectionCatalog.SettingId,
+                EncodeSetting(collectionCatalog, CollectionCatalog.SettingPurpose, key));
+        if (tagCatalog is not null)
+            await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, TagCatalog.SettingId, EncodeSetting(tagCatalog, TagCatalog.SettingPurpose, key));
+        await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, CollectionImportReceipt.SettingId,
+            EncodeSetting(collectionImportReceipt, CollectionImportReceipt.Purpose, key));
+        sqliteTransaction.Commit();
     }
 
-    private static async Task UpdateCatalogRecordsAsync(SqliteConnection connection, SqliteTransaction transaction,
-        IReadOnlyList<ImageRecord> records, byte[] key)
+    private static async Task UpdateCatalogRecordsAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction,
+        IReadOnlyList<ImageRecord> imageRecords, byte[] key)
     {
-        foreach (var record in records)
+        foreach (var imageRecord in imageRecords)
         {
-            using var command = GalleryStoreCommandFactory.CreateUpdateImage(connection, record.Id, EncodeRecord(record, key), transaction);
-            RequireSingleImageMutation(await command.ExecuteNonQueryAsync(), record.Id, UpdateAction, UpdatedOutcome);
+            using var command = GalleryStoreCommandFactory.CreateUpdateImage(sqliteConnection, imageRecord.Id, EncodeRecord(imageRecord, key), sqliteTransaction);
+            RequireSingleImageMutation(await command.ExecuteNonQueryAsync(), imageRecord.Id, UpdateAction, UpdatedOutcome);
         }
     }
 
-    private static async Task SaveCatalogSettingAsync(SqliteConnection connection, SqliteTransaction transaction, string id, byte[] payload)
+    private static async Task SaveCatalogSettingAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction, string settingId, byte[] payload)
     {
-        using var command = GalleryStoreCommandFactory.CreateSaveSettings(connection, id, payload);
-        command.Transaction = transaction;
+        using var command = GalleryStoreCommandFactory.CreateSaveSettings(sqliteConnection, settingId, payload);
+        command.Transaction = sqliteTransaction;
         await command.ExecuteNonQueryAsync();
     }
 }

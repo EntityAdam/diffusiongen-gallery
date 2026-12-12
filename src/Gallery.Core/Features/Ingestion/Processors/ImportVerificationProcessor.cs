@@ -6,30 +6,30 @@ namespace Gallery.Core.Features.Ingestion.Processors;
 
 internal static class ImportVerificationProcessor
 {
-    public static void Verify(ImageRecord imageRecord, ReadOnlySpan<byte> thumbnail, byte[] plain)
+    public static void Verify(ImageRecord imageRecord, ReadOnlySpan<byte> thumbnail, byte[] plaintextMediaBytes)
     {
         try
         {
-            VerifyContentHash(imageRecord, plain);
-            VerifyImageDimensions(imageRecord, plain);
+            VerifyContentHash(imageRecord, plaintextMediaBytes);
+            VerifyImageDimensions(imageRecord, plaintextMediaBytes);
             VerifyThumbnail(thumbnail);
         }
-        finally { CryptographicOperations.ZeroMemory(plain); }
+        finally { CryptographicOperations.ZeroMemory(plaintextMediaBytes); }
     }
 
-    private static void VerifyContentHash(ImageRecord imageRecord, byte[] plain)
+    private static void VerifyContentHash(ImageRecord imageRecord, byte[] plaintextMediaBytes)
     {
-        if (!SavedContentMatches(imageRecord, plain))
+        if (!SavedContentMatches(imageRecord, plaintextMediaBytes))
             throw new CryptographicException("Saved file did not match the imported content.");
     }
 
-    private static bool SavedContentMatches(ImageRecord imageRecord, byte[] plain) =>
-        imageRecord.ContentSha256.Length > 0 && Convert.ToHexString(SHA256.HashData(plain)) == imageRecord.ContentSha256;
+    private static bool SavedContentMatches(ImageRecord imageRecord, byte[] plaintextMediaBytes) =>
+        imageRecord.ContentSha256.Length > 0 && Convert.ToHexString(SHA256.HashData(plaintextMediaBytes)) == imageRecord.ContentSha256;
 
-    private static void VerifyImageDimensions(ImageRecord imageRecord, byte[] plain)
+    private static void VerifyImageDimensions(ImageRecord imageRecord, byte[] plaintextMediaBytes)
     {
         if (imageRecord.IsVideo) return;
-        if (!DimensionsMatch(Image.Identify(plain), imageRecord))
+        if (!DimensionsMatch(Image.Identify(plaintextMediaBytes), imageRecord))
             throw new CryptographicException("Saved media dimensions did not match the catalog.");
     }
 

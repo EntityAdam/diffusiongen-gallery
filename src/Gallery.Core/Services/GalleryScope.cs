@@ -28,8 +28,8 @@ public sealed class GalleryScope : IDisposable
     private readonly GalleryLifetime galleryLifetime;
     private readonly VaultSession vaultSession;
     private readonly VaultAccess vaultAccess;
-    private readonly GalleryDriveQueue driveQueue;
-    private readonly GalleryImportWorkflow importWorkflow;
+    private readonly GalleryDriveQueue galleryDriveQueue;
+    private readonly GalleryImportWorkflow galleryImportWorkflow;
     private readonly HttpClient? ownedHttpClient;
 
     public IGalleryBackup Backup { get; }
@@ -49,44 +49,44 @@ public sealed class GalleryScope : IDisposable
     public IGalleryVision Vision { get; }
 
     internal GalleryScope(IGalleryStore galleryStore, VaultStore vaultStore, VaultSession vaultSession, VideoTools? videoTools = null,
-        VisionManager? visionManager = null, IGalleryStoreFactory? storeFactory = null, HttpClient? httpClient = null)
-        : this(galleryStore, vaultStore, vaultSession, videoTools, visionManager, storeFactory, httpClient, ownsHttpClient: false)
+        VisionManager? visionManager = null, IGalleryStoreFactory? galleryStoreFactory = null, HttpClient? httpClient = null)
+        : this(galleryStore, vaultStore, vaultSession, videoTools, visionManager, galleryStoreFactory, httpClient, ownsHttpClient: false)
     {
     }
 
     private GalleryScope(IGalleryStore galleryStore, VaultStore vaultStore, VaultSession vaultSession, VideoTools? videoTools,
-        VisionManager? visionManager, IGalleryStoreFactory? storeFactory, HttpClient? httpClient, bool ownsHttpClient)
+        VisionManager? visionManager, IGalleryStoreFactory? galleryStoreFactory, HttpClient? httpClient, bool ownsHttpClient)
     {
-        galleryLifetime = new GalleryLifetime(galleryStore, vaultStore, storeFactory);
+        galleryLifetime = new GalleryLifetime(galleryStore, vaultStore, galleryStoreFactory);
         this.vaultSession = vaultSession;
         ownedHttpClient = ownsHttpClient ? httpClient : null;
-        var sessionLockPolicy = new VaultSessionLockPolicy(galleryLifetime, vaultSession);
-        vaultAccess = new VaultAccess(galleryLifetime, vaultSession, sessionLockPolicy);
-        driveQueue = new GalleryDriveQueue(galleryLifetime, vaultSession);
-        importWorkflow = new GalleryImportWorkflow(galleryLifetime, vaultSession, videoTools);
+        var vaultSessionLockPolicy = new VaultSessionLockPolicy(galleryLifetime, vaultSession);
+        vaultAccess = new VaultAccess(galleryLifetime, vaultSession, vaultSessionLockPolicy);
+        galleryDriveQueue = new GalleryDriveQueue(galleryLifetime, vaultSession);
+        galleryImportWorkflow = new GalleryImportWorkflow(galleryLifetime, vaultSession, videoTools);
 
-        var mediaStorageIndex = new MediaStorageIndex(galleryLifetime, vaultSession, driveQueue);
+        var mediaStorageIndex = new MediaStorageIndex(galleryLifetime, vaultSession, galleryDriveQueue);
         var tagCatalogManager = new TagCatalogManager(galleryLifetime, vaultSession);
-        var recordEditor = new GalleryRecordEditor(galleryLifetime, vaultSession, tagCatalogManager);
+        var galleryRecordEditor = new GalleryRecordEditor(galleryLifetime, vaultSession, tagCatalogManager);
         var collectionOrganizer = new CollectionOrganizer(galleryLifetime, vaultSession,
-            new CollectionSplitter(galleryLifetime, vaultSession, driveQueue), new CollectionImporter(galleryLifetime, vaultSession));
+            new CollectionSplitter(galleryLifetime, vaultSession, galleryDriveQueue), new CollectionImporter(galleryLifetime, vaultSession));
         var vaultManager = new VaultManager(galleryLifetime, vaultSession);
-        var vaultLocations = new VaultLocationCoordinator(galleryLifetime, vaultSession, driveQueue, sessionLockPolicy);
+        var vaultLocationCoordinator = new VaultLocationCoordinator(galleryLifetime, vaultSession, galleryDriveQueue, vaultSessionLockPolicy);
 
         Backup = new GalleryBackupWriter(galleryLifetime, vaultSession, httpClient);
-        Catalog = new GalleryCatalogLoader(galleryLifetime, vaultSession, mediaStorageIndex, driveQueue);
+        Catalog = new GalleryCatalogLoader(galleryLifetime, vaultSession, mediaStorageIndex, galleryDriveQueue);
         Collections = collectionOrganizer;
         Settings = new GallerySettings(galleryLifetime, vaultSession);
-        DriveOperations = new GalleryDriveControls(driveQueue);
-        Duplicates = new GalleryDuplicates(new DuplicateScanner(galleryLifetime, vaultSession), recordEditor);
-        Records = recordEditor;
-        Ingestion = importWorkflow;
-        Vault = new GalleryVault(galleryLifetime, vaultSession, vaultAccess, vaultManager, vaultLocations);
+        DriveOperations = new GalleryDriveControls(galleryDriveQueue);
+        Duplicates = new GalleryDuplicates(new DuplicateScanner(galleryLifetime, vaultSession), galleryRecordEditor);
+        Records = galleryRecordEditor;
+        Ingestion = galleryImportWorkflow;
+        Vault = new GalleryVault(galleryLifetime, vaultSession, vaultAccess, vaultManager, vaultLocationCoordinator);
         Media = new GalleryMediaReader(galleryLifetime, vaultSession);
         MediaMaintenance = new GalleryMediaMaintenance(
-            new RemovalManager(galleryLifetime, vaultSession, driveQueue.Start),
-            new StoredMediaMover(galleryLifetime, vaultSession, driveQueue));
-        Restore = new GalleryRestore(vaultLocations, ownedHttpClient);
+            new RemovalManager(galleryLifetime, vaultSession, galleryDriveQueue.Start),
+            new StoredMediaMover(galleryLifetime, vaultSession, galleryDriveQueue));
+        Restore = new GalleryRestore(vaultLocationCoordinator, ownedHttpClient);
         Storage = mediaStorageIndex;
         Tags = tagCatalogManager;
         Vision = new GalleryVisionWorkflow(galleryLifetime, vaultSession, visionManager);
@@ -102,17 +102,17 @@ public sealed class GalleryScope : IDisposable
         VaultSession? vaultSession = null;
         try
         {
-            var history = new VaultHistory(galleryRuntimeOptions.StateDirectory ?? GalleryPaths.DefaultApplicationDirectory);
-            var tools = CreateVideoTools(galleryRuntimeOptions);
-            var root = ResolveStartupRoot(history, vaultRoot);
-            var storeFactory = new GalleryStoreFactory(galleryRuntimeOptions.CatalogBackend);
-            var store = storeFactory.Create(root);
+            var vaultHistory = new VaultHistory(galleryRuntimeOptions.StateDirectory ?? GalleryPaths.DefaultApplicationDirectory);
+            var videoTools = CreateVideoTools(galleryRuntimeOptions);
+            var root = ResolveStartupRoot(vaultHistory, vaultRoot);
+            var galleryStoreFactory = new GalleryStoreFactory(galleryRuntimeOptions.CatalogBackend);
+            var store = galleryStoreFactory.Create(root);
             var vaultStore = new VaultStore(root);
             vaultSession = new VaultSession();
-            var gallery = new GalleryScope(store, vaultStore, vaultSession, tools,
-                new VisionManager(ownedHttpClient), storeFactory, ownedHttpClient, ownsHttpClient: true);
-            gallery.galleryLifetime.InitializeHistory(history);
-            return gallery;
+            var galleryScope = new GalleryScope(store, vaultStore, vaultSession, videoTools,
+                new VisionManager(ownedHttpClient), galleryStoreFactory, ownedHttpClient, ownsHttpClient: true);
+            galleryScope.galleryLifetime.InitializeHistory(vaultHistory);
+            return galleryScope;
         }
         catch
         {
@@ -129,13 +129,13 @@ public sealed class GalleryScope : IDisposable
         return new VideoTools(toolOptions.ConfiguredPath, toolOptions.SearchPaths);
     }
 
-    private static string ResolveStartupRoot(VaultHistory history, string vaultRoot) =>
-        history.Read() ?? vaultRoot;
+    private static string ResolveStartupRoot(VaultHistory vaultHistory, string vaultRoot) =>
+        vaultHistory.Read() ?? vaultRoot;
 
     public void Dispose()
     {
         if (!galleryLifetime.TryBeginDisposal()) return;
-        driveQueue.Dispose();
+        galleryDriveQueue.Dispose();
         vaultSession.Dispose();
         _ = vaultAccess.ReleaseCheckoutAfterOperationsAsync();
         ownedHttpClient?.Dispose();
@@ -143,10 +143,10 @@ public sealed class GalleryScope : IDisposable
 
     internal TimeSpan DriveRetryDelay
     {
-        get => driveQueue.DriveRetryDelay;
-        set => driveQueue.DriveRetryDelay = value;
+        get => galleryDriveQueue.DriveRetryDelay;
+        set => galleryDriveQueue.DriveRetryDelay = value;
     }
 
-    internal Task<List<CatalogImportSource>> ReadImportSourcesAsync() => importWorkflow.ReadImportSourcesAsync();
-    internal ValueTask<IAsyncDisposable> OpenCatalogOperationAsync() => importWorkflow.OpenCatalogOperationAsync();
+    internal Task<List<CatalogImportSource>> ReadImportSourcesAsync() => galleryImportWorkflow.ReadImportSourcesAsync();
+    internal ValueTask<IAsyncDisposable> OpenCatalogOperationAsync() => galleryImportWorkflow.OpenCatalogOperationAsync();
 }

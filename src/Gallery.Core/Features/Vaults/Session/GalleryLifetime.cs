@@ -3,7 +3,7 @@ using Gallery.Core.Infrastructure.Persistence;
 
 namespace Gallery.Core.Features.Vaults.Session;
 
-internal sealed record GalleryLocation(IGalleryStore GalleryStore, VaultStore VaultStore, VaultCheckout? Checkout);
+internal sealed record GalleryLocation(IGalleryStore GalleryStore, VaultStore VaultStore, VaultCheckout? VaultCheckout);
 
 /// <summary>
 /// Owns the location generations and checkout for one gallery scope. The lifecycle gate serializes
@@ -13,25 +13,25 @@ internal sealed record GalleryLocation(IGalleryStore GalleryStore, VaultStore Va
 /// publishing operation until it finishes old-location cleanup. Disposal admission is thread safe.
 /// </summary>
 internal sealed class GalleryLifetime(
-    IGalleryStore galleryStore, VaultStore vaultStore, IGalleryStoreFactory? storeFactory = null,
+    IGalleryStore galleryStore, VaultStore vaultStore, IGalleryStoreFactory? galleryStoreFactory = null,
     Func<string, VaultCheckout>? acquireCheckout = null)
 {
     // Serializes disposal admission with checkout publication so disposal cleanup observes every published checkout.
     private readonly object publicationGate = new();
-    private GalleryLocation publishedLocation = new(galleryStore, vaultStore, null);
+    private GalleryLocation galleryLocation = new(galleryStore, vaultStore, null);
     private int disposalStarted;
     private VaultHistory? history;
 
-    internal IGalleryStoreFactory StoreFactory { get; } = storeFactory ?? new GalleryStoreFactory();
+    internal IGalleryStoreFactory StoreFactory { get; } = galleryStoreFactory ?? new GalleryStoreFactory();
 
     internal SemaphoreSlim Gate { get; } = new(1, 1);
-    internal GalleryLocation Current => Volatile.Read(ref publishedLocation);
+    internal GalleryLocation Current => Volatile.Read(ref galleryLocation);
     internal VaultHistory? History => Volatile.Read(ref history);
-    internal bool IsDisposed => Volatile.Read(ref disposalStarted) != 0;
+    internal bool HasStartedDisposal => Volatile.Read(ref disposalStarted) != 0;
 
-    internal void InitializeHistory(VaultHistory value)
+    internal void InitializeHistory(VaultHistory vaultHistory)
     {
-        if (Interlocked.CompareExchange(ref history, value, null) is not null)
+        if (Interlocked.CompareExchange(ref history, vaultHistory, null) is not null)
             throw new InvalidOperationException("Gallery history has already been initialized for this scope.");
     }
 
@@ -44,36 +44,36 @@ internal sealed class GalleryLifetime(
 
     internal void EnsureCheckout()
     {
-        ObjectDisposedException.ThrowIf(IsDisposed, this);
-        var location = Current;
-        if (location.Checkout is not null) return;
-        var acquiredCheckout = (acquireCheckout ?? VaultCheckout.Acquire)(location.VaultStore.Root);
+        ObjectDisposedException.ThrowIf(HasStartedDisposal, this);
+        var galleryLocation = Current;
+        if (galleryLocation.VaultCheckout is not null) return;
+        var vaultCheckout = (acquireCheckout ?? VaultCheckout.Acquire)(galleryLocation.VaultStore.Root);
         lock (publicationGate)
         {
-            if (!IsDisposed)
+            if (!HasStartedDisposal)
             {
-                Volatile.Write(ref publishedLocation, location with { Checkout = acquiredCheckout });
+                Volatile.Write(ref this.galleryLocation, galleryLocation with { VaultCheckout = vaultCheckout });
                 return;
             }
         }
-        acquiredCheckout.Dispose();
+        vaultCheckout.Dispose();
         throw new ObjectDisposedException(GetType().FullName);
     }
 
     internal void ReleaseCheckout()
     {
-        var location = Current;
-        location.Checkout?.Dispose();
-        Volatile.Write(ref publishedLocation, location with { Checkout = null });
+        var galleryLocation = Current;
+        galleryLocation.VaultCheckout?.Dispose();
+        Volatile.Write(ref this.galleryLocation, galleryLocation with { VaultCheckout = null });
     }
 
-    internal VaultCheckout? PublishLocation(IGalleryStore nextGalleryStore, VaultStore nextVaultStore, VaultCheckout? nextCheckout)
+    internal VaultCheckout? PublishLocation(IGalleryStore galleryStore, VaultStore vaultStore, VaultCheckout? vaultCheckout)
     {
         lock (publicationGate)
         {
-            ObjectDisposedException.ThrowIf(IsDisposed, this);
-            var retiredLocation = Interlocked.Exchange(ref publishedLocation, new(nextGalleryStore, nextVaultStore, nextCheckout));
-            return retiredLocation.Checkout;
+            ObjectDisposedException.ThrowIf(HasStartedDisposal, this);
+            var retiredLocation = Interlocked.Exchange(ref galleryLocation, new(galleryStore, vaultStore, vaultCheckout));
+            return retiredLocation.VaultCheckout;
         }
     }
 }

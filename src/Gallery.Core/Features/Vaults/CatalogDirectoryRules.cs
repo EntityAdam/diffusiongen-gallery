@@ -14,10 +14,10 @@ internal static class CatalogDirectoryRules
     internal static string NormalizeVaultDirectory(string directory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory.Trim()));
-        if (StorageFileSystem.PathEquals(root, Path.GetPathRoot(root)!))
+        var normalizedVaultDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory.Trim()));
+        if (StorageFileSystem.PathEquals(normalizedVaultDirectory, Path.GetPathRoot(normalizedVaultDirectory)!))
             throw new InvalidOperationException("A filesystem or share root cannot be a gallery. Select a dedicated folder.");
-        return root;
+        return normalizedVaultDirectory;
     }
 
     internal static void RequireLocalCatalogDirectory(string directory)

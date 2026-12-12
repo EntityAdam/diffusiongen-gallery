@@ -111,7 +111,7 @@ public sealed class UiComponentTests
         var html = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
         {
             var root = await fixture.HtmlRenderer.RenderComponentAsync<VisionAnalysisView>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            { [nameof(VisionAnalysisView.Analysis)] = result.Analysis }));
+            { [nameof(VisionAnalysisView.Analysis)] = result.VisionAnalysis }));
             return WebUtility.HtmlDecode(root.ToHtmlString());
         });
         Assert.Equal("Overview only", result.Description);

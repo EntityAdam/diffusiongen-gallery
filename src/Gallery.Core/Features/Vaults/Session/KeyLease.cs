@@ -21,7 +21,7 @@ internal sealed class KeyLease(byte[] leasedKeyBytes, VaultLeaseState vaultLease
     {
         lock (vaultLeaseState.SyncRoot)
         {
-            if (--vaultLeaseState.ActiveLeases != 0) return;
+            if (--vaultLeaseState.ActiveLeaseCount != 0) return;
             vaultLeaseState.TaskCompletionSource?.TrySetResult();
             vaultLeaseState.TaskCompletionSource = null;
         }

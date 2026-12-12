@@ -12,7 +12,7 @@ internal static class VaultCrypto
     internal const int EnvelopeHeaderSizeBytes = MagicSizeBytes + NonceSizeBytes + AuthenticationTagSizeBytes;
     private static readonly byte[] Magic = "DPNG0001"u8.ToArray();
 
-    public static byte[] Derive(string secret, ReadOnlySpan<byte> salt) =>
+    public static byte[] DeriveKey(string secret, ReadOnlySpan<byte> salt) =>
         Rfc2898DeriveBytes.Pbkdf2(secret, salt, Iterations, HashAlgorithmName.SHA256, 32);
 
     public static byte[] ContentFingerprint(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> sourceHash) =>
@@ -88,8 +88,8 @@ internal static class VaultCrypto
     private static IEnumerable<string> CreateRecoveryWords() =>
         RandomNumberGenerator.GetBytes(RecoveryPhraseWords.Count).Select(FormatRecoveryWord);
 
-    private static string FormatRecoveryWord(byte value) =>
-        $"{RecoveryPhraseWords.Prefixes[value >> 4]}-{RecoveryPhraseWords.Suffixes[value & 15]}";
+    private static string FormatRecoveryWord(byte recoveryWordCode) =>
+        $"{RecoveryPhraseWords.Prefixes[recoveryWordCode >> 4]}-{RecoveryPhraseWords.Suffixes[recoveryWordCode & 15]}";
 
     private static Span<byte> FillEnvelopeNonce(Span<byte> encryptedEnvelopeBytes)
     {

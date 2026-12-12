@@ -53,25 +53,25 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         finally { databaseGate.Release(); }
     }
 
-    private sealed class CatalogOperation(TursoGalleryStore owner) : IAsyncDisposable
+    private sealed class CatalogOperation(TursoGalleryStore tursoGalleryStore) : IAsyncDisposable
     {
-        private TursoGalleryStore? owner = owner;
+        private TursoGalleryStore? owner = tursoGalleryStore;
         public async ValueTask DisposeAsync()
         {
-            var captured = Interlocked.Exchange(ref owner, null);
-            if (captured is null) return;
-            await captured.databaseGate.WaitAsync();
+            var tursoGalleryStore = Interlocked.Exchange(ref owner, null);
+            if (tursoGalleryStore is null) return;
+            await tursoGalleryStore.databaseGate.WaitAsync();
             try
             {
-                if (--captured.activeOperations != 0) return;
-                try { await captured.CloseRetainedConnectionAsync(); }
+                if (--tursoGalleryStore.activeOperations != 0) return;
+                try { await tursoGalleryStore.CloseRetainedConnectionAsync(); }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(captured.operationKeyHash!);
-                    captured.operationKeyHash = null;
+                    CryptographicOperations.ZeroMemory(tursoGalleryStore.operationKeyHash!);
+                    tursoGalleryStore.operationKeyHash = null;
                 }
             }
-            finally { captured.databaseGate.Release(); }
+            finally { tursoGalleryStore.databaseGate.Release(); }
         }
     }
 
@@ -95,9 +95,9 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
 
     private async ValueTask CloseRetainedConnectionAsync()
     {
-        var connection = retainedConnection;
+        var dbConnection = retainedConnection;
         retainedConnection = null;
-        if (connection is not null) await connection.DisposeAsync();
+        if (dbConnection is not null) await dbConnection.DisposeAsync();
     }
 
     private enum CatalogOpenMode
@@ -115,7 +115,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         var waitStarted = Stopwatch.GetTimestamp();
         await databaseGate.WaitAsync(cancellationToken);
         CatalogMetrics.GateWaitDuration.Record(Stopwatch.GetElapsedTime(waitStarted).TotalMilliseconds);
-        DbConnection? transient = null;
+        DbConnection? ownedDbConnection = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -129,7 +129,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
                 connection = await OpenConnectionAsync(catalogPath, key!, openMode);
                 // Verification-only opens must not cache an unupgraded connection for later writes.
                 if (canReuseRetainedConnection && openMode != CatalogOpenMode.ValidateExisting) retainedConnection = connection;
-                else transient = connection;
+                else ownedDbConnection = connection;
                 if (catalogPathIsPrimary) await MaintainWalAsync(connection);
             }
             var result = await operation(connection);
@@ -142,10 +142,10 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
             else if (canReuseRetainedConnection) await CloseRetainedConnectionAsync();
             return result;
         }
-        catch (TursoException error)
+        catch (TursoException tursoException)
         {
             await CloseRetainedConnectionAsync();
-            throw new CatalogStorageException("The experimental Turso catalog operation failed.", error);
+            throw new CatalogStorageException("The experimental Turso catalog operation failed.", tursoException);
         }
         catch
         {
@@ -154,7 +154,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         }
         finally
         {
-            try { if (transient is not null) await transient.DisposeAsync(); }
+            try { if (ownedDbConnection is not null) await ownedDbConnection.DisposeAsync(); }
             finally { databaseGate.Release(); }
         }
     }
@@ -165,58 +165,58 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
             throw new FileNotFoundException("The catalog is missing.", catalogPath);
         if (File.Exists(catalogPath) && new FileInfo(catalogPath).Length > 0)
         {
-            using var file = new FileStream(catalogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var fileStream = new FileStream(catalogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var magic = new byte[5];
-            if (file.Read(magic) != magic.Length || !magic.AsSpan().SequenceEqual("Turso"u8))
+            if (fileStream.Read(magic) != magic.Length || !magic.AsSpan().SequenceEqual("Turso"u8))
                 throw new InvalidOperationException("The catalog is not a Turso encrypted database. Existing SQLite vaults cannot be converted by selecting an adapter.");
         }
         byte[] catalogKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32,
             info: "DiffusionGenGallery/catalog/turso/v1"u8.ToArray());
         try
         {
-            var builder = new DbConnectionStringBuilder
+            var dbConnectionStringBuilder = new DbConnectionStringBuilder
             {
                 ["Data Source"] = catalogPath, ["Pooling"] = false,
                 ["Encryption Cipher"] = "aes256gcm", ["Encryption Key"] = Convert.ToHexString(catalogKey)
             };
             // Use the published ADO.NET API directly: 0.8.3's Sqlite facade rejects encryption keywords.
-            var connection = new TursoConnection(builder.ConnectionString);
+            var tursoConnection = new TursoConnection(dbConnectionStringBuilder.ConnectionString);
             try
             {
                 var started = Stopwatch.GetTimestamp();
-                await connection.OpenAsync();
+                await tursoConnection.OpenAsync();
                 CatalogMetrics.ConnectionOpens.Add(1);
-                CatalogMetrics.ConnectionDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                await NonQueryAsync(connection, "PRAGMA foreign_keys=ON");
-                await NonQueryAsync(connection, "PRAGMA temp_store=MEMORY");
-                await NonQueryAsync(connection, "PRAGMA synchronous=FULL");
+                CatalogMetrics.ConnectionOpenDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                await NonQueryAsync(tursoConnection, "PRAGMA foreign_keys=ON");
+                await NonQueryAsync(tursoConnection, "PRAGMA temp_store=MEMORY");
+                await NonQueryAsync(tursoConnection, "PRAGMA synchronous=FULL");
                 var migrationStarted = Stopwatch.GetTimestamp();
                 try
                 {
-                    if (openMode == CatalogOpenMode.ValidateExisting) TursoGalleryDatabase.Validate(connection);
-                    else TursoGalleryDatabase.Upgrade(connection, allowCreate: openMode == CatalogOpenMode.CreateOrUpgrade);
+                    if (openMode == CatalogOpenMode.ValidateExisting) TursoGalleryDatabase.Validate(tursoConnection);
+                    else TursoGalleryDatabase.Upgrade(tursoConnection, allowCreate: openMode == CatalogOpenMode.CreateOrUpgrade);
                 }
                 finally { CatalogMetrics.MigrationDuration.Record(Stopwatch.GetElapsedTime(migrationStarted).TotalMilliseconds); }
-                return connection;
+                return tursoConnection;
             }
-            catch { await connection.DisposeAsync(); throw; }
+            catch { await tursoConnection.DisposeAsync(); throw; }
         }
         finally { CryptographicOperations.ZeroMemory(catalogKey); }
     }
 
-    private async Task MaintainWalAsync(DbConnection connection)
+    private async Task MaintainWalAsync(DbConnection dbConnection)
     {
         if (Environment.TickCount64 < nextWalMaintenanceAttempt) return;
         try
         {
-            var wal = new FileInfo(databasePath + "-wal");
-            var bytes = wal.Exists ? wal.Length : 0;
-            CatalogMetrics.WalBytes.Record(bytes);
+            var fileInfo = new FileInfo(databasePath + "-wal");
+            var bytes = fileInfo.Exists ? fileInfo.Length : 0;
+            CatalogMetrics.WalSizeHistogram.Record(bytes);
             // The threshold can be exceeded by one complete transaction. Never checkpoint inside a
             // transaction or loop waiting for readers. Publication uses a mandatory checkpoint instead.
-            if (bytes >= walCheckpointBytes) await CheckpointAsync(connection);
+            if (bytes >= walCheckpointBytes) await CheckpointAsync(dbConnection);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TursoException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or TursoException)
         {
             // A transaction may already be committed. Maintenance failure must never report that
             // import as failed (callers would clean up its now-catalogued media). Retry on a later call.
@@ -227,74 +227,74 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
 
     private Task ExecuteAsync(byte[]? key, Func<DbConnection, Task> operation,
         CatalogOpenMode openMode = CatalogOpenMode.UpgradeExisting, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(key, async connection => { await operation(connection); return true; }, openMode,
+        ExecuteAsync(key, async dbConnection => { await operation(dbConnection); return true; }, openMode,
             cancellationToken: cancellationToken);
 
-    private static DbCommand Command(DbConnection connection, string sql, DbTransaction? transaction = null,
+    private static DbCommand Command(DbConnection dbConnection, string sql, DbTransaction? dbTransaction = null,
         params (string Name, object? Value)[] parameters)
     {
-        var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.Transaction = transaction;
+        var dbCommand = dbConnection.CreateCommand();
+        dbCommand.CommandText = sql;
+        dbCommand.Transaction = dbTransaction;
         foreach (var parameter in parameters)
-            command.AddParameter(parameter.Name, parameter.Value ?? DBNull.Value);
-        return command;
+            dbCommand.AddParameter(parameter.Name, parameter.Value ?? DBNull.Value);
+        return dbCommand;
     }
 
-    private static async Task<int> NonQueryAsync(DbConnection connection, string sql, DbTransaction? transaction = null,
+    private static async Task<int> NonQueryAsync(DbConnection dbConnection, string sql, DbTransaction? dbTransaction = null,
         params (string Name, object? Value)[] parameters)
     {
-        using var command = Command(connection, sql, transaction, parameters);
-        return await command.ExecuteNonQueryAsync();
+        using var dbCommand = Command(dbConnection, sql, dbTransaction, parameters);
+        return await dbCommand.ExecuteNonQueryAsync();
     }
 
-    private static async Task<object?> ScalarAsync(DbConnection connection, string sql, DbTransaction? transaction = null,
+    private static async Task<object?> ScalarAsync(DbConnection dbConnection, string sql, DbTransaction? dbTransaction = null,
         params (string Name, object? Value)[] parameters)
     {
-        using var command = Command(connection, sql, transaction, parameters);
-        return await command.ExecuteScalarAsync();
+        using var dbCommand = Command(dbConnection, sql, dbTransaction, parameters);
+        return await dbCommand.ExecuteScalarAsync();
     }
 
     public Task InitializeAsync(byte[]? key = null) =>
         ExecuteAsync(key, _ => Task.CompletedTask, CatalogOpenMode.CreateOrUpgrade);
     public Task<long> ReadStorageRevisionAsync(byte[]? key = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(key, connection => ReadRevisionAsync(connection), cancellationToken: cancellationToken);
-    private static async Task<long> ReadRevisionAsync(DbConnection connection, DbTransaction? transaction = null) =>
-        Convert.ToInt64(await ScalarAsync(connection, "SELECT revision FROM storage_overview_state WHERE id=1", transaction));
+        ExecuteAsync(key, dbConnection => ReadRevisionAsync(dbConnection), cancellationToken: cancellationToken);
+    private static async Task<long> ReadRevisionAsync(DbConnection dbConnection, DbTransaction? dbTransaction = null) =>
+        Convert.ToInt64(await ScalarAsync(dbConnection, "SELECT revision FROM storage_overview_state WHERE id=1", dbTransaction));
 
-    public Task<long> CountRecordsAsync(byte[] key, CancellationToken token = default) => ExecuteAsync(key, async connection =>
+    public Task<long> CountRecordsAsync(byte[] key, CancellationToken cancellationToken = default) => ExecuteAsync(key, async dbConnection =>
     {
-        token.ThrowIfCancellationRequested();
-        using var command = Command(connection, "SELECT COUNT(*) FROM media");
-        using var cancellation = token.Register(command.Cancel);
-        return Convert.ToInt64(await command.ExecuteScalarAsync(token));
-    }, cancellationToken: token);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var dbCommand = Command(dbConnection, "SELECT COUNT(*) FROM media");
+        using var cancellationTokenRegistration = cancellationToken.Register(dbCommand.Cancel);
+        return Convert.ToInt64(await dbCommand.ExecuteScalarAsync(cancellationToken));
+    }, cancellationToken: cancellationToken);
 
     public Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default) =>
-        ExecuteAsync(key, connection => ReadRecordsAsync(connection, "ORDER BY m.rowid", token), cancellationToken: token);
+        ExecuteAsync(key, dbConnection => ReadRecordsAsync(dbConnection, "ORDER BY m.rowid", token), cancellationToken: token);
 
     public Task<List<CatalogImportSource>> ReadImportSourcesAsync(byte[] key) =>
-        ExecuteAsync(key, connection => ReadImportSourcesAsync(connection));
+        ExecuteAsync(key, dbConnection => ReadImportSourcesAsync(dbConnection));
 
-    private static async Task<List<CatalogImportSource>> ReadImportSourcesAsync(DbConnection connection)
+    private static async Task<List<CatalogImportSource>> ReadImportSourcesAsync(DbConnection dbConnection)
     {
         var sources = new List<CatalogImportSource>();
-        using var command = Command(connection, "SELECT id,source_path,source_sha256,original_bytes,original_deletion FROM media");
-        await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
-            sources.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3),
-                reader.IsDBNull(4) ? null : JsonSerializer.Deserialize<OriginalSourceDeletion>(reader.GetString(4))));
+        using var dbCommand = Command(dbConnection, "SELECT id,source_path,source_sha256,original_bytes,original_deletion FROM media");
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
+        while (await dbDataReader.ReadAsync())
+            sources.Add(new(dbDataReader.GetString(0), dbDataReader.GetString(1), dbDataReader.GetString(2), dbDataReader.GetInt64(3),
+                dbDataReader.IsDBNull(4) ? null : JsonSerializer.Deserialize<OriginalSourceDeletion>(dbDataReader.GetString(4))));
         return sources;
     }
 
-    public Task<ImageRecord> ReadRecordAsync(string id, byte[] key) => ExecuteAsync(key, async connection =>
-        await FindRecordAsync(connection, id) ?? throw MissingRecordException(id));
+    public Task<ImageRecord> ReadRecordAsync(string id, byte[] key) => ExecuteAsync(key, async dbConnection =>
+        await FindRecordAsync(dbConnection, id) ?? throw MissingRecordException(id));
 
-    public Task<ImageRecord?> TryReadRecordAsync(string id, byte[] key) => ExecuteAsync(key, connection => FindRecordAsync(connection, id));
+    public Task<ImageRecord?> TryReadRecordAsync(string id, byte[] key) => ExecuteAsync(key, dbConnection => FindRecordAsync(dbConnection, id));
 
-    private static async Task<ImageRecord?> FindRecordAsync(DbConnection connection, string id, DbTransaction? transaction = null)
+    private static async Task<ImageRecord?> FindRecordAsync(DbConnection dbConnection, string id, DbTransaction? dbTransaction = null)
     {
-        var records = await ReadRecordsAsync(connection, "WHERE m.id=$id", default, transaction, ("$id", id));
+        var records = await ReadRecordsAsync(dbConnection, "WHERE m.id=$id", default, dbTransaction, ("$id", id));
         if (records.Count == 0) return null;
         if (records.Count == 1) return records[0];
         throw WithResultShapeContext(
@@ -302,13 +302,13 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
             MediaLookupCommand, records.Count);
     }
 
-    public Task InsertAsync(ImageRecord imageRecord, ImageThumbnail imageThumbnail, byte[] key) => ExecuteAsync(key, async connection =>
+    public Task InsertAsync(ImageRecord imageRecord, ImageThumbnail imageThumbnail, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
-        using var transaction = connection.BeginTransaction();
-        await WriteRecordAsync(connection, transaction, imageRecord, RecordWriteMode.Insert);
-        await NonQueryAsync(connection, "INSERT INTO media_thumbnails VALUES($id,$bytes)", transaction,
+        using var dbTransaction = dbConnection.BeginTransaction();
+        await WriteRecordAsync(dbConnection, dbTransaction, imageRecord, RecordWriteMode.Insert);
+        await NonQueryAsync(dbConnection, "INSERT INTO media_thumbnails VALUES($id,$bytes)", dbTransaction,
             ("$id", imageRecord.Id), ("$bytes", imageThumbnail.Content.ToArray()));
-        transaction.Commit();
+        dbTransaction.Commit();
     });
 
     public async Task<ImportCommitResult> CommitImportsAsync(IReadOnlyList<ImportCatalogEntry> importCatalogEntries, byte[] key)
@@ -316,33 +316,33 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         await Gate.WaitAsync();
         try
         {
-            return await ExecuteAsync(key, connection => CommitImportsAsync(connection, importCatalogEntries, key));
+            return await ExecuteAsync(key, dbConnection => CommitImportsAsync(dbConnection, importCatalogEntries, key));
         }
-        catch (CatalogStorageException error)
+        catch (CatalogStorageException catalogStorageException)
         {
-            throw new ImportCatalogWriteException("The prepared import batch could not be committed to the gallery catalog.", error);
+            throw new ImportCatalogWriteException("The prepared import batch could not be committed to the gallery catalog.", catalogStorageException);
         }
         finally { Gate.Release(); }
     }
 
-    public Task UpdateAsync(ImageRecord imageRecord, byte[] key) => ExecuteAsync(key, async connection =>
+    public Task UpdateAsync(ImageRecord imageRecord, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
-        using var transaction = connection.BeginTransaction();
-        await WriteRecordAsync(connection, transaction, imageRecord, RecordWriteMode.Update);
-        transaction.Commit();
+        using var dbTransaction = dbConnection.BeginTransaction();
+        await WriteRecordAsync(dbConnection, dbTransaction, imageRecord, RecordWriteMode.Update);
+        dbTransaction.Commit();
     });
 
-    public Task UpdateRecordsAsync(IReadOnlyList<ImageRecord> imageRecords, byte[] key) => ExecuteAsync(key, async connection =>
+    public Task UpdateRecordsAsync(IReadOnlyList<ImageRecord> imageRecords, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
-        using var transaction = connection.BeginTransaction();
+        using var dbTransaction = dbConnection.BeginTransaction();
         foreach (var imageRecord in imageRecords)
-            await WriteRecordAsync(connection, transaction, imageRecord, RecordWriteMode.Update);
-        transaction.Commit();
+            await WriteRecordAsync(dbConnection, dbTransaction, imageRecord, RecordWriteMode.Update);
+        dbTransaction.Commit();
     });
 
-    public Task DeleteAsync(string id, byte[]? key = null) => ExecuteAsync(key, async connection =>
+    public Task DeleteAsync(string id, byte[]? key = null) => ExecuteAsync(key, async dbConnection =>
     {
-        RequireOne(await NonQueryAsync(connection, "DELETE FROM media WHERE id=$id", null, ("$id", id)), id);
+        RequireOne(await NonQueryAsync(dbConnection, "DELETE FROM media WHERE id=$id", null, ("$id", id)), id);
     });
 
     private static void RequireOne(int count, string id)
@@ -351,49 +351,49 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
     }
 
     public Task<bool> ContainsFingerprintAsync(string sourceSha256, byte[] key) =>
-        ExecuteAsync(key, connection => ContainsHashAsync(connection, sourceSha256));
+        ExecuteAsync(key, dbConnection => ContainsHashAsync(dbConnection, sourceSha256));
 
-    private static async Task<bool> ContainsHashAsync(DbConnection connection, string sourceSha256, DbTransaction? transaction = null) =>
-        Convert.ToInt64(await ScalarAsync(connection, "SELECT COUNT(*) FROM media WHERE source_identity=$hash", transaction,
+    private static async Task<bool> ContainsHashAsync(DbConnection dbConnection, string sourceSha256, DbTransaction? dbTransaction = null) =>
+        Convert.ToInt64(await ScalarAsync(dbConnection, "SELECT COUNT(*) FROM media WHERE source_identity=$hash", dbTransaction,
             ("$hash", NormalizeSourceHash(sourceSha256)))) != 0;
 
     private static string NormalizeSourceHash(string hash) => Convert.ToHexString(SourceFingerprintValidator.Decode(hash));
     public Task BackfillFingerprintsAsync(byte[] key, CancellationToken cancellationToken = default) =>
         ExecuteAsync(key, _ => Task.CompletedTask, cancellationToken: cancellationToken);
 
-    public Task<ImageThumbnail> ReadThumbnailAsync(string id, byte[] key) => ExecuteAsync(key, async connection =>
-        new ImageThumbnail(await ReadThumbnailBytesAsync(connection, id)));
+    public Task<ImageThumbnail> ReadThumbnailAsync(string id, byte[] key) => ExecuteAsync(key, async dbConnection =>
+        new ImageThumbnail(await ReadThumbnailBytesAsync(dbConnection, id)));
 
-    private static async Task<byte[]> ReadThumbnailBytesAsync(DbConnection connection, string id, DbTransaction? transaction = null) =>
-        (byte[]?)await ScalarAsync(connection, "SELECT bytes FROM media_thumbnails WHERE media_id=$id", transaction, ("$id", id))
+    private static async Task<byte[]> ReadThumbnailBytesAsync(DbConnection dbConnection, string id, DbTransaction? dbTransaction = null) =>
+        (byte[]?)await ScalarAsync(dbConnection, "SELECT bytes FROM media_thumbnails WHERE media_id=$id", dbTransaction, ("$id", id))
         ?? throw WithResultShapeContext(
             new InvalidOperationException($"Expected thumbnail for '{id}', but found 0."),
             ThumbnailLookupCommand, observedRowCount: 0);
 
-    public Task<(ImageRecord Record, ImageThumbnail Thumbnail)> ReadVerificationAsync(string id, byte[] key) => ExecuteAsync(key, async connection =>
+    public Task<(ImageRecord Record, ImageThumbnail Thumbnail)> ReadVerificationAsync(string id, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
-        using var transaction = connection.BeginTransaction();
-        var record = await FindRecordAsync(connection, id, transaction)
+        using var dbTransaction = dbConnection.BeginTransaction();
+        var imageRecord = await FindRecordAsync(dbConnection, id, dbTransaction)
             ?? throw MissingRecordException(id);
-        var thumbnail = await ReadThumbnailBytesAsync(connection, id, transaction);
-        transaction.Commit();
-        return (record, new ImageThumbnail(thumbnail));
+        var thumbnail = await ReadThumbnailBytesAsync(dbConnection, id, dbTransaction);
+        dbTransaction.Commit();
+        return (imageRecord, new ImageThumbnail(thumbnail));
     });
 
-    public Task<T?> ReadSettingsAsync<T>(string id, string purpose, byte[] key) where T : class => ExecuteAsync(key, async connection =>
+    public Task<T?> ReadSettingsAsync<T>(string id, string purpose, byte[] key) where T : class => ExecuteAsync(key, async dbConnection =>
     {
-        var text = (string?)await ScalarAsync(connection, "SELECT payload FROM settings WHERE id=$id", null, ("$id", id));
-        return text is null ? null : JsonSerializer.Deserialize<T>(text);
+        var settingsPayload = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM settings WHERE id=$id", null, ("$id", id));
+        return settingsPayload is null ? null : JsonSerializer.Deserialize<T>(settingsPayload);
     });
 
-    public Task SaveSettingsAsync<T>(T value, string id, string purpose, byte[] key) => ExecuteAsync(key, async connection =>
+    public Task SaveSettingsAsync<T>(T value, string id, string purpose, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
-        await UpsertSettingAsync(connection, null, id, value);
+        await UpsertSettingAsync(dbConnection, null, id, value);
     });
 
-    public Task DeleteSettingsAsync(byte[] key, params string[] ids) => ExecuteAsync(key, async connection =>
+    public Task DeleteSettingsAsync(byte[] key, params string[] ids) => ExecuteAsync(key, async dbConnection =>
     {
-        await DeleteSettingsAsync(connection, ids);
+        await DeleteSettingsAsync(dbConnection, ids);
     });
 
     public async Task<List<SavedView>> LoadViewsAsync(byte[] key) =>
@@ -408,50 +408,50 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         finally { Gate.Release(); }
     }
 
-    private static async Task<ImportCommitResult> CommitImportsAsync(DbConnection connection,
+    private static async Task<ImportCommitResult> CommitImportsAsync(DbConnection dbConnection,
         IReadOnlyList<ImportCatalogEntry> importCatalogEntries, byte[] key)
     {
-        using var transaction = connection.BeginTransaction();
-        var imported = ImmutableArray.CreateBuilder<string>();
-        var duplicates = ImmutableArray.CreateBuilder<string>();
-        foreach (var entry in importCatalogEntries)
+        using var dbTransaction = dbConnection.BeginTransaction();
+        var importedMediaIds = ImmutableArray.CreateBuilder<string>();
+        var duplicateMediaIds = ImmutableArray.CreateBuilder<string>();
+        foreach (var importCatalogEntry in importCatalogEntries)
         {
-            if (await ContainsHashAsync(connection, entry.Record.Sha256, transaction))
+            if (await ContainsHashAsync(dbConnection, importCatalogEntry.ImageRecord.Sha256, dbTransaction))
             {
-                duplicates.Add(entry.Record.Id);
+                duplicateMediaIds.Add(importCatalogEntry.ImageRecord.Id);
                 continue;
             }
 
-            await WriteImportEntryAsync(connection, transaction, entry, key);
-            imported.Add(entry.Record.Id);
+            await WriteImportEntryAsync(dbConnection, dbTransaction, importCatalogEntry, key);
+            importedMediaIds.Add(importCatalogEntry.ImageRecord.Id);
         }
 
-        transaction.Commit();
-        return new ImportCommitResult(imported.ToImmutable(), duplicates.ToImmutable());
+        dbTransaction.Commit();
+        return new ImportCommitResult(importedMediaIds.ToImmutable(), duplicateMediaIds.ToImmutable());
     }
 
-    private static async Task WriteImportEntryAsync(DbConnection connection, DbTransaction transaction,
-        ImportCatalogEntry entry, byte[] key)
+    private static async Task WriteImportEntryAsync(DbConnection dbConnection, DbTransaction dbTransaction,
+        ImportCatalogEntry importCatalogEntry, byte[] key)
     {
-        await WriteRecordAsync(connection, transaction, entry.Record, RecordWriteMode.Insert);
-        var thumbnail = VaultCrypto.Decrypt(entry.EncryptedThumbnail.AsSpan(), key, $"thumbnail:{entry.Record.Id}");
+        await WriteRecordAsync(dbConnection, dbTransaction, importCatalogEntry.ImageRecord, RecordWriteMode.Insert);
+        var thumbnail = VaultCrypto.Decrypt(importCatalogEntry.EncryptedThumbnail.AsSpan(), key, $"thumbnail:{importCatalogEntry.ImageRecord.Id}");
         try
         {
-            await NonQueryAsync(connection, "INSERT INTO media_thumbnails VALUES($id,$bytes)", transaction,
-                ("$id", entry.Record.Id), ("$bytes", thumbnail));
+            await NonQueryAsync(dbConnection, "INSERT INTO media_thumbnails VALUES($id,$bytes)", dbTransaction,
+                ("$id", importCatalogEntry.ImageRecord.Id), ("$bytes", thumbnail));
         }
         finally { CryptographicOperations.ZeroMemory(thumbnail); }
     }
 
-    private static Task UpsertSettingAsync<T>(DbConnection connection, DbTransaction? transaction, string id, T value) =>
-        NonQueryAsync(connection, SettingsUpsertSql, transaction,
+    private static Task UpsertSettingAsync<T>(DbConnection dbConnection, DbTransaction? dbTransaction, string id, T value) =>
+        NonQueryAsync(dbConnection, SettingsUpsertSql, dbTransaction,
             ("$id", id), ("$payload", JsonSerializer.Serialize(value)));
 
-    private static async Task DeleteSettingsAsync(DbConnection connection, params string[] ids)
+    private static async Task DeleteSettingsAsync(DbConnection dbConnection, params string[] ids)
     {
-        using var transaction = connection.BeginTransaction();
-        foreach (var id in ids) await NonQueryAsync(connection, "DELETE FROM settings WHERE id=$id", transaction, ("$id", id));
-        transaction.Commit();
+        using var dbTransaction = dbConnection.BeginTransaction();
+        foreach (var id in ids) await NonQueryAsync(dbConnection, "DELETE FROM settings WHERE id=$id", dbTransaction, ("$id", id));
+        dbTransaction.Commit();
     }
 
     private static InvalidOperationException MissingRecordException(string id) =>

@@ -10,19 +10,19 @@ internal static class DriveOperationProcessor
 
     public static NewDriveOperation Create(string kind, string path, string? imageId, byte[] key, bool operationIsRecursive = false)
     {
-        var target = VaultCrypto.PathFingerprint(key, path);
-        var payload = ProtectPayload(new DriveOperationPayload(path, operationIsRecursive), key, PayloadPurpose(kind, target));
-        return new(kind, target, imageId, payload);
+        var targetPathFingerprint = VaultCrypto.PathFingerprint(key, path);
+        var payload = ProtectPayload(new DriveOperationPayload(path, operationIsRecursive), key, PayloadPurpose(kind, targetPathFingerprint));
+        return new(kind, targetPathFingerprint, imageId, payload);
     }
 
-    public static DriveOperationPayload Read(DriveOperation driveOperation, byte[] key)
+    public static DriveOperationPayload ReadDriveOperationPayload(DriveOperation driveOperation, byte[] key)
     {
         VaultEnvelopeValidator.Validate(driveOperation.Payload.AsSpan(), $"drive operation payload '{driveOperation.Sequence}'");
         return UnprotectPayload(driveOperation.Payload.AsSpan(), key, PayloadPurpose(driveOperation.Kind, driveOperation.Target.AsSpan()));
     }
 
-    internal static string PayloadPurpose(string kind, ReadOnlySpan<byte> target) =>
-        $"drive-operation:{kind}:{Convert.ToHexString(target)}";
+    internal static string PayloadPurpose(string kind, ReadOnlySpan<byte> targetPathFingerprint) =>
+        $"drive-operation:{kind}:{Convert.ToHexString(targetPathFingerprint)}";
 
     private static byte[] ProtectPayload(DriveOperationPayload driveOperationPayload, byte[] key, string purpose)
     {

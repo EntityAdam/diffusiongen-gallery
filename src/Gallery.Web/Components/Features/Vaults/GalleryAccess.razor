@@ -4,7 +4,7 @@
 @inject IGalleryVault GalleryVault
 @inject IJSRuntime JS
 
-@{ var knownGalleries = GalleryVault.KnownGalleries; }
+@{ var knownGalleries = GalleryVault.KnownGalleryLocations; }
 <section class="gallery-entry @(galleryScreen == "switch" ? "gallery-entry-actions" : "gallery-entry-welcome")" aria-label="Gallery access">
     <header class="gallery-entry-brand"><SparkleIcon Size="26" ClassName="brand-mark" aria-hidden="true" /> <span>DiffusionGen Gallery</span></header>
     <div class="gallery-entry-heading">

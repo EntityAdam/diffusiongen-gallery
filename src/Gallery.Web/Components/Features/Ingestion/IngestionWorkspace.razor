@@ -208,8 +208,8 @@ else
                             lastProgressRender.Restart();
                         }
                     }), reportTimings: recordTimings ? report => completedTimingReport = report : null,
-                    options: options,
-                    scan: scan, includeImages: includeImages, includeVideos: includeVideos);
+                    ingestionOptions: options,
+                    ingestionScan: scan, includeImages: includeImages, includeVideos: includeVideos);
             }
             catch (ImportFolderException exception)
             {

@@ -10,8 +10,8 @@ internal sealed class ImageThumbnail(byte[] ownedPngBytes) : MemoryStream(ownedP
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && Interlocked.Exchange(ref ownedPngBytes, null) is { } bytes)
-            CryptographicOperations.ZeroMemory(bytes);
+        if (disposing && Interlocked.Exchange(ref ownedPngBytes, null) is { } thumbnailPngBytes)
+            CryptographicOperations.ZeroMemory(thumbnailPngBytes);
         base.Dispose(disposing);
     }
 }

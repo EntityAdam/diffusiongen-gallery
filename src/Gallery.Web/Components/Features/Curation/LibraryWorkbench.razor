@@ -100,9 +100,9 @@
     [Parameter] public bool Busy { get; set; }
     [Parameter] public string TagError { get; set; } = "";
     private bool showDestination;
-    private async Task DestinationSavedAsync(CollectionMutation result) { OrganizationHistory.Record(result.Undo);showDestination = false;notice = "Media moved to set.";await Changed.InvokeAsync(); }
+    private async Task DestinationSavedAsync(CollectionMutation result) { OrganizationHistory.Record(result.UndoState);showDestination = false;notice = "Media moved to set.";await Changed.InvokeAsync(); }
     private async Task DestinationCanceledAsync() { showDestination = false;await Changed.InvokeAsync(); }
-    private Task RemoveFromSetAsync() => RunAsync("Removing from set...", async () => { var result = await GalleryCollections.MoveMediaToSetAsync(SelectedIds, null);OrganizationHistory.Record(result.Undo);notice = "Media moved to Unorganized.";await Changed.InvokeAsync(); });
+    private Task RemoveFromSetAsync() => RunAsync("Removing from set...", async () => { var result = await GalleryCollections.MoveMediaToSetAsync(SelectedIds, null);OrganizationHistory.Record(result.UndoState);notice = "Media moved to Unorganized.";await Changed.InvokeAsync(); });
     private string notice = "", status = "";
     private bool editing, disposed;
     private bool IsBusy => Busy || editing || Analysis.IsBusy;

@@ -10,10 +10,10 @@
     </div>
     @if (Results.Count > 0)
     {
-        <details open><summary>Removal results: @Results.Count(result => result.WasRemoved) removed, @Results.Count(result => result.Error is not null) reported issues</summary>
+        <details open><summary>Removal results: @Results.Count(result => result.WasRemoved) removed, @Results.Count(result => result.ErrorMessage is not null) reported issues</summary>
             @foreach (var result in Results)
             {
-                <p class="break-all text-muted-foreground">@result.Id: @(result.WasRemoved ? "Removed" : "Retained"). @result.Error</p>
+                <p class="break-all text-muted-foreground">@result.Id: @(result.WasRemoved ? "Removed" : "Retained"). @result.ErrorMessage</p>
             }
         </details>
     }

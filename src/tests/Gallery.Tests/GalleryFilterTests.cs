@@ -29,13 +29,13 @@ public sealed class GalleryFilterTests
         var other = matching with { Id = "other", IsFavorite = false, IsMarkedForDeletion = true };
         var filter = new GalleryFilter
         {
-            Search = "landscape", Tag = "green", Folder = "folder-a", Model = "vision",
+            Search = "landscape", CommaSeparatedTagNames = "green", Folder = "folder-a", Model = "vision",
             IncludesFavoritesOnly = true, MinWidth = 1000, MinHeight = 700, Orientation = "landscape",
             Analysis = "analyzed", From = new DateTime(2026, 10, 6), To = new DateTime(2026, 10, 8)
         };
         // Act
         var allCriteria = fixture.Scope.Catalog.Filter([matching, other], filter).ToArray();
-        var partialTag = fixture.Scope.Catalog.Filter([matching, other], filter with { Tag = "gre" }).ToArray();
+        var partialTag = fixture.Scope.Catalog.Filter([matching, other], filter with { CommaSeparatedTagNames = "gre" }).ToArray();
         var marked = fixture.Scope.Catalog.Filter([matching, other], new() { Deletion = "marked" }).ToArray();
         var portrait = fixture.Scope.Catalog.Filter([matching, other], new() { Orientation = "portrait", Deletion = "all" }).ToArray();
 
@@ -59,7 +59,7 @@ public sealed class GalleryFilterTests
         var one = new ImageRecord { Id = "one", Tags = "green" };
         var none = new ImageRecord { Id = "none", Tags = "" };
 
-        var results = fixture.Scope.Catalog.Filter([both, one, none], new() { Tag = tags }).ToArray();
+        var results = fixture.Scope.Catalog.Filter([both, one, none], new() { CommaSeparatedTagNames = tags }).ToArray();
 
         Assert.Equal(expectedCount, results.Length);
         if (expectedCount == 1) Assert.Equal(both, results[0]);

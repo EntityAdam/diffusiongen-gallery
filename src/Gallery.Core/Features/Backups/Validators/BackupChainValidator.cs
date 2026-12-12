@@ -14,7 +14,7 @@ namespace Gallery.Core.Features.Backups;
 internal static class BackupChainValidator
 {
     internal static async Task<(BackupArchive.Manifest Manifest, int Length)> ValidateChainAsync(
-        IGalleryStoreFactory storeFactory, IBackupTarget target, string latestName, string stagingDirectory, byte[] key)
+        IGalleryStoreFactory galleryStoreFactory, IBackupTarget backupTarget, string latestName, string stagingDirectory, byte[] key)
     {
         using var activity = BackupArchive.ActivitySource.StartActivity("backup.chain.validate");
         var archiveName = latestName;
@@ -38,18 +38,18 @@ internal static class BackupChainValidator
             while (true)
             {
                 chainLength = BackupChain.Visit(
-                    target, archiveName, visitedArchiveNames,
+                    backupTarget, archiveName, visitedArchiveNames,
                     "The incremental backup chain contains a cycle or is too long. Create a new full backup.");
-                if (!await target.ExistsAsync(archiveName) || !await target.ExistsAsync(BackupArchive.ManifestName(archiveName)))
+                if (!await backupTarget.ExistsAsync(archiveName) || !await backupTarget.ExistsAsync(BackupArchive.ManifestName(archiveName)))
                     throw new InvalidOperationException($"Backup '{archiveName}' or its manifest is missing. Create a new full backup.");
                 var manifestPath = Path.Combine(stagingDirectory, $"previous-{chainIndex++}.manifest");
-                await DownloadTimedAsync(target, BackupArchive.ManifestName(archiveName), manifestPath,
+                await DownloadTimedAsync(backupTarget, BackupArchive.ManifestName(archiveName), manifestPath,
                     elapsed => manifestDownloadMilliseconds += elapsed);
                 manifestBytes += new FileInfo(manifestPath).Length;
                 var manifest = await ReadManifestFileAsync(manifestPath, key);
                 BackupChain.ValidateManifest(manifest, "A backup manifest is invalid or unsupported. Create a new full backup.");
                 var archivePath = Path.Combine(stagingDirectory, $"previous-{chainIndex}.zip");
-                await DownloadTimedAsync(target, archiveName, archivePath,
+                await DownloadTimedAsync(backupTarget, archiveName, archivePath,
                     elapsed => archiveDownloadMilliseconds += elapsed);
                 archiveCount++;
                 archiveBytes += new FileInfo(archivePath).Length;
@@ -59,7 +59,7 @@ internal static class BackupChainValidator
                     try
                     {
                         var validation = await ValidateParentArchiveAsync(
-                            storeFactory, archivePath, manifestPath, manifest, key, availableMediaHashes, stagingDirectory);
+                            galleryStoreFactory, archivePath, manifestPath, manifest, key, availableMediaHashes, stagingDirectory);
                         archiveContentVerifiedBytes += validation.VerifiedBytes;
                         archiveMediaEntryCount += validation.MediaEntryCount;
                     }
@@ -69,11 +69,11 @@ internal static class BackupChainValidator
                         archiveValidationMilliseconds += validationTimer.Elapsed.TotalMilliseconds;
                     }
                 }
-                catch (Exception error) when (error is InvalidDataException or IOException or CryptographicException
+                catch (Exception exception) when (exception is InvalidDataException or IOException or CryptographicException
                     or InvalidOperationException or JsonException or DbException or CatalogStorageException)
                 {
                     throw new InvalidOperationException(
-                        $"Backup '{archiveName}' is damaged or disagrees with its manifest. Create a new full backup.", error);
+                        $"Backup '{archiveName}' is damaged or disagrees with its manifest. Create a new full backup.", exception);
                 }
                 finally { File.Delete(archivePath); }
                 CollectReferences(manifest, referencedMediaHashes);
@@ -108,14 +108,14 @@ internal static class BackupChainValidator
         }
     }
 
-    private static async Task DownloadTimedAsync(IBackupTarget target, string name, string path, Action<double> recordElapsed)
+    private static async Task DownloadTimedAsync(IBackupTarget backupTarget, string name, string path, Action<double> recordElapsed)
     {
-        var timer = Stopwatch.StartNew();
-        try { await target.DownloadAsync(name, path); }
+        var stopwatch = Stopwatch.StartNew();
+        try { await backupTarget.DownloadAsync(name, path); }
         finally
         {
-            timer.Stop();
-            recordElapsed(timer.Elapsed.TotalMilliseconds);
+            stopwatch.Stop();
+            recordElapsed(stopwatch.Elapsed.TotalMilliseconds);
         }
     }
 
@@ -130,53 +130,53 @@ internal static class BackupChainValidator
     }
 
     private static async Task<(long VerifiedBytes, int MediaEntryCount)> ValidateParentArchiveAsync(
-        IGalleryStoreFactory storeFactory, string archivePath, string sidecarPath, BackupArchive.Manifest manifest, byte[] key,
+        IGalleryStoreFactory galleryStoreFactory, string archivePath, string sidecarPath, BackupArchive.Manifest manifest, byte[] key,
         HashSet<string> availableMediaHashes, string stagingDirectory)
     {
-        using var archive = ZipFile.OpenRead(archivePath);
+        using var zipArchive = ZipFile.OpenRead(archivePath);
         var archiveLength = new FileInfo(archivePath).Length;
-        BackupArchive.RequireEntriesWithinArchive(archive, archiveLength);
-        var embedded = archive.GetEntry("manifest.enc")
+        BackupArchive.RequireEntriesWithinArchive(zipArchive, archiveLength);
+        var zipArchiveEntry = zipArchive.GetEntry("manifest.enc")
             ?? throw new InvalidDataException("The archive is missing its embedded manifest.");
-        if (embedded.Length > archiveLength)
+        if (zipArchiveEntry.Length > archiveLength)
             throw new InvalidDataException("The embedded manifest is larger than its archive.");
-        var encrypted = BackupArchive.ReadArchiveManifest(embedded);
+        var encrypted = BackupArchive.ReadArchiveManifest(zipArchiveEntry);
         var sidecar = await BackupArchive.ReadEncryptedManifestFileAsync(sidecarPath);
         if (!CryptographicOperations.FixedTimeEquals(encrypted, sidecar))
             throw new InvalidDataException("The sidecar and embedded manifests disagree.");
         _ = ArchiveManifestProcessor.Read<BackupArchive.Manifest>(encrypted, key);
 
-        var (backend, verifiedBytes) = await ValidateHeaderAsync(archive, manifest);
-        verifiedBytes += await ValidateDatabaseAsync(storeFactory, archive, manifest, key, backend, stagingDirectory);
-        var media = await ValidateMediaAsync(archive, availableMediaHashes);
+        var (backend, verifiedBytes) = await ValidateHeaderAsync(zipArchive, manifest);
+        verifiedBytes += await ValidateDatabaseAsync(galleryStoreFactory, zipArchive, manifest, key, backend, stagingDirectory);
+        var media = await ValidateMediaAsync(zipArchive, availableMediaHashes);
         return (verifiedBytes + media.VerifiedBytes, media.MediaEntryCount);
     }
 
     private static async Task<(CatalogBackend Backend, long VerifiedBytes)> ValidateHeaderAsync(
-        ZipArchive archive, BackupArchive.Manifest manifest)
+        ZipArchive zipArchive, BackupArchive.Manifest manifest)
     {
-        var header = archive.GetEntry(BackupArchive.VaultHeaderFileName)
+        var zipArchiveEntry = zipArchive.GetEntry(BackupArchive.VaultHeaderFileName)
             ?? throw new InvalidDataException("The archive is missing 'vault.json'.");
-        var verifiedBytes = await BackupArchive.VerifyArchiveEntryAsync(header, manifest.VaultHeaderSha256);
-        if (header.Length > BackupArchive.MaximumVaultHeaderBytes) throw new InvalidDataException("The backup header is too large.");
-        using var headerReader = new StreamReader(header.Open());
-        var backend = VaultStore.ReadCatalogBackend(await headerReader.ReadToEndAsync());
+        var verifiedBytes = await BackupArchive.VerifyArchiveEntryAsync(zipArchiveEntry, manifest.VaultHeaderSha256);
+        if (zipArchiveEntry.Length > BackupArchive.MaximumVaultHeaderBytes) throw new InvalidDataException("The backup header is too large.");
+        using var streamReader = new StreamReader(zipArchiveEntry.Open());
+        var backend = VaultStore.ReadCatalogBackend(await streamReader.ReadToEndAsync());
         return (backend, verifiedBytes);
     }
 
     private static async Task<long> ValidateDatabaseAsync(
-        IGalleryStoreFactory storeFactory, ZipArchive archive, BackupArchive.Manifest manifest,
+        IGalleryStoreFactory galleryStoreFactory, ZipArchive zipArchive, BackupArchive.Manifest manifest,
         byte[] key, CatalogBackend backend, string stagingDirectory)
     {
-        var database = archive.GetEntry(BackupArchive.CatalogFileName)
+        var zipArchiveEntry = zipArchive.GetEntry(BackupArchive.CatalogFileName)
             ?? throw new InvalidDataException("The archive is missing 'gallery.db'.");
         var databasePath = Path.Combine(stagingDirectory, "parent-gallery.db");
         try
         {
-            var verifiedBytes = await BackupArchive.VerifyArchiveEntryAsync(database, expectedHash: null, databasePath);
+            var verifiedBytes = await BackupArchive.VerifyArchiveEntryAsync(zipArchiveEntry, expectedHash: null, databasePath);
             if (manifest.DatabaseFingerprint is not null
                 && manifest.DatabaseFingerprint != await BackupArchive.ReadSnapshotFingerprintAsync(
-                    storeFactory.CreateForDatabase(databasePath, backend), databasePath, key))
+                    galleryStoreFactory.CreateForDatabase(databasePath, backend), databasePath, key))
                 throw new InvalidDataException("The archive database disagrees with its manifest.");
             return verifiedBytes;
         }
@@ -184,16 +184,16 @@ internal static class BackupChainValidator
     }
 
     private static async Task<(long VerifiedBytes, int MediaEntryCount)> ValidateMediaAsync(
-        ZipArchive archive, HashSet<string> availableMediaHashes)
+        ZipArchive zipArchive, HashSet<string> availableMediaHashes)
     {
         long verifiedBytes = 0;
         var mediaEntryCount = 0;
-        foreach (var entry in archive.Entries.Where(entry => entry.FullName.StartsWith("media/", StringComparison.Ordinal)))
+        foreach (var mediaZipArchiveEntry in zipArchive.Entries.Where(zipArchiveEntry => zipArchiveEntry.FullName.StartsWith("media/", StringComparison.Ordinal)))
         {
-            if (!IsMediaBlobFileName(entry.FullName))
+            if (!IsMediaBlobFileName(mediaZipArchiveEntry.FullName))
                 throw new InvalidDataException("The archive has an invalid media entry.");
-            var hash = entry.FullName["media/".Length..^".blob".Length];
-            verifiedBytes += await BackupArchive.VerifyArchiveEntryAsync(entry, hash);
+            var hash = mediaZipArchiveEntry.FullName["media/".Length..^".blob".Length];
+            verifiedBytes += await BackupArchive.VerifyArchiveEntryAsync(mediaZipArchiveEntry, hash);
             mediaEntryCount++;
             availableMediaHashes.Add(hash);
         }

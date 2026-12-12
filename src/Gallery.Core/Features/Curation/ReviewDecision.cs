@@ -18,12 +18,12 @@ internal static class ReviewDecision
         imageRecordEdit with { IsReviewed = reviewState.IsReviewed, IsFavorite = reviewState.IsFavorite,
             IsMarkedForDeletion = reviewState.IsMarkedForDeletion, Rating = reviewState.Rating };
 
-    public static ImageRecordEdit Apply(ImageRecordEdit imageRecordEdit, ReviewAction action, int rating = 0) =>
+    public static ImageRecordEdit Apply(ImageRecordEdit imageRecordEdit, ReviewAction reviewAction, int rating = 0) =>
         imageRecordEdit with
         {
             IsReviewed = true,
-            IsMarkedForDeletion = action == ReviewAction.MarkDeletion,
-            IsFavorite = action == ReviewAction.Favorite || imageRecordEdit.IsFavorite,
-            Rating = action == ReviewAction.Rate ? rating : imageRecordEdit.Rating
+            IsMarkedForDeletion = reviewAction == ReviewAction.MarkDeletion,
+            IsFavorite = reviewAction == ReviewAction.Favorite || imageRecordEdit.IsFavorite,
+            Rating = reviewAction == ReviewAction.Rate ? rating : imageRecordEdit.Rating
         };
 }

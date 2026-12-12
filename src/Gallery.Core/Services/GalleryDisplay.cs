@@ -7,14 +7,14 @@ public static class GalleryDisplay
 {
     public static string FormatModelFilename(string model) => GalleryDisplayFormatter.FormatModelFilename(model);
 
-    public static string FormatDuration(ImageRecord image) => GalleryDisplayFormatter.FormatDuration(image);
+    public static string FormatDuration(ImageRecord imageRecord) => GalleryDisplayFormatter.FormatDuration(imageRecord);
 
     public static string FormatBytes(long bytes) => GalleryDisplayFormatter.FormatBytes(bytes);
 
-    public static string FormatOriginalDeletion(OriginalSourceDeletion deletion)
+    public static string FormatOriginalDeletion(OriginalSourceDeletion originalSourceDeletion)
     {
-        var operation = deletion.Method == OriginalSourceDeletionMethod.Ingestion ? "ingestion" : "Originals cleanup";
-        return deletion.DeletedAt is { } deletedAt
+        var operation = originalSourceDeletion.Method == OriginalSourceDeletionMethod.Ingestion ? "ingestion" : "Originals cleanup";
+        return originalSourceDeletion.DeletedAt is { } deletedAt
             ? $"Deleted during {operation} · {deletedAt.ToLocalTime():g}"
             : $"Deletion during {operation} is unconfirmed";
     }

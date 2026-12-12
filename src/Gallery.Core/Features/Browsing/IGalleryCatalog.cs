@@ -11,7 +11,7 @@ public interface IGalleryCatalog
     Task<long> CountRecordsAsync(CancellationToken cancellationToken = default);
     Task<List<ImageRecord>> ListAsync(CancellationToken cancellationToken = default);
     Task<List<ImageRecord>> LoadAsync(CancellationToken cancellationToken = default);
-    List<ImageRecord> Filter(IEnumerable<ImageRecord> records, GalleryFilter filter,
+    List<ImageRecord> Filter(IEnumerable<ImageRecord> records, GalleryFilter galleryFilter,
         IReadOnlySet<string>? awaitingApprovalIds = null);
     List<PromptGroup> GroupByPrompt(IEnumerable<ImageRecord> records);
     List<DiffusionModelGroup> GroupByDiffusionModel(IEnumerable<ImageRecord> records);

@@ -163,7 +163,7 @@ public static class BuildCommand
                             progress.Report(status.Completed, status.Total, status.Failed);
                             return Task.CompletedTask;
                         },
-                        options: new IngestionOptions { Workers = workers, CatalogBatchSize = catalogBatch }, includeVideos: false);
+                        ingestionOptions: new IngestionOptions { Workers = workers, CatalogBatchSize = catalogBatch }, includeVideos: false);
                 if (StagingFiles.HasRemainingSources(batch))
                     throw new InvalidOperationException("Batch still contains sources; checkpoint was not advanced.");
                 if (await service.Catalog.CountRecordsAsync(token) != state.Files + count)

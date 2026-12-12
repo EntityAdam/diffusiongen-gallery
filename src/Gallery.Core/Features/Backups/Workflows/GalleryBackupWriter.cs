@@ -23,10 +23,10 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
     public async Task<BackupOptions> LoadBackupOptionsAsync()
     {
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        var settings = await store.ReadSettingsAsync<StoredBackupSettings>(
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(
             StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
-        return BackupSettingsProcessor.ToOptions(settings);
+        return BackupSettingsProcessor.ToOptions(storedBackupSettings);
     }
 
     public async Task<BackupOptions> SaveBackupOptionsAsync(
@@ -35,23 +35,23 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
     {
         var normalized = BackupSettingsProcessor.Normalize(destinationType, localDirectory, azureContainer, azurePrefix);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        await store.BackupGate.WaitAsync();
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        await galleryStore.BackupGate.WaitAsync();
         try
         {
-            var current = await store.ReadSettingsAsync<StoredBackupSettings>(
+            var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(
                 StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
-            var candidate = BackupSettingsProcessor.Prepare(
-                normalized.Type, normalized.LocalDirectory, normalized.AzureContainer, normalized.AzurePrefix, azureConnectionString, current);
-            var updated = current is not null && BackupSettingsProcessor.SameDestination(current, candidate)
-                ? candidate with { LastBackupName = current.LastBackupName, LastBackupType = current.LastBackupType }
-                : candidate;
-            await store.SaveSettingsAsync(updated, StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
-            return BackupSettingsProcessor.ToOptions(updated);
+            var requestedBackupSettings = BackupSettingsProcessor.Prepare(
+                normalized.Type, normalized.LocalDirectory, normalized.AzureContainer, normalized.AzurePrefix, azureConnectionString, storedBackupSettings);
+            var backupSettingsToSave = storedBackupSettings is not null && BackupSettingsProcessor.SameDestination(storedBackupSettings, requestedBackupSettings)
+                ? requestedBackupSettings with { LastBackupName = storedBackupSettings.LastBackupName, LastBackupType = storedBackupSettings.LastBackupType }
+                : requestedBackupSettings;
+            await galleryStore.SaveSettingsAsync(backupSettingsToSave, StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
+            return BackupSettingsProcessor.ToOptions(backupSettingsToSave);
         }
         finally
         {
-            store.BackupGate.Release();
+            galleryStore.BackupGate.Release();
         }
     }
 
@@ -61,57 +61,57 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
 
     private async Task<BackupRunResult> CreateBackupAsync(BackupMode mode)
     {
-        var isIncremental = mode == BackupMode.Incremental;
-        using var activity = BackupArchive.ActivitySource.StartActivity(isIncremental ? "backup.incremental" : "backup.full");
+        var backupIsIncremental = mode == BackupMode.Incremental;
+        using var activity = BackupArchive.ActivitySource.StartActivity(backupIsIncremental ? "backup.incremental" : "backup.full");
         activity?.SetTag("backup.type",
-            isIncremental ? IncrementalBackupType : FullBackupType);
+            backupIsIncremental ? IncrementalBackupType : FullBackupType);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
         var location = galleryLifetime.Current;
-        var store = location.GalleryStore;
-        await store.BackupGate.WaitAsync();
+        var galleryStore = location.GalleryStore;
+        await galleryStore.BackupGate.WaitAsync();
         string? stagingDirectory = null;
         try
         {
-            var settings = await store.ReadSettingsAsync<StoredBackupSettings>(
+            var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(
                 StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes)
                 ?? throw new InvalidOperationException("Configure a backup destination before starting a backup.");
-            var headerStore = location.VaultStore;
-            var target = CreateBackupTarget(settings, headerStore.Root);
-            var previousName = isIncremental
-                ? settings.LastBackupName ?? throw new InvalidOperationException("Create a full backup before creating an incremental backup.")
+            var vaultStore = location.VaultStore;
+            var backupTarget = CreateBackupTarget(storedBackupSettings, vaultStore.Root);
+            var previousName = backupIsIncremental
+                ? storedBackupSettings.LastBackupName ?? throw new InvalidOperationException("Create a full backup before creating an incremental backup.")
                 : null;
             var (createdAt, backupId, backupType, archiveName) = PrepareArchiveName(mode);
             stagingDirectory = Path.Combine(Path.GetTempPath(), "diffusiongen-backup-" + backupId);
             var (archivePath, manifestPath) = PrepareStagingPaths(stagingDirectory, archiveName);
-            BackupArchive.Manifest? previousManifest = null;
+            BackupArchive.Manifest? parentManifest = null;
             var previousChainLength = 0;
             if (previousName is not null)
             {
                 var previousChain = await BackupChainValidator.ValidateChainAsync(
-                    galleryLifetime.StoreFactory, target, previousName, stagingDirectory, keyLease.Bytes);
-                previousManifest = previousChain.Manifest;
+                    galleryLifetime.StoreFactory, backupTarget, previousName, stagingDirectory, keyLease.Bytes);
+                parentManifest = previousChain.Manifest;
                 previousChainLength = previousChain.Length;
             }
 
-            var snapshot = await CaptureSnapshotAsync(store, headerStore, stagingDirectory,
-                keyLease.Bytes, mode, previousManifest, activity);
-            var mediaEntriesByRecordId = snapshot.MediaEntries;
-            var databaseFingerprint = snapshot.DatabaseFingerprint;
-            var vaultHeaderSha256 = snapshot.VaultHeaderSha256;
+            var capturedSnapshot = await CaptureSnapshotAsync(galleryStore, vaultStore, stagingDirectory,
+                keyLease.Bytes, mode, parentManifest, activity);
+            var mediaEntriesByRecordId = capturedSnapshot.MediaEntriesByRecordId;
+            var databaseFingerprint = capturedSnapshot.DatabaseFingerprint;
+            var vaultHeaderSha256 = capturedSnapshot.VaultHeaderSha256;
 
-            if (isIncremental && previousManifest is not null
-                && BackupArchive.IsUnchangedSince(previousManifest, mediaEntriesByRecordId, databaseFingerprint, vaultHeaderSha256))
+            if (backupIsIncremental && parentManifest is not null
+                && BackupArchive.IsUnchangedSince(parentManifest, mediaEntriesByRecordId, databaseFingerprint, vaultHeaderSha256))
             {
                 activity?.SetTag("backup.skipped", true);
                 return new(backupType, previousName!, 0, mediaEntriesByRecordId.Count, 0, createdAt, WasSkipped: true);
             }
-            if (isIncremental && !BackupChain.CanAppendIncremental(previousChainLength))
+            if (backupIsIncremental && !BackupChain.CanAppendIncremental(previousChainLength))
                 throw new InvalidOperationException("The backup chain is at its maximum length. Create a new full backup.");
 
             var manifest = new BackupArchive.Manifest(1, backupId, backupType, previousName, createdAt,
                 mediaEntriesByRecordId.ToImmutableDictionary(StringComparer.Ordinal), databaseFingerprint, vaultHeaderSha256);
-            return await PublishArchiveAsync(store, target, settings, archiveName, archivePath, manifestPath,
-                manifest, snapshot, keyLease.Bytes, activity);
+            return await PublishArchiveAsync(galleryStore, backupTarget, storedBackupSettings, archiveName, archivePath, manifestPath,
+                manifest, capturedSnapshot, keyLease.Bytes, activity);
         }
         finally
         {
@@ -123,7 +123,7 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
             {
                 Trace.TraceError("Backup staging cleanup failed for '{0}': {1}", stagingDirectory, exception);
             }
-            finally { store.BackupGate.Release(); }
+            finally { galleryStore.BackupGate.Release(); }
         }
     }
 
@@ -142,54 +142,54 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
     }
 
     private static async Task<BackupRunResult> PublishArchiveAsync(
-        IGalleryStore store, IBackupTarget target, StoredBackupSettings settings, string archiveName,
-        string archivePath, string manifestPath, BackupArchive.Manifest manifest, CapturedSnapshot snapshot,
+        IGalleryStore galleryStore, IBackupTarget backupTarget, StoredBackupSettings settings, string archiveName,
+        string archivePath, string manifestPath, BackupArchive.Manifest manifest, CapturedSnapshot capturedSnapshot,
         byte[] key, Activity? activity)
     {
-        await BackupArchive.WriteAsync(archivePath, manifest, snapshot.StagedMediaPaths, key);
+        await BackupArchive.WriteAsync(archivePath, manifest, capturedSnapshot.StagedMediaPathsBySha256, key);
         await File.WriteAllBytesAsync(manifestPath, BackupArchive.ReadArchiveManifest(archivePath));
         var archiveBytes = new FileInfo(archivePath).Length;
         activity?.SetTag("backup.archive.bytes_written", archiveBytes);
-        activity?.SetTag("backup.media.files_copied", snapshot.StagedMediaPaths.Count);
-        await target.UploadAsync(archiveName, archivePath);
-        await target.UploadAsync(BackupArchive.ManifestName(archiveName), manifestPath);
+        activity?.SetTag("backup.media.files_copied", capturedSnapshot.StagedMediaPathsBySha256.Count);
+        await backupTarget.UploadAsync(archiveName, archivePath);
+        await backupTarget.UploadAsync(BackupArchive.ManifestName(archiveName), manifestPath);
 
-        var latestSettings = await store.ReadSettingsAsync<StoredBackupSettings>(StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, key);
-        if (latestSettings is null || !BackupSettingsProcessor.SameDestination(settings, latestSettings))
+        var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, key);
+        if (storedBackupSettings is null || !BackupSettingsProcessor.SameDestination(settings, storedBackupSettings))
             throw new InvalidOperationException("The backup completed, but the destination settings changed before its status could be saved. Verify the archive and run a new full backup if needed.");
-        await store.SaveSettingsAsync(settings with
+        await galleryStore.SaveSettingsAsync(settings with
         {
             LastBackupName = archiveName,
             LastBackupType = manifest.BackupType
         }, StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, key);
-        return new(manifest.BackupType, archiveName, snapshot.StagedMediaPaths.Count, snapshot.MediaEntries.Count, archiveBytes, manifest.CreatedAt);
+        return new(manifest.BackupType, archiveName, capturedSnapshot.StagedMediaPathsBySha256.Count, capturedSnapshot.MediaEntriesByRecordId.Count, archiveBytes, manifest.CreatedAt);
     }
 
     private sealed record CapturedSnapshot(
-        Dictionary<string, BackupArchive.MediaEntry> MediaEntries,
-        Dictionary<string, string> StagedMediaPaths,
+        Dictionary<string, BackupArchive.MediaEntry> MediaEntriesByRecordId,
+        Dictionary<string, string> StagedMediaPathsBySha256,
         string DatabaseFingerprint, string VaultHeaderSha256);
 
     private static async Task<CapturedSnapshot> CaptureSnapshotAsync(
-        IGalleryStore store, VaultStore headerStore, string stagingDirectory, byte[] key,
+        IGalleryStore galleryStore, VaultStore vaultStore, string stagingDirectory, byte[] key,
         BackupMode mode, BackupArchive.Manifest? previousManifest, Activity? activity)
     {
         var mediaEntriesByRecordId = new Dictionary<string, BackupArchive.MediaEntry>(StringComparer.Ordinal);
         var stagedMediaPathsBySha256 = new Dictionary<string, string>(StringComparer.Ordinal);
-        await store.Gate.WaitAsync();
+        await galleryStore.Gate.WaitAsync();
         try
         {
-            var records = await store.ReadRecordsAsync(key);
+            var records = await galleryStore.ReadRecordsAsync(key);
             activity?.SetTag("backup.library.image_count", records.Count);
             var vaultHeaderPath = Path.Combine(stagingDirectory, VaultStore.HeaderFileName);
             var databasePath = Path.Combine(stagingDirectory, GalleryStoreFactory.CatalogFileName);
-            await headerStore.CopyHeaderAsync(vaultHeaderPath);
-            await store.CreateSnapshotAsync(databasePath, key);
+            await vaultStore.CopyHeaderAsync(vaultHeaderPath);
+            await galleryStore.CreateSnapshotAsync(databasePath, key);
             var vaultHeaderSha256 = await FileSha256.ComputeAsync(vaultHeaderPath);
-            var databaseFingerprint = await store.ComputeSnapshotFingerprintAsync(databasePath, StoredBackupSettings.SettingId, key);
+            var databaseFingerprint = await galleryStore.ComputeSnapshotFingerprintAsync(databasePath, StoredBackupSettings.SettingId, key);
 
             long mediaHashedBytes = 0;
-            var mediaHashTimer = Stopwatch.StartNew();
+            var stopwatch = Stopwatch.StartNew();
             foreach (var record in records)
             {
                 var sourcePath = Path.GetFullPath(record.StoredPath);
@@ -201,25 +201,25 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
                     throw new InvalidOperationException($"Cannot back up '{record.Name}': expected an encrypted {expectedExtension} file.");
 
                 string sha256;
-                await using (var source = File.OpenRead(sourcePath))
+                await using (var fileStream = File.OpenRead(sourcePath))
                 {
-                    mediaHashedBytes += source.Length;
-                    sha256 = Convert.ToHexString(await SHA256.HashDataAsync(source)).ToLowerInvariant();
+                    mediaHashedBytes += fileStream.Length;
+                    sha256 = Convert.ToHexString(await SHA256.HashDataAsync(fileStream)).ToLowerInvariant();
                 }
                 var mediaEntry = new BackupArchive.MediaEntry(sourcePath, sha256, extension);
                 mediaEntriesByRecordId.Add(record.Id, mediaEntry);
 
-                var unchanged = previousManifest is not null
-                    && previousManifest.Media.TryGetValue(record.Id, out var previousEntry)
-                    && BackupArchive.AreMediaEntriesEquivalent(previousEntry, mediaEntry);
-                if (mode == BackupMode.Incremental && unchanged) continue;
+                var mediaEntryIsUnchanged = previousManifest is not null
+                    && previousManifest.Media.TryGetValue(record.Id, out var parentManifestEntry)
+                    && BackupArchive.AreMediaEntriesEquivalent(parentManifestEntry, mediaEntry);
+                if (mode == BackupMode.Incremental && mediaEntryIsUnchanged) continue;
 
                 if (!stagedMediaPathsBySha256.TryGetValue(sha256, out var stagedPath))
                 {
                     stagedPath = Path.Combine(stagingDirectory, "media-" + sha256 + ".blob");
                     File.Copy(sourcePath, stagedPath, overwrite: false);
-                    await using var stagedFile = File.OpenRead(stagedPath);
-                    var stagedHash = Convert.ToHexString(await SHA256.HashDataAsync(stagedFile)).ToLowerInvariant();
+                    await using var fileStream = File.OpenRead(stagedPath);
+                    var stagedHash = Convert.ToHexString(await SHA256.HashDataAsync(fileStream)).ToLowerInvariant();
                     if (stagedHash != sha256)
                         throw new IOException($"Encrypted media changed while backing up '{record.Name}'; retry the backup.");
                     stagedMediaPathsBySha256.Add(sha256, stagedPath);
@@ -236,12 +236,12 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
                 }
                 CryptographicOperations.ZeroMemory(plaintext);
             }
-            mediaHashTimer.Stop();
+            stopwatch.Stop();
             activity?.SetTag("backup.library.media_hashed_bytes", mediaHashedBytes);
-            activity?.SetTag("backup.library.media_hash_elapsed_ms", mediaHashTimer.Elapsed.TotalMilliseconds);
+            activity?.SetTag("backup.library.media_hash_elapsed_ms", stopwatch.Elapsed.TotalMilliseconds);
             return new(mediaEntriesByRecordId, stagedMediaPathsBySha256, databaseFingerprint, vaultHeaderSha256);
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
     private enum BackupMode
@@ -250,20 +250,20 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
         Incremental
     }
 
-    private IBackupTarget CreateBackupTarget(StoredBackupSettings settings, string vaultRoot)
+    private IBackupTarget CreateBackupTarget(StoredBackupSettings storedBackupSettings, string vaultRoot)
     {
-        if (settings.DestinationType == LocalDestinationType)
+        if (storedBackupSettings.DestinationType == LocalDestinationType)
         {
-            var directory = Path.GetFullPath(settings.LocalDirectory);
+            var directory = Path.GetFullPath(storedBackupSettings.LocalDirectory);
             var resolvedDirectory = ResolveDirectoryAliases(directory);
             var resolvedVaultRoot = ResolveDirectoryAliases(vaultRoot);
             if (StorageFileSystem.IsPathWithin(resolvedDirectory, resolvedVaultRoot))
                 throw new InvalidOperationException("The backup folder cannot be inside the gallery data folder.");
             return new BackupTargetLocal(directory);
         }
-        if (settings.DestinationType == AzureDestinationType)
+        if (storedBackupSettings.DestinationType == AzureDestinationType)
         {
-            return new BackupTargetAzure(settings.AzureConnectionString, settings.AzureContainer, settings.AzurePrefix, httpClient);
+            return new BackupTargetAzure(storedBackupSettings.AzureConnectionString, storedBackupSettings.AzureContainer, storedBackupSettings.AzurePrefix, httpClient);
         }
         throw new InvalidOperationException("The saved backup destination is not supported.");
     }
@@ -277,29 +277,29 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
         var segments = fullPath[root.Length..].Split(
             [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
             StringSplitOptions.RemoveEmptyEntries);
-        var existingPath = true;
+        var resolvedPathExists = true;
         foreach (var segment in segments)
         {
             var candidate = Path.Combine(resolvedPath, segment);
-            if (!existingPath)
+            if (!resolvedPathExists)
             {
                 resolvedPath = candidate;
                 continue;
             }
 
-            var directory = new DirectoryInfo(candidate);
-            if (directory.LinkTarget is not null)
+            var directoryInfo = new DirectoryInfo(candidate);
+            if (directoryInfo.LinkTarget is not null)
             {
                 if (remainingAliasDepth == 0)
                     throw new IOException($"Too many nested backup directory aliases at '{candidate}'.");
-                var target = directory.ResolveLinkTarget(returnFinalTarget: true)
+                var fileSystemInfo = directoryInfo.ResolveLinkTarget(returnFinalTarget: true)
                     ?? throw new IOException($"Could not resolve backup directory alias '{candidate}'.");
-                resolvedPath = ResolveDirectoryAliases(target.FullName, remainingAliasDepth - 1);
+                resolvedPath = ResolveDirectoryAliases(fileSystemInfo.FullName, remainingAliasDepth - 1);
             }
             else
             {
                 resolvedPath = candidate;
-                existingPath = directory.Exists;
+                resolvedPathExists = directoryInfo.Exists;
             }
         }
         return Path.GetFullPath(resolvedPath);

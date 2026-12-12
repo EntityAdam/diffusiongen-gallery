@@ -20,19 +20,19 @@ internal static class VaultCreationPublication
     internal static void RemoveReceipt(string vaultRoot) =>
         File.Delete(Path.Combine(vaultRoot, CreationMarkerFileName));
 
-    internal static void Prepare(string staging, string vaultRoot)
+    internal static void PublishCreationReceipt(string staging, string vaultRoot)
     {
-        var publication = new CreationPublication(Path.GetFileName(staging),
+        var creationPublication = new CreationPublication(Path.GetFileName(staging),
             FileHash(Path.Combine(staging, GalleryStoreFactory.CatalogFileName)),
             FileHash(Path.Combine(staging, VaultStore.HeaderFileName)));
-        var stagedMarker = Path.Combine(staging, CreationMarkerFileName);
-        using (var stream = new FileStream(stagedMarker, FileMode.CreateNew, FileAccess.Write,
+        var stagedMarkerPath = Path.Combine(staging, CreationMarkerFileName);
+        using (var fileStream = new FileStream(stagedMarkerPath, FileMode.CreateNew, FileAccess.Write,
             FileShare.None, 4096, FileOptions.WriteThrough))
         {
-            JsonSerializer.Serialize(stream, publication);
-            stream.Flush(flushToDisk: true);
+            JsonSerializer.Serialize(fileStream, creationPublication);
+            fileStream.Flush(flushToDisk: true);
         }
-        File.Move(stagedMarker, Path.Combine(vaultRoot, CreationMarkerFileName), overwrite: false);
+        File.Move(stagedMarkerPath, Path.Combine(vaultRoot, CreationMarkerFileName), overwrite: false);
     }
 
     // Caller holds the destination checkout. A durable receipt identifies only this creation's files.
@@ -40,53 +40,53 @@ internal static class VaultCreationPublication
     {
         var markerPath = Path.Combine(vaultRoot, CreationMarkerFileName);
         if (!File.Exists(markerPath)) return;
-        CreationPublication? publication;
-        try { publication = JsonSerializer.Deserialize<CreationPublication>(File.ReadAllText(markerPath)); }
-        catch (JsonException exception)
+        CreationPublication? creationPublication;
+        try { creationPublication = JsonSerializer.Deserialize<CreationPublication>(File.ReadAllText(markerPath)); }
+        catch (JsonException jsonException)
         {
-            throw new IOException(InvalidCreationReceiptMessage, exception);
+            throw new IOException(InvalidCreationReceiptMessage, jsonException);
         }
-        if (!HasValidCreationReceipt(publication))
+        if (!HasValidCreationReceipt(creationPublication))
             throw new IOException(InvalidCreationReceiptMessage);
 
-        var staging = Path.Combine(vaultRoot, publication!.StagingDirectory);
+        var staging = Path.Combine(vaultRoot, creationPublication!.StagingDirectory);
         if (Directory.Exists(staging) && File.GetAttributes(staging).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("The interrupted gallery staging directory cannot be a symbolic link.");
         var catalogPath = Path.Combine(vaultRoot, GalleryStoreFactory.CatalogFileName);
         var headerPath = Path.Combine(vaultRoot, VaultStore.HeaderFileName);
         if (File.Exists(headerPath))
         {
-            if (FileHash(headerPath) != publication.HeaderSha256)
+            if (FileHash(headerPath) != creationPublication.HeaderSha256)
                 throw new IOException("The gallery header changed after interrupted creation; existing files were preserved.");
         }
         else if (File.Exists(catalogPath))
         {
-            var stagedCatalog = Path.Combine(staging, GalleryStoreFactory.CatalogFileName);
-            var stagedHeader = Path.Combine(staging, VaultStore.HeaderFileName);
-            if (File.Exists(stagedCatalog) || !File.Exists(stagedHeader)
-                || FileHash(stagedHeader) != publication.HeaderSha256
-                || FileHash(catalogPath) != publication.CatalogSha256
+            var stagedCatalogPath = Path.Combine(staging, GalleryStoreFactory.CatalogFileName);
+            var stagedHeaderPath = Path.Combine(staging, VaultStore.HeaderFileName);
+            if (File.Exists(stagedCatalogPath) || !File.Exists(stagedHeaderPath)
+                || FileHash(stagedHeaderPath) != creationPublication.HeaderSha256
+                || FileHash(catalogPath) != creationPublication.CatalogSha256
                 || File.Exists(catalogPath + "-wal") || File.Exists(catalogPath + "-shm"))
                 throw new IOException("The catalog cannot be identified as an interrupted creation; existing files were preserved.");
-            File.Move(catalogPath, stagedCatalog, overwrite: false);
+            File.Move(catalogPath, stagedCatalogPath, overwrite: false);
         }
         if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         File.Delete(markerPath);
     }
 
-    private static bool IsFileHash(string? value) =>
-        value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+    private static bool IsFileHash(string? fileHash) =>
+        fileHash is { Length: 64 } && fileHash.All(char.IsAsciiHexDigit);
 
-    private static bool HasValidCreationReceipt(CreationPublication? publication) =>
-        publication is not null && publication.StagingDirectory is not null
-        && publication.StagingDirectory.StartsWith(CreationStagingPrefix, StringComparison.Ordinal)
-        && Guid.TryParseExact(publication.StagingDirectory[CreationStagingPrefix.Length..], "N", out _)
-        && IsFileHash(publication.CatalogSha256) && IsFileHash(publication.HeaderSha256);
+    private static bool HasValidCreationReceipt(CreationPublication? creationPublication) =>
+        creationPublication is not null && creationPublication.StagingDirectory is not null
+        && creationPublication.StagingDirectory.StartsWith(CreationStagingPrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(creationPublication.StagingDirectory[CreationStagingPrefix.Length..], "N", out _)
+        && IsFileHash(creationPublication.CatalogSha256) && IsFileHash(creationPublication.HeaderSha256);
 
     private static string FileHash(string path)
     {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        using var fileStream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fileStream));
     }
 
     internal static void DeleteStaging(string staging)

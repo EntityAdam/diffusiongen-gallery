@@ -15,10 +15,10 @@ internal sealed class VaultHistory(string directory)
         {
             if (!File.Exists(HistoryPath)) return null;
             try { return JsonSerializer.Deserialize<string>(File.ReadAllText(HistoryPath)); }
-            catch (JsonException exception)
+            catch (JsonException jsonException)
             {
                 Trace.TraceWarning("Ignoring malformed legacy gallery history ({0}).",
-                    exception.GetType().FullName);
+                    jsonException.GetType().FullName);
                 return null;
             }
         }
@@ -68,22 +68,22 @@ internal sealed class VaultHistory(string directory)
                 ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(GalleriesPath)) ?? []
                 : [];
         }
-        catch (JsonException exception)
+        catch (JsonException jsonException)
         {
-            canRewriteGalleries = PreserveMalformedGalleriesHistory(exception);
+            canRewriteGalleries = PreserveMalformedGalleriesHistory(jsonException);
             roots = [];
         }
         // Preserve the previous single-gallery history when upgrading.
-        var previous = Read();
-        if (!string.IsNullOrWhiteSpace(previous) && !roots.Contains(previous, PathComparer))
-            roots.Add(previous);
+        var legacyGalleryRoot = Read();
+        if (!string.IsNullOrWhiteSpace(legacyGalleryRoot) && !roots.Contains(legacyGalleryRoot, PathComparer))
+            roots.Add(legacyGalleryRoot);
         return (roots.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(PathComparer).ToList(),
             canRewriteGalleries);
     }
 
-    private bool PreserveMalformedGalleriesHistory(JsonException exception)
+    private bool PreserveMalformedGalleriesHistory(JsonException jsonException)
     {
-        Trace.TraceWarning("Preserving malformed galleries history ({0}).", exception.GetType().FullName);
+        Trace.TraceWarning("Preserving malformed galleries history ({0}).", jsonException.GetType().FullName);
         for (var attempt = 0; attempt < 3; attempt++)
         {
             try
@@ -97,10 +97,10 @@ internal sealed class VaultHistory(string directory)
                 Trace.TraceWarning("Could not preserve malformed galleries history ({0}).",
                     ioException.GetType().FullName);
             }
-            catch (UnauthorizedAccessException accessException)
+            catch (UnauthorizedAccessException unauthorizedAccessException)
             {
                 Trace.TraceWarning("Could not preserve malformed galleries history ({0}).",
-                    accessException.GetType().FullName);
+                    unauthorizedAccessException.GetType().FullName);
                 return false;
             }
         }

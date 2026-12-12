@@ -7,26 +7,26 @@ using Gallery.Core.Models;
 namespace Gallery.Core.Features.Ingestion.Managers;
 
 // The caller holds the catalog gate through deletion and both catalog writes.
-internal sealed class OriginalSourceDeletionRecorder(IGalleryStore store, ImageRecord record,
-    OriginalSourceDeletionMethod method, byte[] key)
+internal sealed class OriginalSourceDeletionRecorder(IGalleryStore galleryStore, ImageRecord imageRecord,
+    OriginalSourceDeletionMethod originalSourceDeletionMethod, byte[] key)
 {
-    internal OriginalSourceDeletion? State { get; private set; } = record.OriginalDeletion;
+    internal OriginalSourceDeletion? State { get; private set; } = imageRecord.OriginalDeletion;
     internal bool SourceWasDeleted { get; private set; }
-    private bool deletionRequestedByHandle;
+    private bool deletionWasRequestedByHandle;
 
     internal Task DeletePathAsync() => TrackAsync(() =>
-        ImportSource.DeleteVerifiedPathAsync(record.SourcePath, record.Sha256, ConfirmAsync));
+        ImportSource.DeleteVerifiedPathAsync(imageRecord.SourcePath, imageRecord.Sha256, ConfirmAsync));
 
     internal async Task TrackAsync(Func<Task> delete)
     {
-        await SaveAsync(new(method, DeletedAt: null));
+        await SaveAsync(new(originalSourceDeletionMethod, DeletedAt: null));
         try
         {
             await delete();
         }
-        catch (Exception failure) when (!deletionRequestedByHandle && !SourceWasDeleted && File.Exists(record.SourcePath))
+        catch (Exception failure) when (!deletionWasRequestedByHandle && !SourceWasDeleted && File.Exists(imageRecord.SourcePath))
         {
-            try { await SaveAsync(record.OriginalDeletion); }
+            try { await SaveAsync(imageRecord.OriginalDeletion); }
             catch (Exception rollbackFailure)
             {
                 throw new AggregateException("Original deletion failed and its pending catalog entry could not be cleared.",
@@ -36,12 +36,12 @@ internal sealed class OriginalSourceDeletionRecorder(IGalleryStore store, ImageR
         }
     }
 
-    internal void MarkDeletionRequestedByHandle() => deletionRequestedByHandle = true;
+    internal void MarkDeletionRequestedByHandle() => deletionWasRequestedByHandle = true;
 
     internal async Task ConfirmAsync()
     {
         SourceWasDeleted = true;
-        try { await SaveAsync(new(method, DateTimeOffset.UtcNow)); }
+        try { await SaveAsync(new(originalSourceDeletionMethod, DateTimeOffset.UtcNow)); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
             or GalleryException or DbException)
         {
@@ -49,9 +49,9 @@ internal sealed class OriginalSourceDeletionRecorder(IGalleryStore store, ImageR
         }
     }
 
-    private async Task SaveAsync(OriginalSourceDeletion? deletion)
+    private async Task SaveAsync(OriginalSourceDeletion? originalSourceDeletion)
     {
-        await store.UpdateAsync(record with { OriginalDeletion = deletion }, key);
-        State = deletion;
+        await galleryStore.UpdateAsync(imageRecord with { OriginalDeletion = originalSourceDeletion }, key);
+        State = originalSourceDeletion;
     }
 }

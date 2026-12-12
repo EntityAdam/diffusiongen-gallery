@@ -32,7 +32,7 @@ public sealed class IsolatedResourceCompatibilityTests
         var ingestionTimingReport = new IngestionTimingReport("SSD", "HDD", 2, 8, 4, 3, 1, 2097152,
             wallMilliseconds,
             [new(IngestionStage.Decode, 2, 40, 20, 10, 30, 30),
-                new(IngestionStage.PersistWait, 1, 5, 5, 5, 5, 5)]) { CatalogDrive = "RAM" };
+                new(IngestionStage.PersistWait, 1, 5, 5, 5, 5, 5)]) { CatalogDriveDescription = "RAM" };
         var expectedText = string.Join(Environment.NewLine,
             "Ingestion timings (no file or folder names recorded)",
             "Source drive: SSD | Gallery drive: HDD | Workers: 2 | CPUs: 8",

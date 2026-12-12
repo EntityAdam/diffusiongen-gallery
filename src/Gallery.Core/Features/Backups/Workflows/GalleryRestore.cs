@@ -5,7 +5,7 @@ using Gallery.Core.Services;
 
 namespace Gallery.Core.Features.Backups;
 
-internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocations, HttpClient? httpClient) : IGalleryRestore
+internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocationCoordinator, HttpClient? httpClient) : IGalleryRestore
 {
     private const string LocalSourceType = "local";
     private const string AzureSourceType = "azure";
@@ -40,17 +40,17 @@ internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocations, Ht
     public async Task RestoreVaultAsync(
         string sourceType, string localDirectory, string azureContainer, string azurePrefix,
         string connectionString, string latestBackupName, string destinationDirectory,
-        string credential, bool useRecovery = false, string? name = null)
+        string credential, bool useRecoveryPhrase = false, string? name = null)
     {
-        var target = CreateRestoreTarget(sourceType, localDirectory, azureContainer, azurePrefix, connectionString);
-        await vaultLocations.RestoreVaultFromTargetAsync(target, latestBackupName, destinationDirectory, credential,
-            useRecovery ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase,
+        var backupTarget = CreateRestoreTarget(sourceType, localDirectory, azureContainer, azurePrefix, connectionString);
+        await vaultLocationCoordinator.RestoreVaultFromTargetAsync(backupTarget, latestBackupName, destinationDirectory, credential,
+            useRecoveryPhrase ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase,
             name, sourceType == LocalSourceType ? localDirectory : null);
     }
 
     public Task RestoreGalleryFromSasAsync(
         string sasUrl, string latestBackupName, string destinationDirectory,
-        string credential, bool useRecovery = false, string? name = null, string azurePrefix = "") =>
-        vaultLocations.RestoreVaultFromTargetAsync(CreateSasRestoreTarget(sasUrl, azurePrefix), latestBackupName, destinationDirectory,
-            credential, useRecovery ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase, name, sourceDirectory: null);
+        string credential, bool useRecoveryPhrase = false, string? name = null, string azurePrefix = "") =>
+        vaultLocationCoordinator.RestoreVaultFromTargetAsync(CreateSasRestoreTarget(sasUrl, azurePrefix), latestBackupName, destinationDirectory,
+            credential, useRecoveryPhrase ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase, name, sourceDirectory: null);
 }

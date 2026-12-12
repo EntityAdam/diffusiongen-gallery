@@ -54,7 +54,7 @@ public sealed class StructuredVisionTests
         var result = StructuredVision.Parse(json.RootElement);
 
         Assert.Equal(expectedDescription, result.Description);
-        Assert.Equal(content, result.Analysis!.Json);
+        Assert.Equal(content, result.VisionAnalysis!.Json);
         Assert.Equal(expectedWarning, result.Warning.Contains("Overview shortened", StringComparison.Ordinal));
     }
 
@@ -68,10 +68,10 @@ public sealed class StructuredVisionTests
             """;
         using var json = JsonDocument.Parse(content);
         var result = StructuredVision.Parse(json.RootElement);
-        Assert.Equal(content, result.Analysis!.Json);
-        Assert.NotEmpty(result.Analysis.Warnings);
-        Assert.Empty(result.Analysis.Facts.Relationships);
-        Assert.Equal("good", Assert.Single(result.Analysis.Facts.Entities).Id);
+        Assert.Equal(content, result.VisionAnalysis!.Json);
+        Assert.NotEmpty(result.VisionAnalysis.Warnings);
+        Assert.Empty(result.VisionAnalysis.Facts.Relationships);
+        Assert.Equal("good", Assert.Single(result.VisionAnalysis.Facts.Entities).Id);
         Assert.Empty(result.Description);
         Assert.Empty(result.Tags);
     }
@@ -95,13 +95,13 @@ public sealed class StructuredVisionTests
 
         var result = StructuredVision.Parse(json.RootElement);
 
-        Assert.Equal(content, result.Analysis!.Json);
-        Assert.True(result.Analysis.Warnings.Length <= 100);
-        Assert.All(result.Analysis.Warnings, warning => Assert.True(warning.Length <= 512));
-        Assert.Single(result.Analysis.Warnings, warning => warning.Contains("unusable attribute", StringComparison.Ordinal));
-        Assert.Contains("…", Assert.Single(result.Analysis.Warnings, warning => warning.Contains("unusable attribute", StringComparison.Ordinal)));
-        Assert.Contains("Additional structured analysis warnings omitted.", result.Analysis.Warnings);
-        var analyzedEntity = Assert.Single(result.Analysis.Facts.Entities, entity => entity.Id == id);
+        Assert.Equal(content, result.VisionAnalysis!.Json);
+        Assert.True(result.VisionAnalysis.Warnings.Length <= 100);
+        Assert.All(result.VisionAnalysis.Warnings, warning => Assert.True(warning.Length <= 512));
+        Assert.Single(result.VisionAnalysis.Warnings, warning => warning.Contains("unusable attribute", StringComparison.Ordinal));
+        Assert.Contains("…", Assert.Single(result.VisionAnalysis.Warnings, warning => warning.Contains("unusable attribute", StringComparison.Ordinal)));
+        Assert.Contains("Additional structured analysis warnings omitted.", result.VisionAnalysis.Warnings);
+        var analyzedEntity = Assert.Single(result.VisionAnalysis.Facts.Entities, entity => entity.Id == id);
         Assert.Equal("blue", Assert.Single(analyzedEntity.Attributes).Value);
     }
 
@@ -116,7 +116,7 @@ public sealed class StructuredVisionTests
         });
         using var json = JsonDocument.Parse(content);
 
-        var warnings = StructuredVision.Parse(json.RootElement).Analysis!.Warnings;
+        var warnings = StructuredVision.Parse(json.RootElement).VisionAnalysis!.Warnings;
 
         Assert.Equal(3, warnings.Length);
         Assert.Single(warnings, warning => warning.Contains("relationship", StringComparison.Ordinal));
@@ -138,7 +138,7 @@ public sealed class StructuredVisionTests
         });
         using var json = JsonDocument.Parse(content);
 
-        var warning = Assert.Single(StructuredVision.Parse(json.RootElement).Analysis!.Warnings);
+        var warning = Assert.Single(StructuredVision.Parse(json.RootElement).VisionAnalysis!.Warnings);
 
         Assert.DoesNotContain('\ud83d', warning);
         Assert.Contains(new string('x', 79) + "…", warning);
@@ -165,7 +165,7 @@ public sealed class StructuredVisionTests
         Assert.Empty(result.Tags);
         Assert.Contains(tagsWarning, result.Warning);
         Assert.Contains(suggestionsWarning, result.Warning);
-        Assert.Equal(document.RootElement.GetRawText(), result.Analysis!.Json);
+        Assert.Equal(document.RootElement.GetRawText(), result.VisionAnalysis!.Json);
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class StructuredVisionTests
     public void PositiveSearch_BindsColorToTheSameHatAndRelationshipToTheSamePerson()
     {
         using var json = JsonDocument.Parse(Document);
-        var facts = StructuredVision.Parse(json.RootElement).Analysis!.Facts;
+        var facts = StructuredVision.Parse(json.RootElement).VisionAnalysis!.Facts;
         var query = new VisionQuery { Subject = "man", Relationship = "wearing", Object = "hat", Attribute = "color", Value = "yellow" };
         Assert.False(StructuredVision.Matches(facts, "", query));
         Assert.True(StructuredVision.Matches(facts, "", query with { Subject = "woman" }));
@@ -219,7 +219,7 @@ public sealed class StructuredVisionTests
         Assert.Equal(expected, result.Tags);
         Assert.Equal(1, fixture.Handler.RequestCount);
         Assert.Empty(Assert.Single(await fixture.Scope.Catalog.ListAsync()).Tags);
-        Assert.NotNull(result.Analysis);
+        Assert.NotNull(result.VisionAnalysis);
         using var request = JsonDocument.Parse(fixture.Handler.Request!);
         var userPrompt = request.RootElement.GetProperty("messages")[1].GetProperty("content")[0].GetProperty("text").GetString()!;
         Assert.Equal(existing, userPrompt.Contains("Portrait", StringComparison.Ordinal));
@@ -227,11 +227,11 @@ public sealed class StructuredVisionTests
         Assert.Contains("scene.booru_tags as descriptive metadata only", userPrompt);
         Assert.Contains(existing ? "select only relevant exact names" : "Return tags: []", userPrompt);
         Assert.Contains(novel ? "propose useful new gallery tags" : "Return suggested_tags: []", userPrompt);
-        using var original = JsonDocument.Parse(result.Analysis!.Json);
+        using var original = JsonDocument.Parse(result.VisionAnalysis!.Json);
         Assert.Equal("never assign me", original.RootElement.GetProperty("scene").GetProperty("booru_tags")[0].GetString());
         Assert.DoesNotContain("never assign me", result.Tags);
-        Assert.Equal(settings.BuildImageAnalysisSystemPrompt(existing), result.Analysis!.EffectiveSystemPrompt);
-        await fixture.Scope.Vision.ApproveVisionAsync(image.Id, result.Description, result.Tags, settings.Model, result.Analysis,
+        Assert.Equal(settings.BuildImageAnalysisSystemPrompt(existing), result.VisionAnalysis!.EffectiveSystemPrompt);
+        await fixture.Scope.Vision.ApproveVisionAsync(image.Id, result.Description, result.Tags, settings.Model, result.VisionAnalysis,
             useExistingTags: existing, suggestNewTags: novel);
         Assert.Equal(expected, Assert.Single(await fixture.Scope.Catalog.ListAsync()).Tags);
         Assert.DoesNotContain("never assign me", await fixture.Scope.Tags.LoadTagNamesAsync());
@@ -248,9 +248,9 @@ public sealed class StructuredVisionTests
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { UserDescription = "Manual notes", Tags = "keep", Rating = 3 });
         var result = await fixture.Scope.Vision.AnalyzeForDraftAsync(image.Id, Settings());
         var checkpoint = await fixture.Scope.Vision.OpenVisionCheckpointAsync();
-        var draft = new VisionDraft(image.Id, image.Name, result.Description, result.Tags, "vision", Analysis: result.Analysis);
+        var draft = new VisionDraft(image.Id, image.Name, result.Description, result.Tags, "vision", Analysis: result.VisionAnalysis);
         await checkpoint.StageAsync(draft);
-        Assert.Equal(result.Analysis!.Json, Assert.Single((await fixture.Scope.Vision.OpenVisionCheckpointAsync()).State.Drafts).Analysis!.Json);
+        Assert.Equal(result.VisionAnalysis!.Json, Assert.Single((await fixture.Scope.Vision.OpenVisionCheckpointAsync()).State.Drafts).Analysis!.Json);
         var approved = await checkpoint.ApproveDraftAsync(draft);
         Assert.NotNull(approved);
         Assert.Equal("Manual notes", approved.UserDescription);
@@ -268,15 +268,15 @@ public sealed class StructuredVisionTests
         await fixture.Scope.Vault.OpenExistingVaultAsync(fixture.VaultPath);
         await fixture.Scope.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
         Assert.Empty((await fixture.Scope.Vision.OpenVisionCheckpointAsync()).State.Drafts);
-        Assert.Equal(result.Analysis.Json, (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
+        Assert.Equal(result.VisionAnalysis.Json, (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
         using var exported = new ExportOwner(await fixture.Scope.Vision.ExportVisionAnalysisAsync(image.Id));
-        Assert.Equal(result.Analysis.Json, Encoding.UTF8.GetString(exported.File.CopyContentBytes()));
+        Assert.Equal(result.VisionAnalysis.Json, Encoding.UTF8.GetString(exported.File.CopyContentBytes()));
         var restored = Path.Combine(fixture.Root, "restored");
         await fixture.Scope.Restore.RestoreVaultAsync("local", backupDir, "", "", "", backup.BackupName, restored, recovery, useRecovery: true);
         await fixture.Scope.Vault.CloseVaultAsync();
         await fixture.Scope.Vault.OpenExistingVaultAsync(restored);
         await fixture.Scope.Vault.UnlockWithRecoveryPhraseAsync(recovery);
-        Assert.Equal(result.Analysis.Json, (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
+        Assert.Equal(result.VisionAnalysis.Json, (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
         var records = await fixture.Scope.Catalog.ListAsync();
         Assert.Single(fixture.Scope.Catalog.Filter(records, new GalleryFilter { Vision = new VisionQuery { Subject = "woman", Relationship = "wearing", Object = "hat", Attribute = "color", Value = "yellow" } }));
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { IsMarkedForDeletion = true });
@@ -297,7 +297,7 @@ public sealed class StructuredVisionTests
         await fixture.InitializeAsync();
         var image = await fixture.ImportAsync();
         var result = await fixture.Scope.Vision.AnalyzeForDraftAsync(image.Id, Settings());
-        var draft = new VisionDraft(image.Id, image.Name, result.Description, result.Tags, "vision", Analysis: result.Analysis);
+        var draft = new VisionDraft(image.Id, image.Name, result.Description, result.Tags, "vision", Analysis: result.VisionAnalysis);
         await (await fixture.Scope.Vision.OpenVisionCheckpointAsync()).StageAsync(draft);
         var databasePath = Path.Combine(fixture.VaultPath, "gallery.db");
 
@@ -329,7 +329,7 @@ public sealed class StructuredVisionTests
         Assert.NotNull(approved);
         Assert.Empty(reopened.State.Drafts);
         Assert.Equal(result.Description, approved.Description);
-        Assert.Equal(result.Analysis!.Json, (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
+        Assert.Equal(result.VisionAnalysis!.Json, (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
         Assert.Null(await reopened.ApproveDraftAsync(stillPending));
     }
 
@@ -394,8 +394,8 @@ public sealed class StructuredVisionTests
         var image = await fixture.ImportAsync();
         var result = await fixture.Scope.Vision.AnalyzeForDraftAsync(image.Id, Settings());
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { Description = "Edited while analyzing" });
-        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Vision.ApproveVisionAsync(image.Id, result.Description, result.Tags, "vision", result.Analysis));
-        await fixture.Scope.Vision.ApproveVisionAsync(image.Id, result.Description, result.Tags, "vision", result.Analysis, tagsOnly: true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Vision.ApproveVisionAsync(image.Id, result.Description, result.Tags, "vision", result.VisionAnalysis));
+        await fixture.Scope.Vision.ApproveVisionAsync(image.Id, result.Description, result.Tags, "vision", result.VisionAnalysis, tagsOnly: true);
         var stored = Assert.Single(await fixture.Scope.Catalog.ListAsync());
         Assert.Equal("Edited while analyzing", stored.Description);
         Assert.Equal("", stored.AnalysisModel);
