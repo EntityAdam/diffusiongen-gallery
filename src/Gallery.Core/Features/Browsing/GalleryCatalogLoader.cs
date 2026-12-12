@@ -154,6 +154,7 @@ internal sealed class GalleryCatalogLoader(
             finally { store.Gate.Release(); }
             var scheduleStarted = VaultOpenTelemetry.Start(activity);
             await mediaStorageIndex.ScheduleAsync(records, key, token);
+            token.ThrowIfCancellationRequested();
             VaultOpenTelemetry.Record(activity, "gallery.load.schedule_media_index_ms", scheduleStarted);
             driveQueue.Start();
             return records;
