@@ -77,7 +77,7 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
             else if (threadCount < maxThreads)
             {
                 threadCount++;
-                new Thread(Work) { IsBackground = true, Name = "Gallery catalog" }.Start();
+                new Thread(Work) { IsBackground = true, Name = "Gallery catalog" }.UnsafeStart();
             }
             // At capacity a busy thread takes the task when its current work completes.
         }
