@@ -457,10 +457,29 @@ public sealed class UiComponentTests
             await fixture.LatestComponent<AdvancedSelect>().ValuesChanged.InvokeAsync(["EXISTING", "new tag"]);
             await (Task)typeof(Tagging).GetMethod("SaveAsync", flags)!.Invoke(fixture.LatestComponent<Tagging>(), null)!;
         });
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey(key));
-        Assert.Contains("<dialog", await Html());
-        Assert.Contains(key == "c" ? "Move 1 media to a set" : "Edit tags", await Html());
-        Assert.Contains(key == "c" ? "Existing / Imported media" : ">existing</span>", await Html());
+
+        Task<string> OpenQuickEditAsync() => fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await viewer!.HandleKey(key);
+            // The collection dialog renders before its asynchronous catalog reads finish.
+            var html = await Html();
+            if (key != "c") return html;
+
+            const string loading = "Loading destinations";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (html.Contains(loading, StringComparison.Ordinal) && !timeout.IsCancellationRequested)
+            {
+                await Task.Delay(10);
+                html = await Html();
+            }
+            Assert.DoesNotContain(loading, html);
+            return html;
+        });
+
+        var dialog = await OpenQuickEditAsync();
+        Assert.Contains("<dialog", dialog);
+        Assert.Contains(key == "c" ? "Move 1 media to a set" : "Edit tags", dialog);
+        Assert.Contains(key == "c" ? "Existing / Imported media" : ">existing</span>", dialog);
         foreach (var shortcut in new[] { "arrowright", "1", "f", "d", "escape" })
             await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey(shortcut));
         Assert.Contains("<dialog", await Html());
@@ -489,7 +508,7 @@ public sealed class UiComponentTests
         if (reviewMode) Assert.Contains("0 Reviewed + 0 Skipped / 1", await Html());
 
         changed = null;
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey(key));
+        await OpenQuickEditAsync();
         await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => typeof(FullscreenViewer).GetMethod("CancelQuickEdit", flags)!.Invoke(viewer, null));
         await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey("ignored"));
         Assert.DoesNotContain("<dialog", await Html());
