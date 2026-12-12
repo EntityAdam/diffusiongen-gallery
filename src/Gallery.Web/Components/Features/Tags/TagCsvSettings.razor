@@ -1,3 +1,4 @@
+@using Forms = Microsoft.AspNetCore.Components.Forms
 @inject IGalleryTags GalleryTags
 @inject IJSRuntime JS
 @inject ILogger<TagCsvSettings> Logger
@@ -8,7 +9,7 @@
         <h3 id="tag-csv-heading">Import and export tags</h3>
         <p class="text-muted-foreground text-sm">Use a UTF-8 CSV with one column headed <code>tag</code> and one tag per row (up to 10 MiB). Import adds tag definitions and skips duplicates; media assignments stay unchanged. Export includes all tags, including unused ones, and fails if the CSV would exceed 10 MiB.</p>
         <Label For="tag-csv-file">Choose a tag CSV</Label>
-        <InputFile @key="csvInputRevision" id="tag-csv-file" accept=".csv,text/csv" OnChange="CsvSelected" disabled="@working" />
+        <Microsoft.AspNetCore.Components.Forms.InputFile @key="csvInputRevision" id="tag-csv-file" accept=".csv,text/csv" OnChange="CsvSelected" disabled="@working" />
         <div class="flex flex-wrap gap-2">
             <Button Type="button" Variant="ButtonVariant.Outline" Disabled="@(working || csvFile is null)" OnClick="ImportCsvAsync">Import CSV</Button>
             <Button Type="button" Variant="ButtonVariant.Outline" Disabled="@working" OnClick="ExportCsvAsync">Export CSV</Button>
@@ -20,9 +21,9 @@
     [Parameter] public EventCallback Changed { get; set; }
     private bool working;
     private string message = "", error = "";
-    private IBrowserFile? csvFile;
+    private Forms.IBrowserFile? csvFile;
     private int csvInputRevision;
-    private void CsvSelected(InputFileChangeEventArgs args) { if (!working) csvFile = args.File; }
+    private void CsvSelected(Forms.InputFileChangeEventArgs args) { if (!working) csvFile = args.File; }
     private Task ImportCsvAsync() => RunAsync(async () =>
     {
         if (csvFile is null) return;

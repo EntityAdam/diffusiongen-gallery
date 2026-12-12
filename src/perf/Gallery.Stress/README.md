@@ -1,6 +1,6 @@
 # Gallery stress and performance harness
 
-`Gallery.Stress` is a separate, opt-in .NET 10 console program. It generates disposable synthetic PNGs, ingests through the production pipeline, and measures the Core work from opening a vault through first-page thumbnails. Normal application startup and `dotnet test` do not launch stress runs. Browser rendering and JavaScript interop are excluded. Measurements use the production first-page browsing API.
+`Gallery.Stress` is a separate, opt-in .NET 11 console program. It generates disposable synthetic PNGs, ingests through the production pipeline, and measures the Core work from opening a vault through first-page thumbnails. Normal application startup and `dotnet test` do not launch stress runs. Browser rendering and JavaScript interop are excluded. Measurements use the production first-page browsing API.
 
 Build from the repository root:
 
@@ -13,7 +13,7 @@ For useful performance measurements, build with `-c Release` and use `dotnet run
 
 ```sh
 dotnet build src/Gallery.slnx -c Release --nologo -v q
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll --help
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll --help
 ```
 
 Every command takes `--workspace`. Workspace, vault, staging and external media directories must be outside the repository and the application's `DiffusionGenGallery` data directory. Workspace, staging and vault must be separate, disjoint directories. Symbolic links are resolved before validation. Use dedicated empty directories. The harness keeps its own application history under `workspace/app-state`.
@@ -25,7 +25,7 @@ The workspace contains `passphrase.txt`, `recovery.txt`, checkpoints, ownership 
 Start with a read-only profile of the real catalog. This command uses a raw SQLite `Mode=ReadOnly` connection, requires no passphrase and never runs migrations:
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll profile-catalog \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll profile-catalog \
   --workspace /outside/stress/profile --db /real/gallery/gallery.db
 ```
 
@@ -34,7 +34,7 @@ It records record/thumbnail encrypted-length distributions, SQLite page counts, 
 ## Build a growing gallery
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll build \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll build \
   --workspace /outside/stress/count-workspace --vault /outside/stress/count-vault \
   --staging /outside/stress/count-staging --targets 100k,200k,400k \
   --batch-files 10000 --size-dist fixed:1MB --metadata-dist uniform:8KB-60KB \
@@ -59,7 +59,7 @@ for new galleries. This creates and measures a disposable Turso gallery through
 the normal generation/import pipeline:
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll build \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll build \
   --workspace /outside/stress/turso-workspace --vault /outside/stress/turso-vault \
   --staging /outside/stress/turso-staging --catalog-backend turso \
   --targets 1k,2k --batch-files 500 --size-dist fixed:1MB \
@@ -80,7 +80,7 @@ backend retain their SQLite meaning. This option never converts a gallery.
 Later measurements detect Turso automatically:
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll measure-open \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll measure-open \
   --workspace /outside/stress/turso-workspace --vault /outside/stress/turso-vault \
   --runs 3 --cache warm --page-size 49 --wait-for-catalog --label turso-2k
 ```
@@ -109,7 +109,7 @@ legacy blob lengths, so do not claim matching Turso record sizes from it.
 ## Open measurement
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll measure-open \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll measure-open \
   --workspace /outside/stress/count-workspace --vault /outside/stress/count-vault \
   --runs 3 --cache both --page-size 49 --wait-for-drive-idle --label 400k
 ```
@@ -135,7 +135,7 @@ Windows cold runs require an elevated shell. The harness enables `SeProfileSingl
 Alternative cold procedures are dismount/remount of a dedicated VHDX (`Dismount-VHD` / `Mount-VHD`, elevated PowerShell) or reboot. After reboot, run the internal body once and capture its JSON yourself:
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll open-once \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll open-once \
   --workspace /outside/stress/count-workspace --vault /outside/stress/count-vault \
   --cache cold --cache-purge none-declared-reboot
 ```
@@ -149,7 +149,7 @@ Declared reboot runs are kept distinct from automatically verified standby-list 
 ## Large images
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll large-images \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll large-images \
   --workspace /outside/stress/large-workspace --vault /outside/stress/large-vaults \
   --staging /outside/stress/large-staging --images-per-tier 50 --viewer-samples 20 --workers 4
 ```
@@ -161,7 +161,7 @@ Results record ingestion stage p50/p95/max, viewer latency, process peaks, LOH a
 ## Simulate a larger catalog
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll simulate-catalog \
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll simulate-catalog \
   --workspace /outside/stress/sim-workspace --vault /outside/stress/sim-vault \
   --rows 500k,1M,2.1M --thumbnail-kb 40-120 --seed 42 \
   --record-dist /outside/stress/profile/results/catalog-profile.jsonl \
@@ -175,10 +175,10 @@ At nearby sizes compare real and simulated slopes. A disagreement over 15% means
 ## Reports and cleanup
 
 ```sh
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll report --workspace /outside/stress/count-workspace
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll cleanup --workspace /outside/stress/count-workspace
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll report --workspace /outside/stress/count-workspace
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll cleanup --workspace /outside/stress/count-workspace
 # Also delete marked synthetic vaults:
-dotnet src/perf/Gallery.Stress/bin/Release/net10.0/Gallery.Stress.dll cleanup --workspace /outside/stress/count-workspace --delete-vault
+dotnet src/perf/Gallery.Stress/bin/Release/net11.0/Gallery.Stress.dll cleanup --workspace /outside/stress/count-workspace --delete-vault
 ```
 
 Reports write Markdown, CSV and SVG plots under `results`. Catalog backends, schema versions, effective GC modes, GC latency modes, page sizes, environments, cache-purge status and simulation remain separate series. Old results without recorded GC mode remain **unknown**; they are never retroactively labelled workstation GC. Hypothesis evidence is evaluated separately for each compatible series. Reports show H1–H6 evidence conservatively, and fit time against records/record bytes/catalog bytes with R² and 95% prediction intervals. Fits require three distinct sizes. Predictions at 1M, 2M and 2.1M records are explicitly extrapolations; they assume a stable record shape and linear behavior. Review allocation/peak-memory growth before trusting them. Incomplete JSONL lines are skipped with a warning.

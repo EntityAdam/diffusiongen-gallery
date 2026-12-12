@@ -25,7 +25,7 @@ public sealed class LargeLibraryBackupMeasurementsTests(ITestOutputHelper output
 
         output.WriteLine(
             $"Runtime={Environment.Version}; OS={Environment.OSVersion}; Processors={Environment.ProcessorCount}; " +
-            $"TargetFramework=net10.0; BackupTarget=local filesystem; BackupRoot={Path.GetFullPath(backupRoot)}; ChainDepth={chainDepth}");
+            $"TargetFramework=net11.0; BackupTarget=local filesystem; BackupRoot={Path.GetFullPath(backupRoot)}; ChainDepth={chainDepth}");
 
         foreach (var librarySize in sizes)
         {
