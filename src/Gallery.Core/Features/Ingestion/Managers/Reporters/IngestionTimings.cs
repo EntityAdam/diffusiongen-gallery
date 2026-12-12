@@ -68,7 +68,7 @@ internal static class IngestionTimingReports
             discoveryObservation.FilesFound ?? 0, outcome.Imported ?? 0, outcome.Failed ?? 0,
             observations.Sum(observation => observation.SourceBytes),
             Stopwatch.GetElapsedTime(start.Timestamp, completedIngestionMeasurement.CompletedTimestamp).TotalMilliseconds,
-            stageTimings) { CatalogDrive = start.CatalogDriveDescription, Skipped = outcome.Skipped ?? 0 };
+            stageTimings) { CatalogDriveDescription = start.CatalogDriveDescription, Skipped = outcome.Skipped ?? 0 };
     }
 
     private static IngestionStageTiming CreateStageTiming(IngestionStage stage, double[] sortedSamples) =>

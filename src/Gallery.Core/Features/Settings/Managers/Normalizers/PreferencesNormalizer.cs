@@ -26,5 +26,5 @@ internal static class PreferencesNormalizer
     };
 
     private static string NormalizeActiveTool(string activeTool) =>
-        UiPreferences.ActiveTools.Contains(activeTool) ? activeTool : "";
+        UiPreferences.ActiveToolOptions.Contains(activeTool) ? activeTool : "";
 }

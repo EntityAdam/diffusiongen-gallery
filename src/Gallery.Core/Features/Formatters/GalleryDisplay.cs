@@ -15,8 +15,7 @@ internal static class GalleryDisplayFormatter
 
     internal static string FormatDuration(ImageRecord imageRecord)
     {
-        // Preserve the parameter name exposed by the public formatter.
-        ArgumentNullException.ThrowIfNull(imageRecord, "image");
+        ArgumentNullException.ThrowIfNull(imageRecord);
         return RenderDuration(NormalizeDuration(imageRecord.DurationSeconds));
     }
 

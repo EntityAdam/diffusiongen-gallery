@@ -58,6 +58,32 @@ public sealed class CanonicalSerializationCompatibilityTests
         AssertFlags(JsonSerializer.SerializeToElement(review), flag, "Favorite", "Reviewed", "MarkedForDeletion");
     }
 
+    [Fact]
+    public void SavedView_TagSelection_RetainsLegacyWireName()
+    {
+        var view = JsonSerializer.Deserialize<SavedView>("""{"Name":"legacy","Filter":{"Tag":"cat, dog"}}""")!;
+
+        Assert.Equal("cat, dog", view.GalleryFilter.CommaSeparatedTagNames);
+        var filterJson = JsonSerializer.SerializeToElement(view).GetProperty("Filter");
+        Assert.Equal("cat, dog", filterJson.GetProperty("Tag").GetString());
+        Assert.False(filterJson.TryGetProperty(nameof(GalleryFilter.CommaSeparatedTagNames), out _));
+    }
+
+    [Fact]
+    public void StorageOverview_MissingFileCountAndTotalBytes_RetainLegacyWireNames()
+    {
+        var overview = JsonSerializer.Deserialize<StorageOverview>(
+            """{"DatabaseBytes":10,"ImageBytes":30,"VaultFileBytes":12,"MissingImageFiles":3,"TotalBytes":42}""")!;
+
+        Assert.Equal(3, overview.MissingImageFileCount);
+        Assert.Equal(42, overview.TotalImageAndVaultBytes);
+        var overviewJson = JsonSerializer.SerializeToElement(overview);
+        Assert.Equal(3, overviewJson.GetProperty("MissingImageFiles").GetInt32());
+        Assert.Equal(42, overviewJson.GetProperty("TotalBytes").GetInt64());
+        Assert.False(overviewJson.TryGetProperty(nameof(StorageOverview.MissingImageFileCount), out _));
+        Assert.False(overviewJson.TryGetProperty(nameof(StorageOverview.TotalImageAndVaultBytes), out _));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -83,7 +109,9 @@ public sealed class CanonicalSerializationCompatibilityTests
         AssertFlags(removalJson, flag, "Removed");
         Assert.Equal(JsonValueKind.Null, removalJson.GetProperty("Failure").ValueKind);
         Assert.Equal(JsonValueKind.Null, removalJson.GetProperty("RestoredPath").ValueKind);
+        Assert.Equal(JsonValueKind.Null, removalJson.GetProperty("Error").ValueKind);
         Assert.False(removalJson.TryGetProperty("RemovalFailure", out _));
+        Assert.False(removalJson.TryGetProperty(nameof(RemovalResult.ErrorMessage), out _));
     }
 
     [Fact]

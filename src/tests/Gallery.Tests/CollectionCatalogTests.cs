@@ -377,14 +377,14 @@ public sealed class CollectionCatalogTests
         var a = await fixture.Scope.Collections.CreateCollectionAsync("Old");var b = await fixture.Scope.Collections.CreateCollectionAsync("Other");var set = await fixture.Scope.Collections.CreateSetAsync(a.Id, "First");
         await fixture.Scope.Collections.MoveMediaToSetAsync([image.Id], set.Id);
         await fixture.Scope.Settings.SaveViewAsync("Saved", new GalleryFilter { Collection = "Old" });
-        await fixture.Scope.Settings.SaveViewAsync("Already renamed", new GalleryFilter { Collection = "Renamed", Tag = "preserved" });
+        await fixture.Scope.Settings.SaveViewAsync("Already renamed", new GalleryFilter { Collection = "Renamed", CommaSeparatedTagNames = "preserved" });
         var renamed = await fixture.Scope.Collections.RenameCollectionAsync(a.Id, "Renamed");
         Assert.Equal("Renamed", Assert.Single(await fixture.Scope.Catalog.ListAsync()).Collections[0]);        Assert.Equal("Renamed", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync(), view => view.Name == "Saved").GalleryFilter.Collection);
-        await fixture.Scope.Settings.SaveViewAsync("Saved", new GalleryFilter { Collection = "Renamed", Tag = "updated", MinRating = 4 });
+        await fixture.Scope.Settings.SaveViewAsync("Saved", new GalleryFilter { Collection = "Renamed", CommaSeparatedTagNames = "updated", MinRating = 4 });
         await fixture.Scope.Collections.UndoCollectionChangeAsync(renamed.Undo);
         var views = await fixture.Scope.Settings.LoadViewsAsync();
         Assert.Equal("Old", Assert.Single(views, view => view.Name == "Saved").GalleryFilter.Collection);
-        Assert.Equal("updated", Assert.Single(views, view => view.Name == "Saved").GalleryFilter.Tag);
+        Assert.Equal("updated", Assert.Single(views, view => view.Name == "Saved").GalleryFilter.CommaSeparatedTagNames);
         Assert.Equal(4, Assert.Single(views, view => view.Name == "Saved").GalleryFilter.MinRating);
         Assert.Equal("Renamed", Assert.Single(views, view => view.Name == "Already renamed").GalleryFilter.Collection);
         await fixture.Scope.Collections.RenameCollectionAsync(a.Id, "Renamed");

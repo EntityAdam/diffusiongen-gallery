@@ -36,11 +36,11 @@ public sealed class StorageOverviewTests
         Assert.Equal(1, previous.ImageFileCount);
         Assert.Equal(2, refreshed.ImageFileCount);
         Assert.Equal(expectedImageBytes, refreshed.ImageBytes);
-        Assert.Equal(0, refreshed.MissingImageFiles);
+        Assert.Equal(0, refreshed.MissingImageFileCount);
         Assert.True(refreshed.DatabaseBytes > 0, $"Expected catalog size greater than 0 bytes; Actual: {refreshed.DatabaseBytes} bytes.");
         Assert.Equal(refreshed.DatabaseBytes + new FileInfo(Path.Combine(fixture.Root, "vault.json")).Length,
             refreshed.VaultFileBytes);
-        Assert.Equal(refreshed.ImageBytes + refreshed.VaultFileBytes, refreshed.TotalBytes);
+        Assert.Equal(refreshed.ImageBytes + refreshed.VaultFileBytes, refreshed.TotalImageAndVaultBytes);
         Assert.Equal(refreshed.ImageFileCount + refreshed.VaultFileCount, refreshed.TotalFileCount);
         Assert.InRange(refreshed.UpdatedAt, refreshStartedAt, refreshCompletedAt);
         Assert.False(refreshed.IsStale);
@@ -160,7 +160,7 @@ public sealed class StorageOverviewTests
         Assert.False(refreshed.IsStale);
         Assert.Equal(1, refreshed.ImageFileCount);
         Assert.Equal(new FileInfo(Path.Combine(destination, "moved.dpng")).Length, refreshed.ImageBytes);
-        Assert.Equal(0, refreshed.MissingImageFiles);
+        Assert.Equal(0, refreshed.MissingImageFileCount);
         Assert.True(refreshed.CatalogRevision > stale.CatalogRevision, $"Expected catalog revision greater than {stale.CatalogRevision}; Actual: {refreshed.CatalogRevision}.");
         Assert.Equal(refreshed, cached);
     }
@@ -264,7 +264,7 @@ public sealed class StorageOverviewTests
         // Assert
         Assert.Equal(0, refreshed.ImageFileCount);
         Assert.Equal(0, refreshed.ImageBytes);
-        Assert.Equal(1, refreshed.MissingImageFiles);
+        Assert.Equal(1, refreshed.MissingImageFileCount);
         Assert.False(refreshed.IsStale);
     }
 

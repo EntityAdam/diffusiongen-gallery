@@ -24,13 +24,13 @@ public sealed class TagCatalogTests
         await fixture.InitializeAsync();
         await fixture.Scope.Tags.AddTagAsync("old");
         await fixture.Scope.Tags.AddTagAsync("target");
-        await fixture.Scope.Settings.SaveViewAsync("Multiple tags", new GalleryFilter { Tag = "old, keep, target" });
+        await fixture.Scope.Settings.SaveViewAsync("Multiple tags", new GalleryFilter { CommaSeparatedTagNames = "old, keep, target" });
 
         await fixture.Scope.Tags.RenameTagAsync("OLD", "target");
-        Assert.Equal("target, keep", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.Tag);
+        Assert.Equal("target, keep", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.CommaSeparatedTagNames);
 
         await fixture.Scope.Tags.DeleteTagAsync("target");
-        Assert.Equal("target, keep", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.Tag);
+        Assert.Equal("target, keep", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.CommaSeparatedTagNames);
     }
 
     [Theory]
@@ -62,12 +62,12 @@ public sealed class TagCatalogTests
         var second = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4, 4)), "second.png", "folder");
         await fixture.Scope.Records.UpdateAsync(first.Id, image => image with { Tags = "old, KEEP", IsFavorite = true, Rating = 5 });
         await fixture.Scope.Records.UpdateAsync(second.Id, image => image with { Tags = "Old, target", IsMarkedForDeletion = true });
-        await fixture.Scope.Settings.SaveViewAsync("Tagged", new GalleryFilter { Tag = "old" });
+        await fixture.Scope.Settings.SaveViewAsync("Tagged", new GalleryFilter { CommaSeparatedTagNames = "old" });
 
         await fixture.Scope.Tags.RenameTagAsync("OLD", "TARGET");
         Assert.Equal(new TagDefinition("target", 2), Assert.Single(await fixture.Scope.Tags.LoadTagCatalogAsync(), tag => tag.Name == "target"));
         Assert.DoesNotContain(await fixture.Scope.Tags.LoadTagNamesAsync(), tag => tag.Equals("old", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal("target", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.Tag);
+        Assert.Equal("target", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.CommaSeparatedTagNames);
         await fixture.Scope.Tags.RenameTagAsync("target", "Target");
         Assert.Equal(new TagDefinition("Target", 2), Assert.Single(await fixture.Scope.Tags.LoadTagCatalogAsync(), tag => tag.Name == "Target"));
         await fixture.Scope.Tags.DeleteTagAsync("TARGET");
@@ -82,7 +82,7 @@ public sealed class TagCatalogTests
         Assert.True(savedSecond.IsMarkedForDeletion);
         Assert.Equal("", savedSecond.Tags);
         Assert.Equal(new[] { new TagDefinition("KEEP", 1) }, await fixture.Scope.Tags.LoadTagCatalogAsync());
-        Assert.Equal("Target", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.Tag);
+        Assert.Equal("Target", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.CommaSeparatedTagNames);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class TagCatalogTests
         await using var fixture = new SnapshotFixture(backend);
         await fixture.InitializeAsync(defaultCatalog);
         var image = await fixture.AddRecordAsync();
-        await fixture.Store.SaveViewAsync("Saved", new GalleryFilter { Tag = "legacy" }, fixture.Key);
+        await fixture.Store.SaveViewAsync("Saved", new GalleryFilter { CommaSeparatedTagNames = "legacy" }, fixture.Key);
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("tag\nvalid\n\"invalid,tag\"\n"));
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Tags.ImportTagsCsvAsync(input));
@@ -131,7 +131,7 @@ public sealed class TagCatalogTests
         Assert.Contains("CSV tag 2:", exception.Message);
         await fixture.AssertUninitializedAsync(defaultCatalog);
         Assert.Equal("legacy", (await fixture.Store.ReadRecordAsync(image.Id, fixture.Key)).Tags);
-        Assert.Equal("legacy", Assert.Single(await fixture.Store.LoadViewsAsync(fixture.Key)).GalleryFilter.Tag);
+        Assert.Equal("legacy", Assert.Single(await fixture.Store.LoadViewsAsync(fixture.Key)).GalleryFilter.CommaSeparatedTagNames);
     }
 
     [Theory]
@@ -242,14 +242,14 @@ public sealed class TagCatalogTests
             using var thumbnail = new ImageThumbnail([1, 2, 3]);
             await store.InsertAsync(image, thumbnail, key);
             var original = new TagCatalog(["old", "unused"]);
-            SavedView[] views = [new("Tagged", new GalleryFilter { Tag = "old" })];
+            SavedView[] views = [new("Tagged", new GalleryFilter { CommaSeparatedTagNames = "old" })];
             await store.CommitTagCatalogAsync([], original, views, key);
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitTagCatalogAsync(
                 [image with { Tags = "new" }, image with { Id = "missing", Tags = "new" }], new(["new"]),
-                [new("Tagged", new GalleryFilter { Tag = "new" })], key));
+                [new("Tagged", new GalleryFilter { CommaSeparatedTagNames = "new" })], key));
             Assert.Equal("old", (await store.ReadRecordAsync(image.Id, key)).Tags);
             Assert.Equal(original.Names.ToArray(), (await store.ReadSettingsAsync<TagCatalog>(TagCatalog.SettingId, TagCatalog.SettingPurpose, key))!.Names.ToArray());
-            Assert.Equal("old", Assert.Single(await store.LoadViewsAsync(key)).GalleryFilter.Tag);
+            Assert.Equal("old", Assert.Single(await store.LoadViewsAsync(key)).GalleryFilter.CommaSeparatedTagNames);
         }
         finally
         {
@@ -306,7 +306,7 @@ public sealed class TagCatalogTests
         var image = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "Existing", Rating = 4 });
         await fixture.Scope.Tags.AddTagAsync("Unused");
-        await fixture.Scope.Settings.SaveViewAsync("Existing only", new GalleryFilter { Tag = "Existing" });
+        await fixture.Scope.Settings.SaveViewAsync("Existing only", new GalleryFilter { CommaSeparatedTagNames = "Existing" });
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("\uFEFFtag\r\n\"existing\"\r\n\"quoted \"\"tag\"\"\"\r\n\"星空\"\r\nnew\r\nNEW\r\n\r\n"));
 
         Assert.Equal((3, 2), await fixture.Scope.Tags.ImportTagsCsvAsync(input));
@@ -318,7 +318,7 @@ public sealed class TagCatalogTests
         var stored = Assert.Single(await fixture.Scope.Catalog.ListAsync());
         Assert.Equal("Existing", stored.Tags);
         Assert.Equal(4, stored.Rating);
-        Assert.Equal("Existing", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.Tag);
+        Assert.Equal("Existing", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.CommaSeparatedTagNames);
         var file = await fixture.Scope.Tags.ExportTagsCsvAsync();
         try
         {

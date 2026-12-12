@@ -7,7 +7,7 @@ public static class GalleryDisplay
 {
     public static string FormatModelFilename(string model) => GalleryDisplayFormatter.FormatModelFilename(model);
 
-    public static string FormatDuration(ImageRecord image) => GalleryDisplayFormatter.FormatDuration(image);
+    public static string FormatDuration(ImageRecord imageRecord) => GalleryDisplayFormatter.FormatDuration(imageRecord);
 
     public static string FormatBytes(long bytes) => GalleryDisplayFormatter.FormatBytes(bytes);
 

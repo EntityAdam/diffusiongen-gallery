@@ -24,7 +24,9 @@ public sealed record CollectionCatalog(ImmutableArray<CollectionDefinition> Coll
 
 // Undo contains only organization data. Fresh notes, tags and ratings are preserved when it is applied.
 public sealed record MediaPlacement(string Id, string? SetId, long Order, ImmutableArray<string> Collections, ImmutableArray<string> LegacyCollections);
-public sealed record CollectionUndo(CollectionCatalog Before, long ExpectedRevision, ImmutableArray<MediaPlacement> BeforeMedia, ImmutableArray<MediaPlacement> AfterMedia, string? RenamedCollectionId = null)
+public sealed record CollectionUndo(
+    CollectionCatalog Before, long ExpectedRevision, ImmutableArray<MediaPlacement> BeforeMediaPlacements,
+    ImmutableArray<MediaPlacement> AfterMediaPlacements, string? RenamedCollectionId = null)
 {
     internal object? ResourceIdentity { get; init; }
     internal ImmutableArray<SavedViewCollectionChange>? RenamedViewChanges { get; init; }

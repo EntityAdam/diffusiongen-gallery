@@ -68,7 +68,7 @@ public sealed class NativeStoragePathTests
 
         Assert.Equal(OperatingSystem.IsWindows() ? 1 : 2, overview.ImageFileCount);
         Assert.Equal(OperatingSystem.IsWindows() ? 200 : 300, overview.ImageBytes);
-        Assert.Equal(0, overview.MissingImageFiles);
+        Assert.Equal(0, overview.MissingImageFileCount);
     }
 
     [CaseSensitiveFileSystemFact]
@@ -103,7 +103,7 @@ public sealed class NativeStoragePathTests
 
             Assert.Equal(2, measured.ImageFileCount);
             Assert.Equal(expectedBytes, measured.ImageBytes);
-            Assert.Equal(0, measured.MissingImageFiles);
+            Assert.Equal(0, measured.MissingImageFileCount);
             Assert.Equal(2, indexed.ImageFileCount);
             Assert.Equal(expectedBytes, indexed.ImageBytes);
         }

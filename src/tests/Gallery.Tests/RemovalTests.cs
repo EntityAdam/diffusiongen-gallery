@@ -141,7 +141,7 @@ public sealed class RemovalTests
         var removalResult = Assert.Single(removalResults);
         Assert.Equal(imageRecord.Id, removalResult.Id);
         Assert.True(removalResult.WasRemoved);
-        Assert.Null(removalResult.Error);
+        Assert.Null(removalResult.ErrorMessage);
         Assert.False(storedFileExists);
         Assert.False(stagedFileExists);
         Assert.Empty(imageRecords);
@@ -436,7 +436,7 @@ public sealed class RemovalTests
 
         var result = Assert.Single(results);
         Assert.True(result.WasRemoved);
-        Assert.Null(result.Error);
+        Assert.Null(result.ErrorMessage);
         if (sourceStatus == "directory")
             Assert.True(Directory.Exists(source));
         else if (sourceStatus == "missing")
@@ -531,7 +531,7 @@ public sealed class RemovalTests
         Assert.IsType<AggregateException>(removalError);
         var result = Assert.Single(results);
         Assert.False(result.WasRemoved);
-        Assert.Contains("no longer marked", result.Error);
+        Assert.Contains("no longer marked", result.ErrorMessage);
         Assert.True(File.Exists(record.StoredPath));
     }
 
@@ -575,7 +575,7 @@ public sealed class RemovalTests
         Assert.IsType<AggregateException>(error);
         Assert.Equal([first.Id, second.Id], receipts.Select(receipt => receipt.Id));
         Assert.False(receipts[0].WasRemoved);
-        Assert.Contains("no longer marked for deletion", receipts[0].Error);
+        Assert.Contains("no longer marked for deletion", receipts[0].ErrorMessage);
         Assert.IsType<ImageNotMarkedForDeletionException>(receipts[0].RemovalFailure!.Exception.InnerException);
         Assert.True(receipts[1].WasRemoved);
         Assert.Equal(first.Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).Id);
@@ -611,7 +611,7 @@ public sealed class RemovalTests
         // Assert
         Assert.IsType<AggregateException>(removalError);
         Assert.Equal(2, results.Count(result => result.WasRemoved));
-        Assert.Single(results, result => result.Error is not null);
+        Assert.Single(results, result => result.ErrorMessage is not null);
         Assert.Equal(records[1].Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).Id);
     }
 
@@ -645,7 +645,7 @@ public sealed class RemovalTests
         // Assert
         Assert.IsType<AggregateException>(removalError);
         Assert.False(result.WasRemoved);
-        Assert.Contains("test failure", result.Error);
+        Assert.Contains("test failure", result.ErrorMessage);
         Assert.True(storedFileExists);
         Assert.Single(records);
         Assert.Empty(stagedPaths);

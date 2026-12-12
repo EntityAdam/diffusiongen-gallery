@@ -65,8 +65,8 @@ public sealed class TimingAndRuntimeConfigurationTests
         Assert.Equal((2, 2, 0), (firstReport.FilesFound, firstReport.Imported, firstReport.Failed));
         Assert.Equal((1, 1, 0), (secondReport.FilesFound, secondReport.Imported, secondReport.Failed));
         Assert.Equal(secondRunBytes.LongLength, secondReport.SourceBytes);
-        Assert.Equal(2, firstReport.Stages.Single(stage => stage.Stage == IngestionStage.File).Count);
-        Assert.Equal(1, secondReport.Stages.Single(stage => stage.Stage == IngestionStage.File).Count);
+        Assert.Equal(2, firstReport.StageTimings.Single(stage => stage.Stage == IngestionStage.File).Count);
+        Assert.Equal(1, secondReport.StageTimings.Single(stage => stage.Stage == IngestionStage.File).Count);
         Assert.DoesNotContain(firstFolder, firstReport.ToString());
         Assert.DoesNotContain(secondFolder, secondReport.ToString());
     }
@@ -96,9 +96,9 @@ public sealed class CompletedIngestionMeasurementTests
 
         // Assert
         Assert.Equal(("source-drive", "gallery-drive", "catalog-drive", 8, 2, 2, 2, 0, 300L, 1000d),
-            (actualReport.SourceDrive, actualReport.GalleryDrive, actualReport.CatalogDrive, actualReport.ProcessorCount,
+            (actualReport.SourceDriveDescription, actualReport.GalleryDriveDescription, actualReport.CatalogDriveDescription, actualReport.ProcessorCount,
                 actualReport.Workers, actualReport.FilesFound, actualReport.Imported, actualReport.Failed,
                 actualReport.SourceBytes, actualReport.WallMs));
-        Assert.Equal(new[] { expectedStage }, actualReport.Stages);
+        Assert.Equal(new[] { expectedStage }, actualReport.StageTimings);
     }
 }

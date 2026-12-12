@@ -168,7 +168,7 @@
     private static readonly FilterSection[] Sections =
     [
         new("organization", "Organization", filter => Count(
-            filter.Collection.Length > 0, filter.IncludesUnorganizedOnly, filter.Tag.Length > 0, filter.Folder.Length > 0,
+            filter.Collection.Length > 0, filter.IncludesUnorganizedOnly, filter.CommaSeparatedTagNames.Length > 0, filter.Folder.Length > 0,
             filter.MinRating > 0, filter.Review != GalleryFilter.AnyValue, filter.IncludesFavoritesOnly,
             filter.Deletion != GalleryFilter.AnyValue)),
         new("media", "Media & dimensions", filter => Count(
@@ -297,7 +297,7 @@
             VisionObject = filter.Vision?.Object ?? "",
             VisionAttribute = filter.Vision?.Attribute ?? "",
             VisionValue = filter.Vision?.Value ?? "",
-            Search = filter.Search, Folder = filter.Folder, Tags = filter.Tag.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), Model = filter.Model,
+            Search = filter.Search, Folder = filter.Folder, Tags = filter.CommaSeparatedTagNames.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), Model = filter.Model,
             DiffusionModel = filter.DiffusionModel,
             IncludesFavoritesOnly = filter.IncludesFavoritesOnly, Deletion = filter.Deletion, Analysis = filter.Analysis,
             Orientation = filter.Orientation, MinWidth = filter.MinWidth, MinHeight = filter.MinHeight,
@@ -311,7 +311,7 @@
         public GalleryFilter ToFilter() => new()
         {
             Vision = new VisionQuery { Subject = VisionSubject.Trim(), Relationship = VisionRelationship.Trim(), Object = VisionObject.Trim(), Attribute = VisionAttribute.Trim(), Value = VisionValue.Trim() },
-            Search = Search, Folder = Folder, Tag = string.Join(", ", Tags), Model = Model, DiffusionModel = DiffusionModel,
+            Search = Search, Folder = Folder, CommaSeparatedTagNames = string.Join(", ", Tags), Model = Model, DiffusionModel = DiffusionModel,
             IncludesFavoritesOnly = IncludesFavoritesOnly,
             Deletion = AnyIfEmpty(Deletion), Analysis = AnyIfEmpty(Analysis), Orientation = AnyIfEmpty(Orientation), MinWidth = MinWidth,
             MinHeight = MinHeight, From = From, To = To, Sort = Sort, Collection = Collection,

@@ -316,8 +316,8 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         return await MutateCollectionsAsync((catalog, records) =>
         {
             if (catalog.Revision != undo.ExpectedRevision) throw new InvalidOperationException("Organization changed since this action. Refresh before making another move.");
-            var placementsToRestoreByMediaId = undo.BeforeMedia.ToDictionary(image => image.Id);
-            var expectedPlacementsByMediaId = undo.AfterMedia.ToDictionary(image => image.Id);
+            var placementsToRestoreByMediaId = undo.BeforeMediaPlacements.ToDictionary(image => image.Id);
+            var expectedPlacementsByMediaId = undo.AfterMediaPlacements.ToDictionary(image => image.Id);
             var current = records.Where(image => placementsToRestoreByMediaId.ContainsKey(image.Id)).ToArray();
             if (current.Length != placementsToRestoreByMediaId.Count || current.Any(image =>
                     image.SetId != expectedPlacementsByMediaId[image.Id].SetId || image.SetOrder != expectedPlacementsByMediaId[image.Id].Order))

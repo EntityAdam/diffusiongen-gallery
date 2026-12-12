@@ -11,27 +11,27 @@ namespace Gallery.Core.Features.Curation;
 internal sealed class GalleryRecordEditor(
     GalleryLifetime galleryLifetime, VaultSession vaultSession, IGalleryRecordTagCommitter recordTagCommitter) : IGalleryRecordEditor
 {
-    public ImageRecordEdit ApplyReviewDecision(ImageRecordEdit image, ReviewAction action, int rating = 0)
+    public ImageRecordEdit ApplyReviewDecision(ImageRecordEdit imageRecordEdit, ReviewAction action, int rating = 0)
     {
-        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(imageRecordEdit);
         if (!Enum.IsDefined(action))
             throw new InvalidOperationException(
                 $"Review action value {(int)action} is invalid; choose Keep, Favorite, MarkDeletion, or Rate.");
         if (HasInvalidReviewRating(action, rating))
             throw new InvalidOperationException($"Rating {rating} must be between 1 and 5.");
-        return ReviewDecision.Apply(image, action, rating);
+        return ReviewDecision.Apply(imageRecordEdit, action, rating);
     }
 
-    public ReviewState CaptureReviewState(ImageRecord image)
+    public ReviewState CaptureReviewState(ImageRecord imageRecord)
     {
-        ArgumentNullException.ThrowIfNull(image);
-        return ReviewDecision.Capture(image);
+        ArgumentNullException.ThrowIfNull(imageRecord);
+        return ReviewDecision.Capture(imageRecord);
     }
 
-    public ReviewState CaptureReviewState(ImageRecordEdit image)
+    public ReviewState CaptureReviewState(ImageRecordEdit imageRecordEdit)
     {
-        ArgumentNullException.ThrowIfNull(image);
-        return ReviewDecision.Capture(image);
+        ArgumentNullException.ThrowIfNull(imageRecordEdit);
+        return ReviewDecision.Capture(imageRecordEdit);
     }
 
     public async Task<ImageRecord> RestoreReviewStateAsync(string id, ReviewState state)
@@ -51,26 +51,26 @@ internal sealed class GalleryRecordEditor(
         finally { store.Gate.Release(); }
     }
 
-    public ImageRecordEdit SetCuration(ImageRecordEdit image, int? rating, bool? reviewed)
+    public ImageRecordEdit SetCuration(ImageRecordEdit imageRecordEdit, int? rating, bool? reviewed)
     {
-        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(imageRecordEdit);
         ImageRecordEditValidator.ValidateRating(rating);
-        return LibraryRules.SetCuration(image, rating, reviewed);
+        return LibraryRules.SetCuration(imageRecordEdit, rating, reviewed);
     }
 
-    public ImageRecordEdit SetDeletionMark(ImageRecordEdit image, bool markedForDeletion)
+    public ImageRecordEdit SetDeletionMark(ImageRecordEdit imageRecordEdit, bool markedForDeletion)
     {
-        ArgumentNullException.ThrowIfNull(image);
-        return LibraryRules.SetDeletionMark(image, markedForDeletion);
+        ArgumentNullException.ThrowIfNull(imageRecordEdit);
+        return LibraryRules.SetDeletionMark(imageRecordEdit, markedForDeletion);
     }
 
-    public ImageRecord ApplyEdit(ImageRecord image, Func<ImageRecordEdit, ImageRecordEdit> update)
+    public ImageRecord ApplyEdit(ImageRecord imageRecord, Func<ImageRecordEdit, ImageRecordEdit> update)
     {
-        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(imageRecord);
         ArgumentNullException.ThrowIfNull(update);
-        var edit = update(new ImageRecordEdit(image));
-        ImageRecordEditValidator.Validate(edit, image.Id);
-        return LibraryRules.ApplyEdit(image, edit);
+        var edit = update(new ImageRecordEdit(imageRecord));
+        ImageRecordEditValidator.Validate(edit, imageRecord.Id);
+        return LibraryRules.ApplyEdit(imageRecord, edit);
     }
 
     public async Task<ImageRecord> UpdateAsync(string id, Func<ImageRecordEdit, ImageRecordEdit> update)

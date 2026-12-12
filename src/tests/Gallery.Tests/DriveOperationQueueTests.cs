@@ -264,7 +264,7 @@ public sealed class DriveOperationQueueTests
 
         // Assert
         Assert.Equal(0, fixture.Scope.DriveOperations.DriveQueueStatus.Failed);
-        Assert.Equal(1, overview.MissingImageFiles);
+        Assert.Equal(1, overview.MissingImageFileCount);
         Assert.False(overview.IsIndexPending);
     }
 
@@ -438,7 +438,7 @@ public sealed class DriveOperationQueueTests
         Assert.True(pending.IsIndexPending);
         Assert.False(complete.IsIndexPending);
         Assert.Equal(1, complete.ImageFileCount);
-        Assert.Equal(0, complete.MissingImageFiles);
+        Assert.Equal(0, complete.MissingImageFileCount);
     }
 
     private static async Task<TestVault> LoadedVaultAsync()

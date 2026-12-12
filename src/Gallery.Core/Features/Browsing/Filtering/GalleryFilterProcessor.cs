@@ -9,7 +9,7 @@ internal static class GalleryFilterProcessor
     public static IEnumerable<ImageRecord> Filter(GalleryFilter filter, IEnumerable<ImageRecord> records,
         IReadOnlySet<string>? awaitingApprovalIds = null)
     {
-        var tags = filter.Tag.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var tags = filter.CommaSeparatedTagNames.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var diffusionModel = filter.DiffusionModel?.Trim() ?? "";
         var searchCanCrossFields = filter.Search.Contains(' ');
         var matchingImages = records.Where(imageRecord =>

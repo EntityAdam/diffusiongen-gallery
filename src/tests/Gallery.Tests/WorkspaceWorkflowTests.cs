@@ -87,7 +87,7 @@ public sealed class WorkspaceWorkflowTests
         await removal.ExecuteAsync();
         Assert.False(removal.IsOpen);
         Assert.Equal(2, removal.Results.Count(result => result.WasRemoved));
-        Assert.Single(removal.Results, result => result.Error is not null);
+        Assert.Single(removal.Results, result => result.ErrorMessage is not null);
         Assert.Equal(images[1].Id, Assert.Single(refreshed!).Id);
         Assert.NotEmpty(activity.Error);
     }

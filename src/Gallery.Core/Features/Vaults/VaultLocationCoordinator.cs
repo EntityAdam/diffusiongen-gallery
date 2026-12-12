@@ -31,7 +31,7 @@ internal sealed class VaultLocationCoordinator(
     private string VaultRoot => vaultStore.Root;
     private VaultHistory? history => galleryLifetime.History;
 
-    public IReadOnlyList<GalleryLocation> KnownGalleries
+    public IReadOnlyList<GalleryLocation> KnownGalleryLocations
     {
         get
         {

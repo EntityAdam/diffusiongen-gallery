@@ -51,13 +51,13 @@ public sealed class RemovalWorkflowState(
             }
             finally
             {
-                foreach (var result in currentResults.Where(result => result.Error is not null))
-                    logger.LogWarning("Media removal issue for {ImageId}: {Error}", result.Id, result.Error);
+                foreach (var result in currentResults.Where(result => result.ErrorMessage is not null))
+                    logger.LogWarning("Media removal issue for {ImageId}: {Error}", result.Id, result.ErrorMessage);
                 Plan = [];
                 if (!disposed && vault.IsUnlocked) await completed();
             }
             if (!disposed)
-                commands.Activity.Message = $"Removed {currentResults.Count(result => result.WasRemoved)} media item(s). {currentResults.Count(result => result.Error is not null)} issue(s); review the removal results.";
+                commands.Activity.Message = $"Removed {currentResults.Count(result => result.WasRemoved)} media item(s). {currentResults.Count(result => result.ErrorMessage is not null)} issue(s); review the removal results.";
         });
     }
 

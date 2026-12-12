@@ -112,9 +112,7 @@ public sealed class ValidationAndFormattingRegressionTests
     [Fact]
     public void FormatDuration_WhenImageIsNull_ReportsThePublicParameterName()
     {
-        var exception = Assert.Throws<ArgumentNullException>(() => GalleryDisplay.FormatDuration(null!));
-
-        Assert.Equal("image", exception.ParamName);
+        Assert.Throws<ArgumentNullException>("imageRecord", () => GalleryDisplay.FormatDuration(imageRecord: null!));
     }
 
     [Theory]

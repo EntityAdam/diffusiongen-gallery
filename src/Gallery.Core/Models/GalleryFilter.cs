@@ -7,8 +7,9 @@ public sealed record GalleryFilter
     public string Search { get; init; } = "";
     public VisionQuery? Vision { get; init; }
     public string Folder { get; init; } = "";
-    // Comma-separated exact tags; every selected tag must match. Keeps existing saved views compatible.
-    public string Tag { get; init; } = "";
+    // Every selected tag must match.
+    [System.Text.Json.Serialization.JsonPropertyName("Tag")]
+    public string CommaSeparatedTagNames { get; init; } = "";
     public string Model { get; init; } = "";
     public string DiffusionModel { get; init; } = "";
     [System.Text.Json.Serialization.JsonPropertyName("FavoritesOnly")]
@@ -31,9 +32,9 @@ public sealed record GalleryFilter
 
     public GalleryFilter WithRenamedTag(string original, string replacement)
     {
-        var tags = Tag.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var tags = CommaSeparatedTagNames.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return tags.Contains(original, StringComparer.OrdinalIgnoreCase)
-            ? this with { Tag = string.Join(", ", tags.Select(tag => tag.Equals(original, StringComparison.OrdinalIgnoreCase) ? replacement : tag)
+            ? this with { CommaSeparatedTagNames = string.Join(", ", tags.Select(tag => tag.Equals(original, StringComparison.OrdinalIgnoreCase) ? replacement : tag)
                 .Distinct(StringComparer.OrdinalIgnoreCase)) }
             : this;
     }

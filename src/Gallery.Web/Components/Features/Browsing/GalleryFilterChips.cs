@@ -44,7 +44,7 @@ internal static class GalleryFilterChips
     public static GalleryFilter Remove(GalleryFilter filter, string key)
     {
         if (key.StartsWith("tag:", StringComparison.Ordinal))
-            return filter with { Tag = string.Join(", ", Tags(filter).Where(tag => !tag.Equals(key[4..], StringComparison.OrdinalIgnoreCase))) };
+            return filter with { CommaSeparatedTagNames = string.Join(", ", Tags(filter).Where(tag => !tag.Equals(key[4..], StringComparison.OrdinalIgnoreCase))) };
         var vision = filter.Vision ?? new();
         return key switch
         {
@@ -66,6 +66,6 @@ internal static class GalleryFilterChips
         };
     }
 
-    private static IEnumerable<string> Tags(GalleryFilter filter) => filter.Tag
+    private static IEnumerable<string> Tags(GalleryFilter filter) => filter.CommaSeparatedTagNames
         .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase);
 }

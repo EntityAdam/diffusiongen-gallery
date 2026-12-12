@@ -22,11 +22,11 @@
         <dl class="my-4 grid grid-cols-1 gap-3 lg:grid-cols-3 [&>div]:min-w-0 [&>div]:rounded-lg [&>div]:border [&>div]:border-border [&>div]:p-4 [&_dt]:text-xs [&_dt]:uppercase [&_dt]:text-muted-foreground [&_dd]:my-2 [&_dd]:text-2xl [&_dd]:text-primary [&_dd]:break-all [&_span]:text-xs">
             <div><dt>Database size</dt><dd data-testid="database-size">@GalleryDisplay.FormatBytes(Overview.DatabaseBytes)</dd><span class="text-muted-foreground">gallery.db with WAL files, including thumbnails</span></div>
             <div><dt>Total file count</dt><dd data-testid="file-count">@Overview.TotalFileCount.ToString("N0")</dd><span class="text-muted-foreground">@Overview.ImageFileCount.ToString("N0") encrypted media files + @Overview.VaultFileCount gallery files</span></div>
-            <div><dt>Total size on disk</dt><dd data-testid="total-size">@GalleryDisplay.FormatBytes(Overview.TotalBytes)</dd><span class="text-muted-foreground">@GalleryDisplay.FormatBytes(Overview.ImageBytes) of encrypted media</span></div>
+            <div><dt>Total size on disk</dt><dd data-testid="total-size">@GalleryDisplay.FormatBytes(Overview.TotalImageAndVaultBytes)</dd><span class="text-muted-foreground">@GalleryDisplay.FormatBytes(Overview.ImageBytes) of encrypted media</span></div>
         </dl>
-        @if (Overview.MissingImageFiles > 0)
+        @if (Overview.MissingImageFileCount > 0)
         {
-            <Alert Variant="AlertVariant.Destructive">@Overview.MissingImageFiles catalogued media file(s) were not found on disk and are not counted.</Alert>
+            <Alert Variant="AlertVariant.Destructive">@Overview.MissingImageFileCount catalogued media file(s) were not found on disk and are not counted.</Alert>
         }
         @if (Overview.IsIndexPending)
         {

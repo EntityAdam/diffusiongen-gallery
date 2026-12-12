@@ -68,7 +68,7 @@ internal sealed class GalleryVault(GalleryLifetime galleryLifetime, VaultSession
 
     public string VaultName => galleryLifetime.Current.VaultStore.Name;
 
-    public IReadOnlyList<GalleryLocation> KnownGalleries => vaultLocationCoordinator.KnownGalleries;
+    public IReadOnlyList<GalleryLocation> KnownGalleryLocations => vaultLocationCoordinator.KnownGalleryLocations;
 
     public Task OpenExistingVaultAsync(string directory)
     {
