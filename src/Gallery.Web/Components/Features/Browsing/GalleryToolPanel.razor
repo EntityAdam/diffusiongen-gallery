@@ -23,7 +23,7 @@
         break;
     case "views" when Visible:
         <ToolDrawer Title="Change view" TitleId="gallery-view-drawer-title" Class="gallery-view-drawer" BodyClass="gallery-view-drawer-body" Busy="Busy" Close="CloseAsync">
-            <GalleryViewOptions Density="@State.Density" DensityChanged="SetDensityAsync" Grouping="@State.Grouping" GroupingChanged="SetGroupingAsync"
+            <GalleryViewOptions Pair="State.ComparisonPair" Density="@State.Density" DensityChanged="SetDensityAsync" Grouping="@State.Grouping" GroupingChanged="SetGroupingAsync"
                                 Sort="@State.Filter.Sort" SortChanged="SetSortAsync" Busy="Busy" CatalogPartial="Catalog.IsPartial" HasImages="State.Filtered.Count > 0"
                                 InfiniteScroll="State.InfiniteScroll" ThumbnailScale="State.ThumbnailScale" ScaleChanged="SetScaleAsync" Fullscreen="Fullscreen" />
         </ToolDrawer>

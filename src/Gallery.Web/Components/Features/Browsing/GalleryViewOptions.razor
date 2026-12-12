@@ -39,10 +39,22 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
         <Button Variant="ButtonVariant.Outline" Size="ButtonSize.Sm" Disabled="@(Busy || !HasImages)" OnClick="Fullscreen"><MaximizeIcon aria-hidden="true" />Full screen view</Button>
+        <Button Variant="ButtonVariant.Outline" Size="ButtonSize.Sm" Disabled="@(Busy || Pair is null)" OnClick="() => comparing = true" aria-describedby="compare-hint">
+            <LucideIcon Name="columns-2" Size="16" aria-hidden="true" />Compare
+        </Button>
     </div>
+    <p id="compare-hint" class="text-sm text-muted-foreground">Select two images with the same aspect ratio to compare them.</p>
 </div>
 
+@if (comparing && Pair is { } pair)
+{
+    <ImageComparisonDialog @key="(pair.A.Id, pair.B.Id)" A="pair.A" B="pair.B" Close="() => comparing = false" />
+}
+
 @code {
+    [Parameter] public (ImageRecord A, ImageRecord B)? Pair { get; set; }
+    private bool comparing;
+
     [Parameter] public bool InfiniteScroll { get; set; }
     [Parameter] public int ThumbnailScale { get; set; }
     [Parameter] public EventCallback<int> ScaleChanged { get; set; }
