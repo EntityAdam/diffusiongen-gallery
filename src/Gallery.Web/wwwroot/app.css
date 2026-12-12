@@ -503,3 +503,39 @@ input::placeholder, textarea::placeholder, .advanced-select-placeholder {
 .gallery-thumbnail-slider { display: flex; align-items: center; gap: .75rem; }
 .gallery-thumbnail-slider input { flex: 1; min-width: 0; accent-color: hsl(var(--primary)); }
 .gallery-thumbnail-slider output { min-width: 4ch; text-align: right; }
+
+.image-comparison[open] { display: flex; flex-direction: column; gap: .75rem; color: white; }
+.image-comparison h2 { margin: 0; }
+.comparison-area { container-type: size; flex: 1; min-height: 0; display: grid; place-items: center; }
+.comparison-frame {
+    --split: 50%;
+    position: relative;
+    width: min(100cqw, calc(100cqh * var(--ratio)));
+    aspect-ratio: var(--ratio);
+    overflow: hidden;
+    background: black;
+}
+.comparison-frame img, .comparison-frame input { position: absolute; inset: 0; width: 100%; height: 100%; }
+.comparison-frame img + img { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.comparison-frame input { margin: 0; opacity: 0; cursor: ew-resize; touch-action: none; }
+.comparison-frame:focus-within { outline: 2px solid white; outline-offset: 3px; }
+.comparison-frame span {
+    position: absolute;
+    left: var(--split);
+    transform: translateX(-50%);
+    width: 2px;
+    height: 100%;
+    background: white;
+    box-shadow: 0 0 4px black;
+}
+.comparison-frame svg {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: .5rem;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: #111c;
+}

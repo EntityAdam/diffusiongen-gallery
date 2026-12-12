@@ -1,0 +1,77 @@
+@using Gallery.Web.Components.Features.Media
+@implements IAsyncDisposable
+@inject IGalleryMedia Media
+@inject IJSRuntime JS
+@inject ILogger<ImageComparisonDialog> Logger
+
+<ModalDialog Class="image-comparison" LabelledBy="compare-title" Close="Close">
+    <header class="flex items-center justify-between gap-3">
+        <h2 id="compare-title">Compare images</h2>
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Sm" OnClick="Close"><XIcon aria-hidden="true" />Close (Esc)</Button>
+    </header>
+    <div class="comparison-area">
+        @if (failed)
+        {
+            <p role="alert">Could not load both images for comparison.</p>
+        }
+        else if (overlay.Length == 0)
+        {
+            <p role="status">Loading images…</p>
+        }
+        else
+        {
+            <div class="comparison-frame" style="--ratio: @A.Width / @A.Height">
+                <img src="@background" alt="A: @A.Name" draggable="false" @onerror="LoadFailed" />
+                <img src="@overlay" alt="B: @B.Name" draggable="false" @onerror="LoadFailed" />
+                <span aria-hidden="true"><LucideIcon Name="move-horizontal" Size="20" /></span>
+                <input @ref="slider" type="range" min="0" max="100" value="50" aria-label="Percentage of image B visible" />
+            </div>
+        }
+    </div>
+    <footer class="flex justify-between gap-3 text-sm">
+        <span class="truncate" title="@B.Name">B · @B.Name</span>
+        <span class="truncate" title="@A.Name">A · @A.Name</span>
+    </footer>
+</ModalDialog>
+
+@code {
+    [Parameter, EditorRequired] public ImageRecord A { get; set; } = default!;
+    [Parameter, EditorRequired] public ImageRecord B { get; set; } = default!;
+    [Parameter] public EventCallback Close { get; set; }
+
+    private ViewerMediaCache cache = default!;
+    private string background = "", overlay = "";
+    private bool failed, attached;
+    private ElementReference slider;
+
+    protected override async Task OnInitializedAsync()
+    {
+        cache = new(Media, JS);
+        try
+        {
+            background = await cache.LoadAsync(A, full: false);
+            overlay = await cache.LoadAsync(B, full: false);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not load images for comparison");
+            LoadFailed();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (attached || failed || overlay.Length == 0) return;
+        attached = true;
+        try { await JS.InvokeVoidAsync("galleryViewer.attachComparison", slider); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void LoadFailed() => failed = true;
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await cache.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}
