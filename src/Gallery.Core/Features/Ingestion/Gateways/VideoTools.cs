@@ -16,7 +16,7 @@ internal sealed class VideoTools
     private const string FfmpegExecutable = "ffmpeg";
     private const string FfprobeExecutable = "ffprobe";
     private const string InvalidProbeValueFormat = "ffprobe returned an invalid {0} value '{1}'.";
-    private const long MaxFrameBytes = 256L * 1024 * 1024;
+    private const long MaxStandardOutputBytes = 256L * 1024 * 1024;
     private const int MaxStandardErrorCharacters = 4096;
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(60);
 
@@ -130,14 +130,14 @@ internal sealed class VideoTools
         return null;
     }
 
-    private static bool IsPlayableVideoStream(JsonElement stream) =>
-        ReadString(stream, "codec_type") == "video" && !IsAttachedPicture(stream);
+    private static bool IsPlayableVideoStream(JsonElement jsonElement) =>
+        ReadString(jsonElement, "codec_type") == "video" && !IsAttachedPicture(jsonElement);
 
-    private static int ReadStreamIndex(JsonElement index) =>
-        index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out int parsed) && parsed >= 0
+    private static int ReadStreamIndex(JsonElement jsonElement) =>
+        jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetInt32(out int parsed) && parsed >= 0
             ? parsed
             : throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
-                InvalidProbeValueFormat, "index", index.GetRawText()));
+                InvalidProbeValueFormat, "index", jsonElement.GetRawText()));
 
     private static bool IsAttachedPicture(JsonElement stream) =>
         stream.TryGetProperty("disposition", out JsonElement disposition)
@@ -164,11 +164,11 @@ internal sealed class VideoTools
             throw new InvalidOperationException($"ffprobe returned invalid format tags '{formatTags.GetRawText()}'.");
 
         var tags = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
-        foreach (JsonProperty tag in formatTags.EnumerateObject())
+        foreach (JsonProperty jsonProperty in formatTags.EnumerateObject())
         {
-            if (tag.Value.ValueKind != JsonValueKind.String)
-                throw new InvalidOperationException($"ffprobe returned an invalid tag value '{tag.Value.GetRawText()}' for '{tag.Name}'.");
-            tags.Add(new(tag.Name, tag.Value.GetString()!));
+            if (jsonProperty.Value.ValueKind != JsonValueKind.String)
+                throw new InvalidOperationException($"ffprobe returned an invalid tag value '{jsonProperty.Value.GetRawText()}' for '{jsonProperty.Name}'.");
+            tags.Add(new(jsonProperty.Name, jsonProperty.Value.GetString()!));
         }
         return tags.ToImmutable();
     }
@@ -374,7 +374,7 @@ internal sealed class VideoTools
         int read;
         while ((read = await stream.ReadAsync(chunkBytes, cancellationToken)) > 0)
         {
-            if (read > MaxFrameBytes - memoryStream.Length)
+            if (read > MaxStandardOutputBytes - memoryStream.Length)
                 throw new InvalidOperationException("ffmpeg output exceeded the size limit.");
             memoryStream.Write(chunkBytes, 0, read);
         }

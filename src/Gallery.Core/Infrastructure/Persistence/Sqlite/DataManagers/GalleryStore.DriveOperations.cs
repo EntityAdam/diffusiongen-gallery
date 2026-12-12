@@ -119,13 +119,13 @@ internal sealed partial class GalleryStore
         return unfinishedDriveOperations[0];
     }
 
-    private static async Task<List<DriveOperation>> ReadOperationsAsync(DbCommand sqliteCommand)
+    private static async Task<List<DriveOperation>> ReadOperationsAsync(DbCommand dbCommand)
     {
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
         var operations = new List<DriveOperation>();
-        while (await sqliteDataReader.ReadAsync())
-            operations.Add(new(sqliteDataReader.GetInt64(0), sqliteDataReader.GetString(1), sqliteDataReader.GetFieldValue<byte[]>(2),
-                sqliteDataReader.IsDBNull(3) ? null : sqliteDataReader.GetString(3), sqliteDataReader.GetFieldValue<byte[]>(4), sqliteDataReader.GetInt32(5), sqliteDataReader.GetInt64(6)));
+        while (await dbDataReader.ReadAsync())
+            operations.Add(new(dbDataReader.GetInt64(0), dbDataReader.GetString(1), dbDataReader.GetFieldValue<byte[]>(2),
+                dbDataReader.IsDBNull(3) ? null : dbDataReader.GetString(3), dbDataReader.GetFieldValue<byte[]>(4), dbDataReader.GetInt32(5), dbDataReader.GetInt64(6)));
         return operations;
     }
 
@@ -155,17 +155,17 @@ internal sealed partial class GalleryStore
         return await ReadQueueCountsAsync(sqliteCommand);
     }
 
-    private static async Task<DriveQueueCounts> ReadQueueCountsAsync(DbCommand sqliteCommand)
+    private static async Task<DriveQueueCounts> ReadQueueCountsAsync(DbCommand dbCommand)
     {
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
-        if (!await sqliteDataReader.ReadAsync())
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
+        if (!await dbDataReader.ReadAsync())
         {
             var exception = new InvalidOperationException("Expected one drive queue count row, but found 0.");
             exception.Data["CommandIdentity"] = "DriveOperationCommandFactory.CreateCounts";
             exception.Data["ObservedRowCount"] = 0;
             throw exception;
         }
-        return new(sqliteDataReader.GetInt32(0), sqliteDataReader.GetInt32(1), sqliteDataReader.IsDBNull(2) ? null : sqliteDataReader.GetInt64(2));
+        return new(dbDataReader.GetInt32(0), dbDataReader.GetInt32(1), dbDataReader.IsDBNull(2) ? null : dbDataReader.GetInt64(2));
     }
 
     public async Task<int> CountDriveOperationsAsync(string kind, byte[]? key = null)
@@ -269,12 +269,12 @@ internal sealed partial class GalleryStore
         return await ReadIndexedLengthsAsync(sqliteCommand);
     }
 
-    private static async Task<Dictionary<string, long>> ReadIndexedLengthsAsync(DbCommand sqliteCommand)
+    private static async Task<Dictionary<string, long>> ReadIndexedLengthsAsync(DbCommand dbCommand)
     {
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
         var lengthsByTarget = new Dictionary<string, long>(StringComparer.Ordinal);
-        while (await sqliteDataReader.ReadAsync())
-            lengthsByTarget[Convert.ToHexString(sqliteDataReader.GetFieldValue<byte[]>(0))] = sqliteDataReader.GetInt64(1);
+        while (await dbDataReader.ReadAsync())
+            lengthsByTarget[Convert.ToHexString(dbDataReader.GetFieldValue<byte[]>(0))] = dbDataReader.GetInt64(1);
         return lengthsByTarget;
     }
 

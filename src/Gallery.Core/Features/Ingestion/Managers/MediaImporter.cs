@@ -377,21 +377,21 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         try
         {
             var latest = await galleryStore.ReadRecordAsync(id, key);
-            var deletion = new OriginalSourceDeletionRecorder(galleryStore, latest, OriginalSourceDeletionMethod.Ingestion, key);
+            var originalSourceDeletionRecorder = new OriginalSourceDeletionRecorder(galleryStore, latest, OriginalSourceDeletionMethod.Ingestion, key);
             if (item.OpenedSource is { CanDeleteByHandle: true } source)
             {
-                await deletion.TrackAsync(async () =>
+                await originalSourceDeletionRecorder.TrackAsync(async () =>
                 {
                     source.DeleteVerified();
-                    deletion.MarkDeletionRequestedByHandle();
+                    originalSourceDeletionRecorder.MarkDeletionRequestedByHandle();
                     await item.CloseSourceAsync(timings);
-                    await deletion.ConfirmAsync();
+                    await originalSourceDeletionRecorder.ConfirmAsync();
                 });
             }
             else
             {
                 await item.CloseSourceAsync(timings);
-                await deletion.DeletePathAsync();
+                await originalSourceDeletionRecorder.DeletePathAsync();
             }
         }
         finally { catalogGate.Release(); }

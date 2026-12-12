@@ -10,8 +10,8 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
 {
     private readonly byte[] key = key.ToArray();
     private readonly VaultLeaseState vaultLeaseState = vaultLeaseState;
-    private readonly CancellationTokenSource revocation = new();
-    internal CancellationToken RevocationToken => revocation.Token;
+    private readonly CancellationTokenSource cancellationTokenSource = new();
+    internal CancellationToken RevocationToken => cancellationTokenSource.Token;
     internal bool IsRevoked { get; private set; }
     internal bool HasTimedOut { get; private set; }
     internal bool HasPendingTimeoutNotification { get; private set; }
@@ -52,7 +52,7 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
     {
         var leasedKeyBytes = key.ToArray();
         if (leaseActivityPolicy == LeaseActivityPolicy.RefreshInactivityDeadline) vaultLeaseState.RecordActivity();
-        vaultLeaseState.ActiveLeases++;
+        vaultLeaseState.ActiveLeaseCount++;
         return new KeyLease(leasedKeyBytes, vaultLeaseState);
     }
 
@@ -74,7 +74,7 @@ internal sealed class UnlockedVaultSession(byte[] key, VaultLeaseState vaultLeas
             IsRevoked = true;
             CryptographicOperations.ZeroMemory(key);
             // Signal immediately, but run cancellation callbacks outside the session's synchronization lock.
-            _ = revocation.CancelAsync();
+            _ = cancellationTokenSource.CancelAsync();
             if (timedOut)
             {
                 HasTimedOut = true;

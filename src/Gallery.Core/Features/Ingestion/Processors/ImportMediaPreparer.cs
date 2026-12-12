@@ -170,7 +170,7 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
 
     private VideoTools RequiredVideoTools() =>
         videoTools is not null && videoTools.IsAvailable ? videoTools
-            : throw new VideoToolUnavailableException(VideoTools.MissingMessage, LogEventGallery.PrepareVideo,
+            : throw new VideoToolUnavailableException(VideoTools.MissingMessage, LogEventGallery.PrepareVideoImport,
                 new ContextualData().Add("Video.RequiredTools", "ffmpeg, ffprobe"));
 
     internal static string CreatePrivateTemporaryVideoDirectory()

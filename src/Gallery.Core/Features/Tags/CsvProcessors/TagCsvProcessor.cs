@@ -42,8 +42,8 @@ internal static class TagCsvProcessor
             try { return TagNameValidator.ValidateTagName(name); }
             catch (InvalidOperationException exception)
             {
-                var existingName = name.Trim();
-                if (existingNames.Contains(existingName, StringComparer.OrdinalIgnoreCase)) return existingName;
+                var trimmedName = name.Trim();
+                if (existingNames.Contains(trimmedName, StringComparer.OrdinalIgnoreCase)) return trimmedName;
                 throw new InvalidOperationException($"CSV tag {index + 1}: {exception.Message}", exception);
             }
         }).ToArray();
@@ -85,8 +85,8 @@ internal static class TagCsvProcessor
 
     private static string FormatCsv(IEnumerable<string> tags)
     {
-        var csvText = new StringBuilder("tag\r\n");
-        foreach (var tag in tags) csvText.Append('"').Append(tag.Replace("\"", "\"\"")).Append("\"\r\n");
-        return csvText.ToString();
+        var stringBuilder = new StringBuilder("tag\r\n");
+        foreach (var tag in tags) stringBuilder.Append('"').Append(tag.Replace("\"", "\"\"")).Append("\"\r\n");
+        return stringBuilder.ToString();
     }
 }

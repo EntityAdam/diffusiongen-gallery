@@ -26,8 +26,8 @@ internal sealed partial class GalleryStore
         await using var sqliteConnection = await OpenSnapshotAsync(snapshotPath);
         using var incrementalHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
-        var tables = await AppendSchemaFingerprintAsync(sqliteConnection, incrementalHash);
-        await AppendTableFingerprintsAsync(sqliteConnection, incrementalHash, tables, excludedSettingId);
+        var tableNames = await AppendSchemaFingerprintAsync(sqliteConnection, incrementalHash);
+        await AppendTableFingerprintsAsync(sqliteConnection, incrementalHash, tableNames, excludedSettingId);
         return CompleteFingerprint(incrementalHash);
     }
 
@@ -39,7 +39,7 @@ internal sealed partial class GalleryStore
 
     private static async Task<List<string>> AppendSchemaFingerprintAsync(SqliteConnection sqliteConnection, IncrementalHash incrementalHash)
     {
-        var tables = new List<string>();
+        var tableNames = new List<string>();
         using var sqliteCommand = GalleryStoreCommandFactory.CreateReadFingerprintSchema(sqliteConnection);
         await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
         while (await sqliteDataReader.ReadAsync())
@@ -47,23 +47,23 @@ internal sealed partial class GalleryStore
             AppendFingerprintValue(incrementalHash, sqliteDataReader.GetString(0));
             AppendFingerprintValue(incrementalHash, sqliteDataReader.GetString(1));
             AppendFingerprintValue(incrementalHash, sqliteDataReader.GetString(2));
-            if (sqliteDataReader.GetString(0) == "table") tables.Add(sqliteDataReader.GetString(1));
+            if (sqliteDataReader.GetString(0) == "table") tableNames.Add(sqliteDataReader.GetString(1));
         }
-        return tables;
+        return tableNames;
     }
 
     private static async Task AppendTableFingerprintsAsync(SqliteConnection sqliteConnection, IncrementalHash incrementalHash,
-        IEnumerable<string> tables, string excludedSettingId)
+        IEnumerable<string> tableNames, string excludedSettingId)
     {
-        foreach (var table in tables)
-            await AppendTableFingerprintAsync(sqliteConnection, incrementalHash, table, excludedSettingId);
+        foreach (var tableName in tableNames)
+            await AppendTableFingerprintAsync(sqliteConnection, incrementalHash, tableName, excludedSettingId);
     }
 
     private static async Task AppendTableFingerprintAsync(SqliteConnection sqliteConnection, IncrementalHash incrementalHash,
-        string table, string excludedSettingId)
+        string tableName, string excludedSettingId)
     {
-        using var sqliteCommand = GalleryStoreCommandFactory.CreateReadFingerprintRows(sqliteConnection, table, excludedSettingId);
-        AppendFingerprintValue(incrementalHash, "table:" + table);
+        using var sqliteCommand = GalleryStoreCommandFactory.CreateReadFingerprintRows(sqliteConnection, tableName, excludedSettingId);
+        AppendFingerprintValue(incrementalHash, "table:" + tableName);
         await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
         while (await sqliteDataReader.ReadAsync())
             AppendRowFingerprint(incrementalHash, sqliteDataReader);
@@ -72,8 +72,8 @@ internal sealed partial class GalleryStore
     private static void AppendRowFingerprint(IncrementalHash incrementalHash, SqliteDataReader sqliteDataReader)
     {
         AppendFingerprintValue(incrementalHash, "row");
-        for (var column = 0; column < sqliteDataReader.FieldCount; column++)
-            AppendFingerprintValue(incrementalHash, sqliteDataReader.IsDBNull(column) ? null : sqliteDataReader.GetValue(column));
+        for (var columnOrdinal = 0; columnOrdinal < sqliteDataReader.FieldCount; columnOrdinal++)
+            AppendFingerprintValue(incrementalHash, sqliteDataReader.IsDBNull(columnOrdinal) ? null : sqliteDataReader.GetValue(columnOrdinal));
     }
 
     private static void AppendFingerprintValue(IncrementalHash incrementalHash, object? value)

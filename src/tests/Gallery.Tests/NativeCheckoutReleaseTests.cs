@@ -93,13 +93,13 @@ public sealed class NativeCheckoutReleaseTests
         {
             cleanup = fixture.Scope.CloseAndDisposeAsync();
             Assert.False(cleanup.IsCompleted);
-            Assert.False(lifetime.IsDisposed);
+            Assert.False(lifetime.HasStartedDisposal);
             Assert.Throws<IOException>(() => { using var competingCheckout = VaultCheckout.Acquire(fixture.Root); });
         }
 
         await cleanup.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.True(lifetime.IsDisposed);
+        Assert.True(lifetime.HasStartedDisposal);
         Assert.Null(lifetime.Current.Checkout);
         using var checkout = VaultCheckout.Acquire(fixture.Root);
     }

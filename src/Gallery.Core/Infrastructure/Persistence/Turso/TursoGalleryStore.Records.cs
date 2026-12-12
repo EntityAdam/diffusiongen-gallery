@@ -48,7 +48,7 @@ internal sealed partial class TursoGalleryStore
         public required string ContentType { get; init; }
         public double DurationSeconds { get; init; }
         public required string Metadata { get; init; }
-        public int MetadataVersion { get; init; }
+        public int MetadataParserVersion { get; init; }
         public GenerationInfo? Generation { get; init; }
     }
 
@@ -167,7 +167,7 @@ internal sealed partial class TursoGalleryStore
             ContentType = Text("content_type"),
             DurationSeconds = Real("duration_seconds"),
             Metadata = Text("document"),
-            MetadataVersion = checked((int)Number("parser_version")),
+            MetadataParserVersion = checked((int)Number("parser_version")),
             Generation = Missing("generation_id") ? null : new GenerationInfo
             {
                 Prompt = Text("prompt"),
@@ -217,7 +217,7 @@ internal sealed partial class TursoGalleryStore
         ContentType = row.ContentType,
         DurationSeconds = row.DurationSeconds,
         Metadata = row.Metadata,
-        MetadataVersion = row.MetadataVersion,
+        MetadataVersion = row.MetadataParserVersion,
         Generation = row.Generation
     };
 

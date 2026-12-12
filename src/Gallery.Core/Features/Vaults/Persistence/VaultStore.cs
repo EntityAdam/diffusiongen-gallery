@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text;
 using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Infrastructure.Persistence;
@@ -12,7 +13,7 @@ namespace Gallery.Core.Features.Vaults;
 internal sealed record KeySlot(ImmutableArray<byte> Salt, ImmutableArray<byte> WrappedKey);
 internal sealed record VaultHeader(
     int Version,
-    KeySlot Passphrase,
+    [property: JsonPropertyName("Passphrase")] KeySlot PassphraseKeySlot,
     KeySlot Recovery,
     ImmutableArray<byte> KeyCheck,
     string Name = VaultStore.DefaultGalleryName,
@@ -118,7 +119,7 @@ internal sealed class VaultStore
     public Task<byte[]> UnlockWithPassphraseAsync(string passphrase) =>
         UnlockCredentialAsync(
             passphrase,
-            static vaultHeader => vaultHeader.Passphrase,
+            static vaultHeader => vaultHeader.PassphraseKeySlot,
             static secret => secret,
             PassphrasePurpose);
 
@@ -137,7 +138,7 @@ internal sealed class VaultStore
             var vaultHeader = await ReadHeaderAsync();
             VerifyVaultKey(vaultHeader, key);
             var keySlot = Wrap(key, passphrase, PassphrasePurpose);
-            await ReplaceHeaderAsync(vaultHeader with { Passphrase = keySlot });
+            await ReplaceHeaderAsync(vaultHeader with { PassphraseKeySlot = keySlot });
         }
         finally { semaphoreSlim.Release(); }
     }
@@ -240,14 +241,14 @@ internal sealed class VaultStore
         if (!IsValidVaultHeader(vaultHeader))
             throw new InvalidOperationException("Unsupported or corrupt gallery header.");
         VaultEnvelopeValidator.Validate(vaultHeader.KeyCheck.AsSpan(), "vault key check");
-        VaultEnvelopeValidator.Validate(vaultHeader.Passphrase.WrappedKey.AsSpan(), "vault passphrase key slot");
+        VaultEnvelopeValidator.Validate(vaultHeader.PassphraseKeySlot.WrappedKey.AsSpan(), "vault passphrase key slot");
         VaultEnvelopeValidator.Validate(vaultHeader.Recovery.WrappedKey.AsSpan(), "vault recovery key slot");
     }
 
     private static bool IsValidVaultHeader(VaultHeader vaultHeader) =>
         ((vaultHeader.Version == VaultHeaderVersion && vaultHeader.CatalogFormat is null)
             || (vaultHeader.Version == 2 && vaultHeader.CatalogFormat == "turso-v1")) &&
-        IsValidKeySlot(vaultHeader.Passphrase) &&
+        IsValidKeySlot(vaultHeader.PassphraseKeySlot) &&
         IsValidKeySlot(vaultHeader.Recovery) &&
         !vaultHeader.KeyCheck.IsDefaultOrEmpty;
 

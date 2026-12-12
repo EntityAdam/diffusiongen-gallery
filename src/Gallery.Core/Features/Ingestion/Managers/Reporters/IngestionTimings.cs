@@ -15,7 +15,7 @@ internal readonly record struct IngestionTimingObservation(
     int? Failed = null);
 
 internal sealed record IngestionMeasurementStart(
-    long Timestamp, string SourceDrive, string GalleryDrive, string CatalogDrive, int ProcessorCount);
+    long Timestamp, string SourceDriveDescription, string GalleryDriveDescription, string CatalogDriveDescription, int ProcessorCount);
 
 internal sealed record CompletedIngestionMeasurement(
     IngestionMeasurementStart Start,
@@ -58,17 +58,17 @@ internal static class IngestionTimingReports
         var observations = completedIngestionMeasurement.Observations;
         var discoveryObservation = observations.LastOrDefault(observation => observation.FilesFound.HasValue);
         var outcome = observations.LastOrDefault(observation => observation.Imported.HasValue);
-        var stages = observations.Where(observation => observation.Stage.HasValue)
+        var stageTimings = observations.Where(observation => observation.Stage.HasValue)
             .GroupBy(observation => observation.Stage!.Value).OrderBy(group => group.Key)
             .Select(group => CreateStageTiming(group.Key, group.Select(observation => observation.ElapsedMs).Order().ToArray()))
             .ToImmutableArray();
         var start = completedIngestionMeasurement.Start;
-        return new IngestionTimingReport(start.SourceDrive, start.GalleryDrive,
+        return new IngestionTimingReport(start.SourceDriveDescription, start.GalleryDriveDescription,
             discoveryObservation.Workers ?? 0, start.ProcessorCount,
             discoveryObservation.FilesFound ?? 0, outcome.Imported ?? 0, outcome.Failed ?? 0,
             observations.Sum(observation => observation.SourceBytes),
             Stopwatch.GetElapsedTime(start.Timestamp, completedIngestionMeasurement.CompletedTimestamp).TotalMilliseconds,
-            stages) { CatalogDrive = start.CatalogDrive, Skipped = outcome.Skipped ?? 0 };
+            stageTimings) { CatalogDrive = start.CatalogDriveDescription, Skipped = outcome.Skipped ?? 0 };
     }
 
     private static IngestionStageTiming CreateStageTiming(IngestionStage stage, double[] sortedSamples) =>

@@ -56,8 +56,8 @@ internal sealed class GalleryDriveQueue : IDisposable
 
     internal DriveFailureSnapshot? CaptureFailure() => driveOperationPlayer.CaptureFailure();
 
-    internal Task StartAfterCommitAsync(DriveFailureSnapshot? previousFailure) =>
-        driveOperationPlayer.StartAfterCommitAsync(previousFailure);
+    internal Task StartAfterCommitAsync(DriveFailureSnapshot? driveFailureSnapshot) =>
+        driveOperationPlayer.StartAfterCommitAsync(driveFailureSnapshot);
 
     public Task StopAsync() => driveOperationPlayer.StopAsync();
 
@@ -105,7 +105,7 @@ internal sealed class GalleryDriveQueue : IDisposable
         await galleryLifetime.Gate.WaitAsync();
         try
         {
-            ObjectDisposedException.ThrowIf(galleryLifetime.IsDisposed, this);
+            ObjectDisposedException.ThrowIf(galleryLifetime.HasStartedDisposal, this);
             await driveOperationPlayer.RefreshAsync();
         }
         finally { galleryLifetime.Gate.Release(); }
@@ -141,7 +141,7 @@ internal sealed class GalleryDriveQueue : IDisposable
         {
             if (galleryLifetime.Current.Checkout is null)
             {
-                using var checkoutProbe = VaultCheckout.Acquire(galleryLifetime.Current.VaultStore.Root);
+                using var vaultCheckout = VaultCheckout.Acquire(galleryLifetime.Current.VaultStore.Root);
             }
             throw;
         }

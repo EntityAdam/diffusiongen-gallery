@@ -71,7 +71,7 @@ public sealed class GalleryScope : IDisposable
         var collectionOrganizer = new CollectionOrganizer(galleryLifetime, vaultSession,
             new CollectionSplitter(galleryLifetime, vaultSession, driveQueue), new CollectionImporter(galleryLifetime, vaultSession));
         var vaultManager = new VaultManager(galleryLifetime, vaultSession);
-        var vaultLocations = new VaultLocationCoordinator(galleryLifetime, vaultSession, driveQueue, sessionLockPolicy);
+        var vaultLocationCoordinator = new VaultLocationCoordinator(galleryLifetime, vaultSession, driveQueue, sessionLockPolicy);
 
         Backup = new GalleryBackupWriter(galleryLifetime, vaultSession, httpClient);
         Catalog = new GalleryCatalogLoader(galleryLifetime, vaultSession, mediaStorageIndex, driveQueue);
@@ -81,12 +81,12 @@ public sealed class GalleryScope : IDisposable
         Duplicates = new GalleryDuplicates(new DuplicateScanner(galleryLifetime, vaultSession), recordEditor);
         Records = recordEditor;
         Ingestion = importWorkflow;
-        Vault = new GalleryVault(galleryLifetime, vaultSession, vaultAccess, vaultManager, vaultLocations);
+        Vault = new GalleryVault(galleryLifetime, vaultSession, vaultAccess, vaultManager, vaultLocationCoordinator);
         Media = new GalleryMediaReader(galleryLifetime, vaultSession);
         MediaMaintenance = new GalleryMediaMaintenance(
             new RemovalManager(galleryLifetime, vaultSession, driveQueue.Start),
             new StoredMediaMover(galleryLifetime, vaultSession, driveQueue));
-        Restore = new GalleryRestore(vaultLocations, ownedHttpClient);
+        Restore = new GalleryRestore(vaultLocationCoordinator, ownedHttpClient);
         Storage = mediaStorageIndex;
         Tags = tagCatalogManager;
         Vision = new GalleryVisionWorkflow(galleryLifetime, vaultSession, visionManager);
@@ -109,10 +109,10 @@ public sealed class GalleryScope : IDisposable
             var store = storeFactory.Create(root);
             var vaultStore = new VaultStore(root);
             vaultSession = new VaultSession();
-            var gallery = new GalleryScope(store, vaultStore, vaultSession, tools,
+            var galleryScope = new GalleryScope(store, vaultStore, vaultSession, tools,
                 new VisionManager(ownedHttpClient), storeFactory, ownedHttpClient, ownsHttpClient: true);
-            gallery.galleryLifetime.InitializeHistory(history);
-            return gallery;
+            galleryScope.galleryLifetime.InitializeHistory(history);
+            return galleryScope;
         }
         catch
         {

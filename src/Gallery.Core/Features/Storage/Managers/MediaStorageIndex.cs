@@ -132,13 +132,13 @@ internal sealed class MediaStorageIndex(
         var measured = new List<(byte[] Directory, IndexedFile File)>();
         foreach (var path in records.Select(record => record.StoredPath).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
         {
-            var target = DriveOperationProcessor.PathFingerprint(key, path);
-            if (!indexedLengthsByPathFingerprint.TryGetValue(Convert.ToHexString(target), out var length))
+            var targetPathFingerprint = DriveOperationProcessor.PathFingerprint(key, path);
+            if (!indexedLengthsByPathFingerprint.TryGetValue(Convert.ToHexString(targetPathFingerprint), out var length))
             {
                 var measuredLength = StorageFileSystem.FileLength(path);
                 if (measuredLength is null) { missing++; continue; }
                 length = measuredLength.Value;
-                measured.Add((DriveOperationProcessor.PathFingerprint(key, Path.GetDirectoryName(path)!), new IndexedFile(target, length)));
+                measured.Add((DriveOperationProcessor.PathFingerprint(key, Path.GetDirectoryName(path)!), new IndexedFile(targetPathFingerprint, length)));
             }
             imageFileCount++;
             imageBytes += length;

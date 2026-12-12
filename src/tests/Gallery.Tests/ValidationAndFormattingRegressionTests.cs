@@ -109,6 +109,14 @@ public sealed class ValidationAndFormattingRegressionTests
         Assert.Equal(expected, GalleryDisplay.FormatDuration(image));
     }
 
+    [Fact]
+    public void FormatDuration_WhenImageIsNull_ReportsThePublicParameterName()
+    {
+        var exception = Assert.Throws<ArgumentNullException>(() => GalleryDisplay.FormatDuration(null!));
+
+        Assert.Equal("image", exception.ParamName);
+    }
+
     [Theory]
     [InlineData("2147483647", 2147483647)]
     [InlineData("2147483648", null)]

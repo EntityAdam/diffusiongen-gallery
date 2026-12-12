@@ -113,13 +113,13 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
             var records = await store.ReadRecordsAsync(key.Bytes);
             var (catalog, isInitialized) = await TagCatalogStore.ReadSnapshotAsync(store, key.Bytes, records);
             var names = TagCatalogStore.ReconcileNames(catalog, records);
-            var imported = TagCsvProcessor.ValidateRows(importedRows, names);
-            var next = TagCatalogStore.NormalizeTagNames(names.Concat(imported));
+            var validatedTagNames = TagCsvProcessor.ValidateRows(importedRows, names);
+            var next = TagCatalogStore.NormalizeTagNames(names.Concat(validatedTagNames));
             var added = next.Length - names.Length;
             unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
             if (!isInitialized || !next.SequenceEqual(catalog.Names))
                 await store.CommitTagCatalogAsync([], new(next), null, key.Bytes);
-            return (added, imported.Length - added);
+            return (added, validatedTagNames.Length - added);
         }
         finally { store.Gate.Release(); }
     }

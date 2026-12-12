@@ -19,16 +19,16 @@ internal static class ExportMediaCleaner
     private const string WebPFormatName = "WebP";
     private static ReadOnlySpan<byte> PngSignature => [137, 80, 78, 71, 13, 10, 26, 10];
 
-    private static readonly HashSet<string> KeptPngChunks =
+    private static readonly HashSet<string> KeptPngChunkTypes =
     [
         "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "cICP", "mDCV", "cLLI",
         "bKGD", "hIST", "pHYs", "sPLT", "eXIf", "tIME", "tEXt"
     ];
 
-    private static readonly HashSet<string> KeptWebPChunks =
+    private static readonly HashSet<string> KeptWebPChunkTypes =
         ["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP", "EXIF", "XMP "];
 
-    private static readonly HashSet<string> KeptMp4Boxes =
+    private static readonly HashSet<string> KeptMp4BoxTypes =
         ["ftyp", "styp", "moov", "mdat", "moof", "mfra", "sidx", "ssix", "prft", "emsg", "meta", "pdin"];
 
     public static byte[] Clean(string contentType, ReadOnlySpan<byte> content)
@@ -57,7 +57,7 @@ internal static class ExportMediaCleaner
         {
             var pngChunk = ReadPngChunk(content, offset);
             var chunkData = content.Slice(offset + 8, pngChunk.DataLength);
-            if (KeptPngChunks.Contains(pngChunk.Type))
+            if (KeptPngChunkTypes.Contains(pngChunk.Type))
                 memoryStream.Write(content.Slice(offset, pngChunk.TotalLength));
             else if (pngChunk.Type == "zTXt") WritePngTextFromZText(chunkData, memoryStream);
             else if (pngChunk.Type == "iTXt") WriteUncompressedInternationalText(chunkData, memoryStream);
@@ -74,81 +74,81 @@ internal static class ExportMediaCleaner
         return new(Encoding.ASCII.GetString(content.Slice(offset + 4, 4)), 12 + (int)length, (int)length);
     }
 
-    private static void WritePngTextFromZText(ReadOnlySpan<byte> zTextChunkBytes, MemoryStream memoryStream)
+    private static void WritePngTextFromZText(ReadOnlySpan<byte> zTextChunkData, MemoryStream memoryStream)
     {
-        var keywordEnd = GetValidatedZTextKeywordEnd(zTextChunkBytes);
-        var text = Inflate(zTextChunkBytes[(keywordEnd + 2)..]);
+        var keywordEnd = GetValidatedZTextKeywordEnd(zTextChunkData);
+        var text = Inflate(zTextChunkData[(keywordEnd + 2)..]);
         try
         {
-            WriteUncompressedTextChunk(memoryStream, zTextChunkBytes[..(keywordEnd + 1)], text);
+            WriteUncompressedTextChunk(memoryStream, zTextChunkData[..(keywordEnd + 1)], text);
         }
         finally { CryptographicOperations.ZeroMemory(text); }
     }
 
-    private static int GetValidatedZTextKeywordEnd(ReadOnlySpan<byte> zTextChunkBytes)
+    private static int GetValidatedZTextKeywordEnd(ReadOnlySpan<byte> zTextChunkData)
     {
-        var keywordEnd = zTextChunkBytes.IndexOf((byte)0);
-        if (!HasValidZTextHeader(zTextChunkBytes, keywordEnd)) throw Malformed(PngFormatName);
+        var keywordEnd = zTextChunkData.IndexOf((byte)0);
+        if (!HasValidZTextHeader(zTextChunkData, keywordEnd)) throw Malformed(PngFormatName);
         return keywordEnd;
     }
 
-    private static bool HasValidZTextHeader(ReadOnlySpan<byte> zTextChunkBytes, int keywordEnd) =>
-        keywordEnd > 0 && keywordEnd + 2 <= zTextChunkBytes.Length && zTextChunkBytes[keywordEnd + 1] == 0;
+    private static bool HasValidZTextHeader(ReadOnlySpan<byte> zTextChunkData, int keywordEnd) =>
+        keywordEnd > 0 && keywordEnd + 2 <= zTextChunkData.Length && zTextChunkData[keywordEnd + 1] == 0;
 
-    private static void WriteUncompressedInternationalText(ReadOnlySpan<byte> internationalTextChunkBytes, MemoryStream memoryStream)
+    private static void WriteUncompressedInternationalText(ReadOnlySpan<byte> internationalTextChunkData, MemoryStream memoryStream)
     {
-        var header = ParseInternationalTextHeader(internationalTextChunkBytes);
+        var header = ParseInternationalTextHeader(internationalTextChunkData);
         var text = header.IsCompressed
-            ? Inflate(internationalTextChunkBytes[header.TextStart..])
-            : internationalTextChunkBytes[header.TextStart..].ToArray();
+            ? Inflate(internationalTextChunkData[header.TextStart..])
+            : internationalTextChunkData[header.TextStart..].ToArray();
         try
         {
             WriteUncompressedInternationalTextChunk(
-                memoryStream, internationalTextChunkBytes, header.TextStart, header.KeywordEnd, text);
+                memoryStream, internationalTextChunkData, header.TextStart, header.KeywordEnd, text);
         }
         finally { CryptographicOperations.ZeroMemory(text); }
     }
 
-    private static InternationalTextHeader ParseInternationalTextHeader(ReadOnlySpan<byte> internationalTextChunkBytes)
+    private static InternationalTextHeader ParseInternationalTextHeader(ReadOnlySpan<byte> internationalTextChunkData)
     {
-        var keywordEnd = internationalTextChunkBytes.IndexOf((byte)0);
-        if (keywordEnd <= 0 || keywordEnd + 3 > internationalTextChunkBytes.Length) throw Malformed(PngFormatName);
-        var isCompressed = internationalTextChunkBytes[keywordEnd + 1] == 1;
-        var languageEnd = internationalTextChunkBytes[(keywordEnd + 3)..].IndexOf((byte)0);
-        if (languageEnd < 0) throw Malformed(PngFormatName);
-        var translatedStart = keywordEnd + 3 + languageEnd + 1;
-        var translatedEnd = internationalTextChunkBytes[translatedStart..].IndexOf((byte)0);
-        if (translatedEnd < 0) throw Malformed(PngFormatName);
-        return new(translatedStart + translatedEnd + 1, isCompressed, keywordEnd);
+        var keywordEnd = internationalTextChunkData.IndexOf((byte)0);
+        if (keywordEnd <= 0 || keywordEnd + 3 > internationalTextChunkData.Length) throw Malformed(PngFormatName);
+        var isCompressed = internationalTextChunkData[keywordEnd + 1] == 1;
+        var languageTagLength = internationalTextChunkData[(keywordEnd + 3)..].IndexOf((byte)0);
+        if (languageTagLength < 0) throw Malformed(PngFormatName);
+        var translatedStart = keywordEnd + 3 + languageTagLength + 1;
+        var translatedKeywordLength = internationalTextChunkData[translatedStart..].IndexOf((byte)0);
+        if (translatedKeywordLength < 0) throw Malformed(PngFormatName);
+        return new(translatedStart + translatedKeywordLength + 1, isCompressed, keywordEnd);
     }
 
     private static void WriteUncompressedInternationalTextChunk(
-        MemoryStream memoryStream, ReadOnlySpan<byte> internationalTextChunkBytes, int textStart, int keywordEnd,
+        MemoryStream memoryStream, ReadOnlySpan<byte> internationalTextChunkData, int textStart, int keywordEnd,
         ReadOnlySpan<byte> text)
     {
-        var chunk = new byte[textStart + text.Length];
+        var chunkData = new byte[textStart + text.Length];
         try
         {
-            internationalTextChunkBytes[..textStart].CopyTo(chunk);
-            chunk[keywordEnd + 1] = 0;
-            chunk[keywordEnd + 2] = 0;
-            text.CopyTo(chunk.AsSpan(textStart));
-            WritePngChunk(memoryStream, "iTXt", chunk);
+            internationalTextChunkData[..textStart].CopyTo(chunkData);
+            chunkData[keywordEnd + 1] = 0;
+            chunkData[keywordEnd + 2] = 0;
+            text.CopyTo(chunkData.AsSpan(textStart));
+            WritePngChunk(memoryStream, "iTXt", chunkData);
         }
-        finally { CryptographicOperations.ZeroMemory(chunk); }
+        finally { CryptographicOperations.ZeroMemory(chunkData); }
     }
 
     private static void WriteUncompressedTextChunk(
-        MemoryStream memoryStream, ReadOnlySpan<byte> keyword, ReadOnlySpan<byte> text)
+        MemoryStream memoryStream, ReadOnlySpan<byte> nullTerminatedKeyword, ReadOnlySpan<byte> text)
     {
-        var chunk = new byte[keyword.Length + text.Length];
+        var chunkData = new byte[nullTerminatedKeyword.Length + text.Length];
         try
         {
-            keyword.CopyTo(chunk);
-            text.CopyTo(chunk.AsSpan(keyword.Length));
-            WritePngChunk(memoryStream, "tEXt", chunk);
+            nullTerminatedKeyword.CopyTo(chunkData);
+            text.CopyTo(chunkData.AsSpan(nullTerminatedKeyword.Length));
+            WritePngChunk(memoryStream, "tEXt", chunkData);
         }
-        finally { CryptographicOperations.ZeroMemory(chunk); }
+        finally { CryptographicOperations.ZeroMemory(chunkData); }
     }
 
     private static byte[] Inflate(ReadOnlySpan<byte> compressed)
@@ -176,14 +176,14 @@ internal static class ExportMediaCleaner
         }
     }
 
-    private static void WritePngChunk(MemoryStream memoryStream, string type, ReadOnlySpan<byte> chunkBytes)
+    private static void WritePngChunk(MemoryStream memoryStream, string type, ReadOnlySpan<byte> chunkData)
     {
         Span<byte> header = stackalloc byte[8];
-        BinaryPrimitives.WriteUInt32BigEndian(header, (uint)chunkBytes.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(header, (uint)chunkData.Length);
         Encoding.ASCII.GetBytes(type, header[4..]);
         memoryStream.Write(header);
-        memoryStream.Write(chunkBytes);
-        var crc = Crc32.Update(Crc32.Update(0xFFFFFFFFu, header[4..]), chunkBytes) ^ 0xFFFFFFFFu;
+        memoryStream.Write(chunkData);
+        var crc = Crc32.Update(Crc32.Update(0xFFFFFFFFu, header[4..]), chunkData) ^ 0xFFFFFFFFu;
         Span<byte> trailer = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(trailer, crc);
         memoryStream.Write(trailer);
@@ -273,7 +273,7 @@ internal static class ExportMediaCleaner
             var paddedEnd = offset + 8L + size + (size & 1);
             if (offset + 8L + size > riffEnd) throw Malformed(WebPFormatName);
             var chunkEnd = (int)Math.Min(paddedEnd, riffEnd);
-            if (KeptWebPChunks.Contains(Encoding.ASCII.GetString(content.Slice(offset, 4))))
+            if (KeptWebPChunkTypes.Contains(Encoding.ASCII.GetString(content.Slice(offset, 4))))
             {
                 memoryStream.Write(content[offset..chunkEnd]);
                 if (chunkEnd < paddedEnd) memoryStream.WriteByte(0);
@@ -307,7 +307,7 @@ internal static class ExportMediaCleaner
             if (size < headerSize || size > content.Length - offset) break;
             var box = content.Slice(offset, (int)size);
             var type = Encoding.ASCII.GetString(box.Slice(4, 4));
-            if (KeptMp4Boxes.Contains(type)) memoryStream.Write(box);
+            if (KeptMp4BoxTypes.Contains(type)) memoryStream.Write(box);
             else
             {
                 var start = (int)memoryStream.Length;

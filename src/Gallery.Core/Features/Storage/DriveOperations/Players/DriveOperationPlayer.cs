@@ -4,7 +4,7 @@ using Gallery.Core.Models;
 namespace Gallery.Core.Features.Storage.DriveOperations;
 
 internal sealed record DriveBatchReport(int Played, int Done, string Activity);
-internal sealed record DriveFailureSnapshot(ExceptionDispatchInfo Failure, Task Task);
+internal sealed record DriveFailureSnapshot(ExceptionDispatchInfo CapturedFailureDispatchInfo, Task Task);
 
 /// <summary>A key-holding binding of the queue to one gallery store; disposed when the player stops.</summary>
 internal interface IDriveOperationSession : IDisposable
@@ -46,16 +46,16 @@ internal sealed class DriveOperationPlayer : IDisposable
 
     internal DriveFailureSnapshot? CaptureFailure() => playerLifetime.CaptureFailure();
 
-    internal async Task StartAfterCommitAsync(DriveFailureSnapshot? previousFailure)
+    internal async Task StartAfterCommitAsync(DriveFailureSnapshot? driveFailureSnapshot)
     {
-        if (previousFailure is not null)
+        if (driveFailureSnapshot is not null)
         {
-            try { await previousFailure.Task; }
-            catch (Exception exception) when (ReferenceEquals(exception, previousFailure.Failure.SourceException)) { }
+            try { await driveFailureSnapshot.Task; }
+            catch (Exception exception) when (ReferenceEquals(exception, driveFailureSnapshot.CapturedFailureDispatchInfo.SourceException)) { }
             // A different task failure stays available through the normal player fault boundaries.
             catch (Exception) { return; }
         }
-        playerLifetime.StartAfterCommit(previousFailure?.Failure, StartRun);
+        playerLifetime.StartAfterCommit(driveFailureSnapshot?.CapturedFailureDispatchInfo, StartRun);
     }
 
     private Task StartRun(PlayerRun playerRun) => Task.Run(() => RunAsync(playerRun));
@@ -176,7 +176,7 @@ internal sealed class DriveOperationPlayer : IDisposable
         private bool restartAfterCancellation;
         private bool faulted;
         private bool faultObserved;
-        private ExceptionDispatchInfo? failure;
+        private ExceptionDispatchInfo? exceptionDispatchInfo;
         private int completed;
 
         internal CancellationToken Token => cancellationTokenSource.Token;
@@ -187,17 +187,17 @@ internal sealed class DriveOperationPlayer : IDisposable
         internal bool RestartAfterCancellation => restartAfterCancellation;
         internal bool Faulted => faulted;
         internal bool FaultObserved => faultObserved;
-        internal ExceptionDispatchInfo? Failure => failure;
+        internal ExceptionDispatchInfo? Failure => exceptionDispatchInfo;
         internal int Completed => completed;
 
-        internal bool TryGetUnobservedFailure(out ExceptionDispatchInfo observedFailure)
+        internal bool TryGetUnobservedFailure(out ExceptionDispatchInfo unobservedFailureDispatchInfo)
         {
-            if (!faultObserved && failure is { } recordedFailure)
+            if (!faultObserved && exceptionDispatchInfo is { } capturedFailureDispatchInfo)
             {
-                observedFailure = recordedFailure;
+                unobservedFailureDispatchInfo = capturedFailureDispatchInfo;
                 return true;
             }
-            observedFailure = null!;
+            unobservedFailureDispatchInfo = null!;
             return false;
         }
 
@@ -233,7 +233,7 @@ internal sealed class DriveOperationPlayer : IDisposable
 
         internal void RecordFailure(Exception exception)
         {
-            failure = ExceptionDispatchInfo.Capture(exception);
+            exceptionDispatchInfo = ExceptionDispatchInfo.Capture(exception);
             faulted = true;
             running = false;
         }
@@ -283,8 +283,8 @@ internal sealed class DriveOperationPlayer : IDisposable
 
         internal DriveFailureSnapshot? CaptureFailure()
         {
-            lock (gate) return playerRun?.Failure is { } failure
-                ? new DriveFailureSnapshot(failure, playerRun.Task)
+            lock (gate) return playerRun?.Failure is { } capturedFailureDispatchInfo
+                ? new DriveFailureSnapshot(capturedFailureDispatchInfo, playerRun.Task)
                 : null;
         }
 
@@ -316,8 +316,8 @@ internal sealed class DriveOperationPlayer : IDisposable
                 playerRun.RequestStart();
                 return;
             }
-            if (playerRun is not null && playerRun.TryGetUnobservedFailure(out var failure))
-                failure.Throw();
+            if (playerRun is not null && playerRun.TryGetUnobservedFailure(out var unobservedFailureDispatchInfo))
+                unobservedFailureDispatchInfo.Throw();
             StartReplacementRun(startRun);
         }
 
@@ -404,17 +404,17 @@ internal sealed class DriveOperationPlayer : IDisposable
             }
         }
 
-        internal void ResetCompletedCount(PlayerRun? currentRun)
+        internal void ResetCompletedCount(PlayerRun? stoppedRun)
         {
             lock (gate)
             {
-                if (currentRun is not null) currentRun.ResetCompleted();
+                if (stoppedRun is not null) stoppedRun.ResetCompleted();
             }
         }
 
-        internal bool IsStoppedCurrent(PlayerRun currentRun)
+        internal bool IsStoppedCurrent(PlayerRun observedRun)
         {
-            lock (gate) return !currentRun.Running && ReferenceEquals(currentRun, playerRun);
+            lock (gate) return !observedRun.Running && ReferenceEquals(observedRun, playerRun);
         }
 
         internal (PlayerRun? PlayerRun, long PublicationGeneration, long RefreshSequence) ReadPublicationSnapshot()
@@ -424,8 +424,8 @@ internal sealed class DriveOperationPlayer : IDisposable
 
         internal void PublishRefresh(
             (PlayerRun? PlayerRun, long PublicationGeneration, long RefreshSequence) snapshot,
-            DriveQueueCounts counts) =>
-            PublishStatus(snapshot.PlayerRun, counts, null,
+            DriveQueueCounts driveQueueCounts) =>
+            PublishStatus(snapshot.PlayerRun, driveQueueCounts, null,
                 expectedPublicationGeneration: snapshot.PublicationGeneration,
                 refreshSequence: snapshot.RefreshSequence);
 
@@ -438,11 +438,11 @@ internal sealed class DriveOperationPlayer : IDisposable
             }
         }
 
-        internal void MarkFaultObserved(PlayerRun currentRun)
+        internal void MarkFaultObserved(PlayerRun observedRun)
         {
             lock (gate)
             {
-                if (currentRun.Task.IsFaulted) currentRun.MarkFaultObserved();
+                if (observedRun.Task.IsFaulted) observedRun.MarkFaultObserved();
             }
         }
 
@@ -451,11 +451,11 @@ internal sealed class DriveOperationPlayer : IDisposable
             lock (gate) currentRun.PreparePass();
         }
 
-        internal void PublishIdle(PlayerRun currentRun, DriveQueueCounts counts)
+        internal void PublishIdle(PlayerRun currentRun, DriveQueueCounts driveQueueCounts)
         {
-            DriveQueueState idleState;
-            lock (gate) idleState = paused ? DriveQueueState.Paused : DriveQueueState.Idle;
-            PublishStatus(currentRun, counts, null, idleState);
+            DriveQueueState nextState;
+            lock (gate) nextState = paused ? DriveQueueState.Paused : DriveQueueState.Idle;
+            PublishStatus(currentRun, driveQueueCounts, null, nextState);
         }
 
         internal bool TryContinueRun(PlayerRun currentRun, Func<PlayerRun, Task> startRun)
@@ -497,31 +497,31 @@ internal sealed class DriveOperationPlayer : IDisposable
         }
 
         internal void PublishBatchOutcome(
-            PlayerRun currentRun, DriveBatchReport report, DriveQueueCounts counts,
+            PlayerRun currentRun, DriveBatchReport report, DriveQueueCounts driveQueueCounts,
             DriveQueueState state, string? activity = null) =>
-            PublishStatus(currentRun, counts, activity ?? report.Activity, state);
+            PublishStatus(currentRun, driveQueueCounts, activity ?? report.Activity, state);
 
         internal bool ShouldRunAgain(PlayerRun currentRun)
         {
             lock (gate) return currentRun.Rerun;
         }
 
-        private void PublishStatus(PlayerRun? currentRun, DriveQueueCounts counts, string? activity,
+        private void PublishStatus(PlayerRun? statusRun, DriveQueueCounts driveQueueCounts, string? activity,
             DriveQueueState? state = null, long? expectedPublicationGeneration = null, long? refreshSequence = null)
         {
             Action? changedCallback;
             lock (gate)
             {
-                if (!ReferenceEquals(currentRun, playerRun)) return;
+                if (!ReferenceEquals(statusRun, playerRun)) return;
                 if (expectedPublicationGeneration is long expectedGeneration
                     && expectedGeneration != statusPublicationGeneration) return;
                 if (refreshSequence is long sequence && sequence <= publishedRefreshSequence) return;
-                var effective = state ?? (currentRun?.Faulted == true ? DriveQueueState.Faulted
+                var effective = state ?? (statusRun?.Faulted == true ? DriveQueueState.Faulted
                     : paused ? DriveQueueState.Paused
-                    : currentRun?.Running == true ? DriveQueueState.Running : DriveQueueState.Idle);
-                var completed = currentRun?.Completed ?? 0;
-                if (counts.Pending == 0 && counts.Failed == 0 && effective == DriveQueueState.Idle) completed = 0;
-                status = new(effective, counts.Pending, counts.Failed, completed, activity ?? "");
+                    : statusRun?.Running == true ? DriveQueueState.Running : DriveQueueState.Idle);
+                var completed = statusRun?.Completed ?? 0;
+                if (driveQueueCounts.Pending == 0 && driveQueueCounts.Failed == 0 && effective == DriveQueueState.Idle) completed = 0;
+                status = new(effective, driveQueueCounts.Pending, driveQueueCounts.Failed, completed, activity ?? "");
                 if (refreshSequence is long publishedSequence)
                     publishedRefreshSequence = publishedSequence;
                 else

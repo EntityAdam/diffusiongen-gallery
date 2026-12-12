@@ -6,7 +6,7 @@ using GalleryLocation = Gallery.Core.Models.GalleryLocation;
 namespace Gallery.Core.Features.Vaults;
 
 internal sealed class GalleryVault(GalleryLifetime galleryLifetime, VaultSession vaultSession, VaultAccess vaultAccess,
-    VaultManager vaultManager, VaultLocationCoordinator vaultLocations) : IGalleryVault
+    VaultManager vaultManager, VaultLocationCoordinator vaultLocationCoordinator) : IGalleryVault
 {
     private void GuardIngestionProgressCallback(string operation) =>
         IngestionProgressCallbackGuard.ThrowIfActive(operation, galleryLifetime.Current.VaultStore.Root);
@@ -18,7 +18,7 @@ internal sealed class GalleryVault(GalleryLifetime galleryLifetime, VaultSession
     public Task RelocateCatalogAsync(string directory)
     {
         GuardIngestionProgressCallback("relocate the catalog");
-        return vaultLocations.RelocateCatalogAsync(directory);
+        return vaultLocationCoordinator.RelocateCatalogAsync(directory);
     }
 
     public bool IsUnlocked => vaultSession.IsUnlocked;
@@ -68,24 +68,24 @@ internal sealed class GalleryVault(GalleryLifetime galleryLifetime, VaultSession
 
     public string VaultName => galleryLifetime.Current.VaultStore.Name;
 
-    public IReadOnlyList<GalleryLocation> KnownGalleries => vaultLocations.KnownGalleries;
+    public IReadOnlyList<GalleryLocation> KnownGalleries => vaultLocationCoordinator.KnownGalleries;
 
     public Task OpenExistingVaultAsync(string directory)
     {
         GuardIngestionProgressCallback("open a vault");
-        return vaultLocations.OpenExistingVaultAsync(directory);
+        return vaultLocationCoordinator.OpenExistingVaultAsync(directory);
     }
 
     public Task SelectNewVaultAsync(string directory)
     {
         GuardIngestionProgressCallback("select a new vault location");
-        return vaultLocations.SelectNewVaultAsync(directory);
+        return vaultLocationCoordinator.SelectNewVaultAsync(directory);
     }
 
     public Task CloseVaultAsync()
     {
         GuardIngestionProgressCallback("close the vault");
-        return vaultLocations.CloseVaultAsync();
+        return vaultLocationCoordinator.CloseVaultAsync();
     }
 
     public Task RenameVaultAsync(string name)
@@ -97,12 +97,12 @@ internal sealed class GalleryVault(GalleryLifetime galleryLifetime, VaultSession
     public Task MoveVaultAsync(string directory)
     {
         GuardIngestionProgressCallback("move the vault");
-        return vaultLocations.MoveVaultAsync(directory);
+        return vaultLocationCoordinator.MoveVaultAsync(directory);
     }
 
     public Task PurgeVaultAsync(string confirmation)
     {
         GuardIngestionProgressCallback("purge the vault");
-        return vaultLocations.PurgeVaultAsync(confirmation);
+        return vaultLocationCoordinator.PurgeVaultAsync(confirmation);
     }
 }

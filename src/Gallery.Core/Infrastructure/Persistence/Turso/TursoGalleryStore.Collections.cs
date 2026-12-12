@@ -21,12 +21,12 @@ internal sealed partial class TursoGalleryStore
         transaction.Commit();
     });
 
-    public Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
-        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key) =>
+    public Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tagCatalog, CollectionImportReceipt receipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMediaCatalogEntries, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key) =>
         ExecuteAsync(key, async connection =>
         {
             using var transaction = connection.BeginTransaction();
-            await foreach (var entry in newMedia)
+            await foreach (var entry in newMediaCatalogEntries)
                 await WriteImportEntryAsync(connection, transaction, entry, key);
             await foreach (var edit in edits)
             {
@@ -37,7 +37,7 @@ internal sealed partial class TursoGalleryStore
                     await NonQueryAsync(connection, "DELETE FROM vision_analysis WHERE image_id=$id", transaction, ("$id", edit.Record.Id));
             }
             if (catalog is not null) await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, catalog);
-            if (tags is not null) await UpsertSettingAsync(connection, transaction, TagCatalog.SettingId, tags);
+            if (tagCatalog is not null) await UpsertSettingAsync(connection, transaction, TagCatalog.SettingId, tagCatalog);
             await UpsertSettingAsync(connection, transaction, CollectionImportReceipt.SettingId, receipt);
             transaction.Commit();
         });

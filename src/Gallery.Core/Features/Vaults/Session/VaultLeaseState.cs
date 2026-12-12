@@ -28,7 +28,7 @@ internal sealed class VaultLeaseState
         }
     }
     internal TimeSpan? InactivityTimeout;
-    internal int ActiveLeases;
+    internal int ActiveLeaseCount;
     internal TaskCompletionSource? TaskCompletionSource;
 
     internal void RecordActivity()

@@ -18,7 +18,7 @@ internal static class IngestedOriginals
         IngestedOriginal selected, byte[] key, CancellationToken cancellationToken)
     {
         await store.Gate.WaitAsync(cancellationToken);
-        OriginalSourceDeletionRecorder? deletion = null;
+        OriginalSourceDeletionRecorder? originalSourceDeletionRecorder = null;
         try
         {
             var record = await store.TryReadRecordAsync(selected.Id, key);
@@ -32,18 +32,18 @@ internal static class IngestedOriginals
 
             await importer.VerifyImportedAsync(record.Id, key);
             cancellationToken.ThrowIfCancellationRequested();
-            deletion = new(store, record, OriginalSourceDeletionMethod.OriginalsCleanup, key);
-            await deletion.DeletePathAsync();
-            return new(selected with { Status = IngestedOriginalStatus.Deleted, OriginalDeletion = deletion.State }, null);
+            originalSourceDeletionRecorder = new(store, record, OriginalSourceDeletionMethod.OriginalsCleanup, key);
+            await originalSourceDeletionRecorder.DeletePathAsync();
+            return new(selected with { Status = IngestedOriginalStatus.Deleted, OriginalDeletion = originalSourceDeletionRecorder.State }, null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
             or GalleryException or CryptographicException or UnknownImageFormatException or InvalidImageContentException
             or CatalogStorageException or DbException or AggregateException)
         {
-            return new(deletion is null ? selected : selected with
+            return new(originalSourceDeletionRecorder is null ? selected : selected with
             {
-                Status = deletion.SourceWasDeleted ? IngestedOriginalStatus.Deleted : selected.Status,
-                OriginalDeletion = deletion.State
+                Status = originalSourceDeletionRecorder.SourceWasDeleted ? IngestedOriginalStatus.Deleted : selected.Status,
+                OriginalDeletion = originalSourceDeletionRecorder.State
             }, exception.Message);
         }
         finally { store.Gate.Release(); }

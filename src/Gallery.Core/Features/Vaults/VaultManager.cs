@@ -133,7 +133,7 @@ internal sealed class VaultManager(GalleryLifetime galleryLifetime, VaultSession
     }
 
     private void EnsureActive() =>
-        ObjectDisposedException.ThrowIf(galleryLifetime.IsDisposed, galleryLifetime);
+        ObjectDisposedException.ThrowIf(galleryLifetime.HasStartedDisposal, galleryLifetime);
 
     private void EnsureCheckout() => galleryLifetime.EnsureCheckout();
 

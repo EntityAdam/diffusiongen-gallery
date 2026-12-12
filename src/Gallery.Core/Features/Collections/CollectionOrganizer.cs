@@ -37,8 +37,8 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
 
     internal static async Task<CollectionCatalog> ReadCollectionsAsync(IGalleryStore galleryStore, byte[] key)
     {
-        var saved = await galleryStore.ReadSettingsAsync<CollectionCatalog>(CollectionCatalog.SettingId, CollectionCatalog.SettingPurpose, key);
-        if (saved is not null) return saved;
+        var collectionCatalog = await galleryStore.ReadSettingsAsync<CollectionCatalog>(CollectionCatalog.SettingId, CollectionCatalog.SettingPurpose, key);
+        if (collectionCatalog is not null) return collectionCatalog;
         var records = await galleryStore.ReadRecordsAsync(key);
         var legacyCollectionMigration = BuildLegacyCollectionMigration(records);
         await galleryStore.CommitCollectionCatalogAsync(legacyCollectionMigration.Records, legacyCollectionMigration.Catalog, null, key);
@@ -55,9 +55,9 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
             var distinct = image.Collections.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (distinct.Length != 1) return image with { LegacyCollections = image.Collections, Collections = [], SetId = null };
             var collection = RequireExactlyOne(collections,
-                item => item.Name.Equals(distinct[0], StringComparison.OrdinalIgnoreCase),
+                collectionDefinition => collectionDefinition.Name.Equals(distinct[0], StringComparison.OrdinalIgnoreCase),
                 $"Legacy collection '{distinct[0]}' for media '{image.Id}'");
-            var set = RequireExactlyOne(sets, item => item.CollectionId == collection.Id,
+            var set = RequireExactlyOne(sets, mediaSet => mediaSet.CollectionId == collection.Id,
                 $"Imported set for collection '{collection.Id}'");
             return image with { SetId = set.Id, SetOrder = index, Collections = [collection.Name] };
         }).ToArray();
@@ -174,44 +174,44 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
     public async Task<CollectionDefinition> CreateCollectionAsync(string name)
     {
         name = ContainerName(name);
-        var item = new CollectionDefinition(Guid.NewGuid().ToString("N"), name, DateTimeOffset.UtcNow);
+        var collectionDefinition = new CollectionDefinition(Guid.NewGuid().ToString("N"), name, DateTimeOffset.UtcNow);
         await MutateCollectionsAsync((catalog, _) =>
         {
             UniqueName(catalog.Collections.Select(collection => collection.Name), name);
-            return (catalog with { Collections = catalog.Collections.Add(item) }, []);
+            return (catalog with { Collections = catalog.Collections.Add(collectionDefinition) }, []);
         });
-        return item;
+        return collectionDefinition;
     }
     public async Task<MediaSet> CreateSetAsync(string collectionId, string name)
     {
         name = ContainerName(name);
         var id = Guid.NewGuid().ToString("N");
-        var result = await MutateCollectionsAsync((catalog, _) =>
+        var collectionMutation = await MutateCollectionsAsync((catalog, _) =>
         {
             RequireCollection(catalog, collectionId);
             UniqueName(catalog.Sets.Where(set => set.CollectionId == collectionId).Select(set => set.Name), name);
             var order = catalog.Sets.Where(set => set.CollectionId == collectionId).Select(set => set.Order).DefaultIfEmpty(-1).Max() + 1;
             return (Touch(catalog with { Sets = catalog.Sets.Add(new(id, collectionId, name, order)) }, collectionId), []);
         });
-        return RequireExactlyOne(result.Catalog.Sets, set => set.Id == id, $"Generated set '{id}' for collection '{collectionId}'");
+        return RequireExactlyOne(collectionMutation.Catalog.Sets, set => set.Id == id, $"Generated set '{id}' for collection '{collectionId}'");
     }
     private static CollectionCatalog Touch(CollectionCatalog catalog, string collectionId) => catalog with
     { Collections = catalog.Collections.Select(collection => collection.Id == collectionId ? collection with { UpdatedAt = DateTimeOffset.UtcNow } : collection).ToImmutableArray() };
 
     public Task<CollectionMutation> RenameCollectionAsync(string id, string name) => MutateCollectionsAsync((catalog, records) =>
     {
-        var item = RequireCollection(catalog, id); var valid = ContainerName(name);
-        UniqueName(catalog.Collections.Where(collection => collection.Id != id).Select(collection => collection.Name), valid);
+        var collectionDefinition = RequireCollection(catalog, id); var validatedCollectionName = ContainerName(name);
+        UniqueName(catalog.Collections.Where(collection => collection.Id != id).Select(collection => collection.Name), validatedCollectionName);
         var setIds = catalog.Sets.Where(set => set.CollectionId == id).Select(set => set.Id).ToHashSet();
-        return (Touch(catalog with { Collections = catalog.Collections.Replace(item, item with { Name = valid }) }, id),
-            records.Where(image => image.SetId is not null && setIds.Contains(image.SetId)).Select(image => image with { Collections = [valid] }).ToArray());
+        return (Touch(catalog with { Collections = catalog.Collections.Replace(collectionDefinition, collectionDefinition with { Name = validatedCollectionName }) }, id),
+            records.Where(image => image.SetId is not null && setIds.Contains(image.SetId)).Select(image => image with { Collections = [validatedCollectionName] }).ToArray());
     }, id);
 
     public Task<CollectionMutation> RenameSetAsync(string id, string name) => MutateCollectionsAsync((catalog, _) =>
     {
-        var set = RequireSet(catalog, id); var valid = ContainerName(name);
-        UniqueName(catalog.Sets.Where(other => other.CollectionId == set.CollectionId && other.Id != id).Select(other => other.Name), valid);
-        return (Touch(catalog with { Sets = catalog.Sets.Replace(set, set with { Name = valid }) }, set.CollectionId), []);
+        var set = RequireSet(catalog, id); var validatedSetName = ContainerName(name);
+        UniqueName(catalog.Sets.Where(other => other.CollectionId == set.CollectionId && other.Id != id).Select(other => other.Name), validatedSetName);
+        return (Touch(catalog with { Sets = catalog.Sets.Replace(set, set with { Name = validatedSetName }) }, set.CollectionId), []);
     });
 
     public Task<CollectionMutation> MoveMediaToSetAsync(IEnumerable<string> mediaIds, string? setId)
@@ -230,26 +230,26 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         string setName, string? collectionId = null, string? setId = null)
     {
         var ids = mediaIds.Distinct().ToArray();
-        var validCollectionName = collectionId is null ? ContainerName(collectionName) : collectionName;
-        var validSetName = setId is null ? ContainerName(setName) : setName;
+        var destinationCollectionName = collectionId is null ? ContainerName(collectionName) : collectionName;
+        var destinationSetName = setId is null ? ContainerName(setName) : setName;
         return MutateCollectionsAsync((catalog, records) =>
         {
             if (ids.Length == 0) throw new InvalidOperationException("Choose media to move first.");
             var collection = collectionId is not null ? RequireCollection(catalog, collectionId)
-                : catalog.Collections.FirstOrDefault(item => item.Name.Equals(validCollectionName, StringComparison.OrdinalIgnoreCase));
+                : catalog.Collections.FirstOrDefault(collectionDefinition => collectionDefinition.Name.Equals(destinationCollectionName, StringComparison.OrdinalIgnoreCase));
             if (collection is null)
             {
-                collection = new(Guid.NewGuid().ToString("N"), validCollectionName, DateTimeOffset.UtcNow);
+                collection = new(Guid.NewGuid().ToString("N"), destinationCollectionName, DateTimeOffset.UtcNow);
                 catalog = catalog with { Collections = catalog.Collections.Add(collection) };
             }
             var set = setId is not null ? RequireSet(catalog, setId)
-                : catalog.Sets.FirstOrDefault(item => item.CollectionId == collection.Id && item.Name.Equals(validSetName, StringComparison.OrdinalIgnoreCase));
+                : catalog.Sets.FirstOrDefault(mediaSet => mediaSet.CollectionId == collection.Id && mediaSet.Name.Equals(destinationSetName, StringComparison.OrdinalIgnoreCase));
             if (set is not null && set.CollectionId != collection.Id)
                 throw new InvalidOperationException("This set no longer belongs to the selected collection. Refresh and try again.");
             if (set is null)
             {
-                var order = catalog.Sets.Where(item => item.CollectionId == collection.Id).Select(item => item.Order).DefaultIfEmpty(-1).Max() + 1;
-                set = new(Guid.NewGuid().ToString("N"), collection.Id, validSetName, order);
+                var order = catalog.Sets.Where(mediaSet => mediaSet.CollectionId == collection.Id).Select(mediaSet => mediaSet.Order).DefaultIfEmpty(-1).Max() + 1;
+                set = new(Guid.NewGuid().ToString("N"), collection.Id, destinationSetName, order);
                 catalog = catalog with { Sets = catalog.Sets.Add(set) };
             }
             return PlaceMedia(catalog, records, ids, set, collection);
@@ -303,7 +303,7 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         var ordered = records.Where(image => image.SetId == setId).OrderBy(image => image.SetOrder).ThenBy(image => image.Id).ToList();
         var from = ordered.FindIndex(image => image.Id == mediaId);
         if (from < 0) throw new InvalidOperationException("This media is no longer in the set.");
-        var to = Math.Clamp(from + Math.Sign(offset), 0, ordered.Count - 1);var item = ordered[from];ordered.RemoveAt(from);ordered.Insert(to, item);
+        var to = Math.Clamp(from + Math.Sign(offset), 0, ordered.Count - 1);var imageRecord = ordered[from];ordered.RemoveAt(from);ordered.Insert(to, imageRecord);
         return (catalog, ordered.Select((image, index) => image with { SetOrder = index }).ToArray());
     });
 

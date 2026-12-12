@@ -155,7 +155,7 @@ internal sealed class CollectionImporter(GalleryLifetime lifetime, VaultSession 
             throw new InvalidOperationException($"The destination already has a collection named '{snapshot.Collection.Name}'.");
 
         var targetRecords = await target.ReadRecordsAsync(access.TargetKey);
-        var duplicates = targetRecords.ToLookup(record => record.Sha256, StringComparer.OrdinalIgnoreCase);
+        var targetRecordsBySha256 = targetRecords.ToLookup(record => record.Sha256, StringComparer.OrdinalIgnoreCase);
         var recordsById = targetRecords.ToDictionary(record => record.Id);
         var seenHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var items = new List<PlanItem>(snapshot.Records.Length);
@@ -163,14 +163,14 @@ internal sealed class CollectionImporter(GalleryLifetime lifetime, VaultSession 
         {
             if (!seenHashes.Add(record.Sha256))
                 throw new InvalidOperationException("The source collection has multiple records for the same media.");
-            var matches = duplicates[record.Sha256].Take(2).ToArray();
+            var matches = targetRecordsBySha256[record.Sha256].Take(2).ToArray();
             if (matches.Length > 1)
                 throw new InvalidOperationException($"The destination has multiple matches for '{record.Name}'.");
             var duplicate = matches.FirstOrDefault();
             if (duplicate is not null && mode == CollectionImportMode.KeepSourceData
                 && !duplicate.ContentSha256.Equals(record.ContentSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"'{record.Name}' has different stored content in the destination. Use Media only to keep the destination version.");
-            if (recordsById.TryGetValue(record.Id, out var sameId) && SharesStoredPath(record, sameId))
+            if (recordsById.TryGetValue(record.Id, out var targetRecordWithSameId) && SharesStoredPath(record, targetRecordWithSameId))
                 throw new InvalidOperationException($"Both galleries reference the same encrypted file for '{record.Name}'.");
             items.Add(new(record, duplicate));
         }
@@ -195,18 +195,18 @@ internal sealed class CollectionImporter(GalleryLifetime lifetime, VaultSession 
 
     private static PreparedImport PrepareImport(ImportAccess access, ImportPlan plan, CollectionImportMode mode, string mediaRoot)
     {
-        var keepSource = mode == CollectionImportMode.KeepSourceData;
+        var keepsSourceData = mode == CollectionImportMode.KeepSourceData;
         var collection = plan.Snapshot.Collection with { Id = Guid.NewGuid().ToString("N") };
         var sets = plan.Snapshot.Sets.ToDictionary(set => set.Id,
             set => set with { Id = Guid.NewGuid().ToString("N"), CollectionId = collection.Id });
-        var catalog = keepSource ? new CollectionCatalog(plan.TargetCatalog.Collections.Add(collection),
+        var catalog = keepsSourceData ? new CollectionCatalog(plan.TargetCatalog.Collections.Add(collection),
             plan.TargetCatalog.Sets.AddRange(sets.Values), checked(plan.TargetCatalog.Revision + 1)) : null;
-        var tags = keepSource ? new TagCatalog(TagCatalogStore.NormalizeTagNames(
+        var tags = keepsSourceData ? new TagCatalog(TagCatalogStore.NormalizeTagNames(
             plan.TargetTags!.Names.Concat(plan.Snapshot.Records.SelectMany(TagCatalogStore.TagsOf)))) : null;
         var importedAt = DateTimeOffset.UtcNow;
         var items = plan.Items.Select(item =>
         {
-            var target = keepSource
+            var target = keepsSourceData
                 ? item.Source with { SetId = sets[item.Source.SetId!].Id, Collections = [collection.Name] }
                 : NewUnorganizedRecord(item.Source, importedAt);
             target = target with { Id = item.Duplicate?.Id ?? Guid.NewGuid().ToString("N") };

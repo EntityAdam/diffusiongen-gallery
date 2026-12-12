@@ -149,8 +149,8 @@ internal sealed class GalleryRecordEditor(
     private static HashSet<string> ValidateDuplicateKeepers(string[] groupImageIds, IReadOnlySet<string> keep)
     {
         if (keep.Count == 0) throw new InvalidOperationException("Keep at least one media item in the group.");
-        var groupIds = groupImageIds.ToHashSet(StringComparer.Ordinal);
-        var invalidKeeperIds = keep.Where(imageId => !groupIds.Contains(imageId)).ToArray();
+        var groupImageIdSet = groupImageIds.ToHashSet(StringComparer.Ordinal);
+        var invalidKeeperIds = keep.Where(imageId => !groupImageIdSet.Contains(imageId)).ToArray();
         if (invalidKeeperIds.Length > 0)
             throw new InvalidOperationException(
                 $"Kept media items [{string.Join(", ", invalidKeeperIds)}] must belong to the group. Valid media IDs: [{string.Join(", ", groupImageIds)}].");

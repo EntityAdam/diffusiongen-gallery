@@ -39,7 +39,7 @@ internal sealed class VaultSessionLockPolicy(GalleryLifetime galleryLifetime, Va
     {
         if (key is null) return;
         lock (activationGate)
-            if (!galleryLifetime.IsDisposed && explicitLockRequests == lockRequestsAtStart)
+            if (!galleryLifetime.HasStartedDisposal && explicitLockRequests == lockRequestsAtStart)
                 vaultSession.Unlock(key);
     }
 }

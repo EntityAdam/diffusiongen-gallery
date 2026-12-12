@@ -67,8 +67,8 @@ public sealed record IngestionTimingReport(
         var invariant = CultureInfo.InvariantCulture;
         stringBuilder.AppendLine("Per-file stages run on parallel workers, so stage totals can exceed wall time.");
         stringBuilder.AppendLine(invariant, $"{"Stage",-15}{"Count",8}{"Total s",10}{"Mean ms",10}{"p50 ms",10}{"p95 ms",10}{"Max ms",10}");
-        foreach (var stage in Stages)
+        foreach (var ingestionStageTiming in Stages)
             stringBuilder.AppendLine(invariant,
-                $"{stage.Stage,-15}{stage.Count,8}{stage.TotalMs / 1000,10:F2}{stage.MeanMs,10:F1}{stage.P50Ms,10:F1}{stage.P95Ms,10:F1}{stage.MaxMs,10:F1}");
+                $"{ingestionStageTiming.Stage,-15}{ingestionStageTiming.Count,8}{ingestionStageTiming.TotalMs / 1000,10:F2}{ingestionStageTiming.MeanMs,10:F1}{ingestionStageTiming.P50Ms,10:F1}{ingestionStageTiming.P95Ms,10:F1}{ingestionStageTiming.MaxMs,10:F1}");
     }
 }

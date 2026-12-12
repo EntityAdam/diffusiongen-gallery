@@ -53,7 +53,7 @@ internal sealed class VaultLocationCoordinator(
         }
     }
 
-    private void EnsureActive() => ObjectDisposedException.ThrowIf(galleryLifetime.IsDisposed, this);
+    private void EnsureActive() => ObjectDisposedException.ThrowIf(galleryLifetime.HasStartedDisposal, this);
 
     private async Task StopDriveAndDrainSessionAsync()
     {

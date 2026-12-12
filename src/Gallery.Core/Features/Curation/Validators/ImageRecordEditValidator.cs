@@ -24,16 +24,16 @@ internal static class ImageRecordEditValidator
         ValidateCollections(imageRecordEdit.Collections);
     }
 
-    private static void ValidateCollections(IEnumerable<string> collections)
+    private static void ValidateCollections(IEnumerable<string> collectionNames)
     {
-        var collectionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in collections)
+        var uniqueCollectionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in collectionNames)
         {
             if (IsInvalidCollectionName(name))
                 throw new InvalidOperationException($"Collection name '{name ?? "null"}' is invalid; collection names must have 1 to 80 characters.");
             if (name != name.Trim())
                 throw new InvalidOperationException($"Collection name '{name}' is invalid; remove leading or trailing whitespace.");
-            if (!collectionNames.Add(name))
+            if (!uniqueCollectionNames.Add(name))
                 throw new InvalidOperationException($"Collection name '{name}' is duplicated; collection names must be unique regardless of case.");
         }
     }

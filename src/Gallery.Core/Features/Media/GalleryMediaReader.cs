@@ -123,11 +123,11 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
                 {
                     Size = new Size(FitMaxDimensionPixels, FitMaxDimensionPixels), Mode = ResizeMode.Max
                 }));
-            using var preview = new MemoryStream();
-            await image.SaveAsPngAsync(preview, new PngEncoder { SkipMetadata = true });
+            using var previewStream = new MemoryStream();
+            await image.SaveAsPngAsync(previewStream, new PngEncoder { SkipMetadata = true });
             var dataUrl = PngDataUrlPrefix +
-                Convert.ToBase64String(preview.GetBuffer(), 0, (int)preview.Length);
-            CryptographicOperations.ZeroMemory(preview.GetBuffer());
+                Convert.ToBase64String(previewStream.GetBuffer(), 0, (int)previewStream.Length);
+            CryptographicOperations.ZeroMemory(previewStream.GetBuffer());
             return dataUrl;
         }
         finally { CryptographicOperations.ZeroMemory(plainImage); }
@@ -146,14 +146,14 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
             {
                 Size = new Size(FitMaxDimensionPixels, FitMaxDimensionPixels), Mode = ResizeMode.Max
             }).BackgroundColor(Color.Black));
-            using var preview = new MemoryStream();
+            using var previewStream = new MemoryStream();
             try
             {
-                await image.SaveAsJpegAsync(preview, new JpegEncoder { Quality = 85, SkipMetadata = true });
+                await image.SaveAsJpegAsync(previewStream, new JpegEncoder { Quality = 85, SkipMetadata = true });
                 return "data:image/jpeg;base64," +
-                    Convert.ToBase64String(preview.GetBuffer(), 0, (int)preview.Length);
+                    Convert.ToBase64String(previewStream.GetBuffer(), 0, (int)previewStream.Length);
             }
-            finally { CryptographicOperations.ZeroMemory(preview.GetBuffer()); }
+            finally { CryptographicOperations.ZeroMemory(previewStream.GetBuffer()); }
         }
         finally { CryptographicOperations.ZeroMemory(plainImage); }
     }

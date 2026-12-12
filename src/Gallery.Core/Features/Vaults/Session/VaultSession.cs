@@ -177,7 +177,7 @@ internal sealed class VaultSession : IDisposable
 
     private Task WaitForLeasesAsync()
     {
-        if (vaultLeaseState.ActiveLeases == 0) return Task.CompletedTask;
+        if (vaultLeaseState.ActiveLeaseCount == 0) return Task.CompletedTask;
         return (vaultLeaseState.TaskCompletionSource ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
     }
 

@@ -55,9 +55,9 @@ internal sealed class GalleryVisionWorkflow(
 
     public async Task<MediaSet?> SuggestDestinationSetAsync(string collectionId, IEnumerable<string> mediaIds)
     {
-        var generation = vaultSession.AcquireUnlockedSession();
-        var cancellationToken = generation.RevocationToken;
-        var suggestionInputs = await LoadSetSuggestionInputsAsync(generation, cancellationToken);
+        var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
+        var cancellationToken = unlockedVaultSession.RevocationToken;
+        var suggestionInputs = await LoadSetSuggestionInputsAsync(unlockedVaultSession, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var collection = RequireSuggestionCollection(suggestionInputs.Catalog, collectionId);
         var sets = FindSuggestionSets(suggestionInputs.Catalog, collectionId);
@@ -91,10 +91,10 @@ internal sealed class GalleryVisionWorkflow(
     }
 
     private async Task<(CollectionCatalog Catalog, List<ImageRecord> Records, VisionSettings Settings)> LoadSetSuggestionInputsAsync(
-        UnlockedVaultSession generation, CancellationToken cancellationToken)
+        UnlockedVaultSession unlockedVaultSession, CancellationToken cancellationToken)
     {
         // Location changes drain leases before publishing a replacement store.
-        using var keyLease = generation.Borrow();
+        using var keyLease = unlockedVaultSession.Borrow();
         var store = galleryStore;
         await store.Gate.WaitAsync(cancellationToken);
         try
@@ -142,30 +142,30 @@ internal sealed class GalleryVisionWorkflow(
         finally { checkpointSessionGate.Release(); }
     }
 
-    private async Task<VisionCheckpoint> ReadVisionCheckpointAsync(UnlockedVaultSession generation, IGalleryStore store)
+    private async Task<VisionCheckpoint> ReadVisionCheckpointAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore store)
     {
-        await store.Gate.WaitAsync(generation.RevocationToken);
+        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
-            using var keyLease = generation.Borrow();
+            using var keyLease = unlockedVaultSession.Borrow();
             return await store.ReadSettingsAsync<VisionCheckpoint>(VisionCheckpoint.SettingId, VisionCheckpoint.SettingPurpose, keyLease.Bytes) ?? new();
         }
         finally { store.Gate.Release(); }
     }
 
-    private VisionCheckpointSession CreateVisionCheckpointSession(UnlockedVaultSession generation, IGalleryStore store, VisionCheckpoint state) =>
-        new(state, generation.RevocationToken,
-            checkpoint => SaveVisionCheckpointAsync(generation, store, checkpoint),
-            (draft, checkpoint) => ApproveVisionAsync(generation, store, draft.Id, draft.Description, draft.Tags, draft.Model, draft.Analysis,
+    private VisionCheckpointSession CreateVisionCheckpointSession(UnlockedVaultSession unlockedVaultSession, IGalleryStore store, VisionCheckpoint state) =>
+        new(state, unlockedVaultSession.RevocationToken,
+            checkpoint => SaveVisionCheckpointAsync(unlockedVaultSession, store, checkpoint),
+            (draft, checkpoint) => ApproveVisionAsync(unlockedVaultSession, store, draft.Id, draft.Description, draft.Tags, draft.Model, draft.Analysis,
                 draft.TagsOnly ? VisionApprovalMode.TagsOnly : VisionApprovalMode.Full,
                 TagSources(draft.UseExistingTags, draft.SuggestNewTags), checkpoint));
 
-    private static async Task SaveVisionCheckpointAsync(UnlockedVaultSession generation, IGalleryStore store, VisionCheckpoint checkpoint)
+    private static async Task SaveVisionCheckpointAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore store, VisionCheckpoint checkpoint)
     {
-        await store.Gate.WaitAsync(generation.RevocationToken);
+        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
-            using var keyLease = generation.Borrow();
+            using var keyLease = unlockedVaultSession.Borrow();
             await store.SaveSettingsAsync(checkpoint, VisionCheckpoint.SettingId, VisionCheckpoint.SettingPurpose, keyLease.Bytes);
         }
         finally { store.Gate.Release(); }
@@ -173,10 +173,10 @@ internal sealed class GalleryVisionWorkflow(
 
     public async Task<VisionAnalysisResult> AnalyzeForDraftAsync(string id, VisionSettings settings, CancellationToken token = default)
     {
-        var generation = vaultSession.AcquireUnlockedSession();
+        var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
         var store = galleryStore;
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, generation.RevocationToken);
-        using var keyLease = generation.Borrow();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, unlockedVaultSession.RevocationToken);
+        using var keyLease = unlockedVaultSession.Borrow();
         var (source, names) = await LoadDraftAnalysisInputsAsync(id, store, keyLease.Bytes, cancellation.Token);
         cancellation.Token.ThrowIfCancellationRequested();
         var preview = await GalleryMediaReader.ReadPreviewAsync(store, source, keyLease.Bytes, ImageResolution.Fit);
@@ -236,17 +236,17 @@ internal sealed class GalleryVisionWorkflow(
     public async Task<ImageRecord> ApproveVisionAsync(string id, string description, string tags, string model,
         VisionAnalysis? analysis, bool tagsOnly = false, bool useExistingTags = true, bool suggestNewTags = true)
     {
-        var generation = vaultSession.AcquireUnlockedSession();
-        return await ApproveVisionAsync(generation, galleryStore, id, description, tags, model, analysis,
+        var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
+        return await ApproveVisionAsync(unlockedVaultSession, galleryStore, id, description, tags, model, analysis,
             tagsOnly ? VisionApprovalMode.TagsOnly : VisionApprovalMode.Full, TagSources(useExistingTags, suggestNewTags), null);
     }
 
-    private static async Task<ImageRecord> ApproveVisionAsync(UnlockedVaultSession generation, IGalleryStore store,
+    private static async Task<ImageRecord> ApproveVisionAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore store,
         string id, string description, string tags, string model, VisionAnalysis? analysis,
         VisionApprovalMode approvalMode, VisionTagSources tagSources, VisionCheckpoint? checkpoint)
     {
-        using var keyLease = generation.Borrow();
-        await store.Gate.WaitAsync(generation.RevocationToken);
+        using var keyLease = unlockedVaultSession.Borrow();
+        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
             var record = await store.ReadRecordAsync(id, keyLease.Bytes);
@@ -255,7 +255,7 @@ internal sealed class GalleryVisionWorkflow(
                 throw new InvalidOperationException("This analysis is stale. The image, vision notes or accepted analysis changed. Analyze again before approval.");
             var updated = BuildApprovedRecord(record, description, tags, model, analysis, approvalMode, tagSources, catalog.Names);
             var nextCatalog = BuildApprovedTagCatalog(catalog, updated);
-            generation.RevocationToken.ThrowIfCancellationRequested();
+            unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
             await store.CommitVisionApprovalAsync(updated, nextCatalog,
                 approvalMode == VisionApprovalMode.Full ? analysis : null, checkpoint, keyLease.Bytes);
             return updated;
@@ -287,15 +287,15 @@ internal sealed class GalleryVisionWorkflow(
 
     public async Task<VisionAnalysis?> ReadVisionAnalysisAsync(string id)
     {
-        var generation = vaultSession.AcquireUnlockedSession();
+        var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
         var store = galleryStore;
-        using var keyLease = generation.Borrow();
-        await store.Gate.WaitAsync(generation.RevocationToken);
+        using var keyLease = unlockedVaultSession.Borrow();
+        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
             var record = await store.ReadRecordAsync(id, keyLease.Bytes);
             var analysis = await store.ReadVisionAnalysisAsync(id, keyLease.Bytes);
-            generation.RevocationToken.ThrowIfCancellationRequested();
+            unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
             return analysis is not null && MatchesAcceptedAnalysis(record, analysis) ? analysis : null;
         }
         finally { store.Gate.Release(); }

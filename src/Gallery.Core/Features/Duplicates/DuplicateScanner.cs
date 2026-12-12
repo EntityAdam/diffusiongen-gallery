@@ -104,7 +104,7 @@ internal sealed class DuplicateScanner(GalleryLifetime galleryLifetime, VaultSes
     private static void DisposeHashThumbnails(
         IEnumerable<(ImageRecord ImageRecord, ImageThumbnail ImageThumbnail)> imageThumbnails)
     {
-        foreach (var imageThumbnail in imageThumbnails) imageThumbnail.ImageThumbnail.Dispose();
+        foreach (var imageRecordWithThumbnail in imageThumbnails) imageRecordWithThumbnail.ImageThumbnail.Dispose();
     }
 
     private static async Task ReadHashThumbnailsAsync(IGalleryStore galleryStore, IReadOnlyList<ImageRecord> imageRecords,

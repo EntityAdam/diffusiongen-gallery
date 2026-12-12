@@ -72,7 +72,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
 
     private async Task<SqliteConnection> OpenAsync(SqliteOpenMode sqliteOpenMode)
     {
-        var openStarted = CatalogMetrics.ConnectionDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
+        var openStarted = CatalogMetrics.ConnectionOpenDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
         var sqliteConnection = await OpenConnectionAsync(databasePath, sqliteOpenMode);
         CatalogMetrics.ConnectionOpens.Add(1);
         try
@@ -80,7 +80,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
             await ConfigureDurabilityAsync(sqliteConnection);
             if (!await HasExpectedJournalAsync(sqliteConnection))
                 await ConfigureJournalAsync(sqliteConnection);
-            if (openStarted != 0) CatalogMetrics.ConnectionDuration.Record(Stopwatch.GetElapsedTime(openStarted).TotalMilliseconds);
+            if (openStarted != 0) CatalogMetrics.ConnectionOpenDuration.Record(Stopwatch.GetElapsedTime(openStarted).TotalMilliseconds);
             var migrationStarted = CatalogMetrics.MigrationDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
             try
             {
@@ -171,7 +171,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         CancellationToken token = default, SqliteTransaction? transaction = null)
     {
         var readStarted = VaultOpenTelemetry.Start(activity);
-        var pauseStarted = activity is null ? TimeSpan.Zero : GC.GetTotalPauseDuration();
+        var initialGcPauseDuration = activity is null ? TimeSpan.Zero : GC.GetTotalPauseDuration();
         using var sqliteCommand = GalleryStoreCommandFactory.CreateReadImageRecords(sqliteConnection);
         sqliteCommand.Transaction = transaction;
         using var cancellation = token.Register(sqliteCommand.Cancel);
@@ -180,7 +180,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         if (activity is null)
             return await ReadUnmeasuredImageRecordsAsync(sqliteDataReader, key, token);
 
-        return await ReadMeasuredImageRecordsAsync(sqliteDataReader, key, activity, readStarted, pauseStarted, queryStarted, token);
+        return await ReadMeasuredImageRecordsAsync(sqliteDataReader, key, activity, readStarted, initialGcPauseDuration, queryStarted, token);
     }
 
     private static async Task<List<ImageRecord>> ReadUnmeasuredImageRecordsAsync(
@@ -191,15 +191,15 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         while (await sqliteDataReader.ReadAsync(token))
         {
             token.ThrowIfCancellationRequested();
-            var imageRecord = MapImageRecord(sqliteDataReader);
-            imageRecords.Add(DecodeRecord(imageRecord.Id, imageRecord.Record, key));
+            var imageRecordRow = MapImageRecord(sqliteDataReader);
+            imageRecords.Add(DecodeRecord(imageRecordRow.Id, imageRecordRow.Record, key));
         }
         return imageRecords;
     }
 
     private static async Task<List<ImageRecord>> ReadMeasuredImageRecordsAsync(
         SqliteDataReader sqliteDataReader, byte[] key, Activity activity, long readStarted,
-        TimeSpan pauseStarted, long queryStarted, CancellationToken token)
+        TimeSpan initialGcPauseDuration, long queryStarted, CancellationToken token)
     {
         var imageRecords = new List<ImageRecord>();
         double decryptMs = 0, deserializeMs = 0, materializeMs = 0;
@@ -213,10 +213,10 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
             queryMs += Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
             if (!hasRow) break;
             var materializeStarted = Stopwatch.GetTimestamp();
-            var imageRecord = MapImageRecord(sqliteDataReader);
+            var imageRecordRow = MapImageRecord(sqliteDataReader);
             materializeMs += Stopwatch.GetElapsedTime(materializeStarted).TotalMilliseconds;
-            recordBytes += imageRecord.Record.Length;
-            imageRecords.Add(DecodeMeasuredRecord(imageRecord.Id, imageRecord.Record, key, ref decryptMs, ref deserializeMs));
+            recordBytes += imageRecordRow.Record.Length;
+            imageRecords.Add(DecodeMeasuredRecord(imageRecordRow.Id, imageRecordRow.Record, key, ref decryptMs, ref deserializeMs));
         }
         var residualMs = Math.Max(0, VaultOpenTelemetry.Elapsed(readStarted) - decryptMs - deserializeMs);
         activity.SetTag("gallery.load.record_count", imageRecords.Count);
@@ -228,7 +228,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         activity.SetTag("gallery.load.query_step_ms", queryMs);
         activity.SetTag("gallery.load.blob_materialize_ms", materializeMs);
         activity.SetTag("gallery.load.other_loop_ms", Math.Max(0, residualMs - queryMs - materializeMs));
-        activity.SetTag("gallery.load.gc_pause_ms", (GC.GetTotalPauseDuration() - pauseStarted).TotalMilliseconds);
+        activity.SetTag("gallery.load.gc_pause_ms", (GC.GetTotalPauseDuration() - initialGcPauseDuration).TotalMilliseconds);
         return imageRecords;
     }
 
@@ -262,12 +262,12 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
     private async Task<SqliteConnection> OpenThumbnailConnectionAsync()
     {
         if (!File.Exists(databasePath)) return await OpenAsync();
-        var started = CatalogMetrics.ConnectionDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
+        var started = CatalogMetrics.ConnectionOpenDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
         var connection = await OpenConnectionAsync(databasePath, SqliteOpenMode.ReadOnly);
         try
         {
             CatalogMetrics.ConnectionOpens.Add(1);
-            if (started != 0) CatalogMetrics.ConnectionDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (started != 0) CatalogMetrics.ConnectionOpenDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             if (await HasExpectedJournalAsync(connection) && !GalleryDatabase.IsUpgradeRequired(connection))
                 return connection;
         }
@@ -282,7 +282,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
 
     private async Task<ImageThumbnail> ReadThumbnailAsync(string id, byte[] key, Func<Task<SqliteConnection>> open)
     {
-        var started = CatalogMetrics.ThumbnailDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
+        var started = CatalogMetrics.ThumbnailReadDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
         try
         {
             await using var sqliteConnection = await open();
@@ -293,7 +293,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         }
         finally
         {
-            if (started != 0) CatalogMetrics.ThumbnailDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (started != 0) CatalogMetrics.ThumbnailReadDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
 
@@ -425,13 +425,13 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         CancellationToken token)
     {
         string id;
-        byte[] record;
-        foreach (var imageRecord in recordsMissingFingerprints)
+        byte[] encryptedRecord;
+        foreach (var imageRecordRow in recordsMissingFingerprints)
         {
-            id = imageRecord.Id;
-            record = imageRecord.Record;
+            id = imageRecordRow.Id;
+            encryptedRecord = imageRecordRow.Record;
             using var sqliteCommand = GalleryStoreCommandFactory.CreateUpdateFingerprint(
-                sqliteConnection, sqliteTransaction, id, EncodeContentFingerprint(key, DecodeRecord(id, record, key).Sha256));
+                sqliteConnection, sqliteTransaction, id, EncodeContentFingerprint(key, DecodeRecord(id, encryptedRecord, key).Sha256));
             await sqliteCommand.ExecuteNonQueryAsync(token);
         }
     }

@@ -27,7 +27,7 @@ internal sealed class GalleryLifetime(
     internal SemaphoreSlim Gate { get; } = new(1, 1);
     internal GalleryLocation Current => Volatile.Read(ref publishedLocation);
     internal VaultHistory? History => Volatile.Read(ref history);
-    internal bool IsDisposed => Volatile.Read(ref disposalStarted) != 0;
+    internal bool HasStartedDisposal => Volatile.Read(ref disposalStarted) != 0;
 
     internal void InitializeHistory(VaultHistory value)
     {
@@ -44,13 +44,13 @@ internal sealed class GalleryLifetime(
 
     internal void EnsureCheckout()
     {
-        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        ObjectDisposedException.ThrowIf(HasStartedDisposal, this);
         var location = Current;
         if (location.Checkout is not null) return;
         var acquiredCheckout = (acquireCheckout ?? VaultCheckout.Acquire)(location.VaultStore.Root);
         lock (publicationGate)
         {
-            if (!IsDisposed)
+            if (!HasStartedDisposal)
             {
                 Volatile.Write(ref publishedLocation, location with { Checkout = acquiredCheckout });
                 return;
@@ -71,7 +71,7 @@ internal sealed class GalleryLifetime(
     {
         lock (publicationGate)
         {
-            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            ObjectDisposedException.ThrowIf(HasStartedDisposal, this);
             var retiredLocation = Interlocked.Exchange(ref publishedLocation, new(nextGalleryStore, nextVaultStore, nextCheckout));
             return retiredLocation.Checkout;
         }

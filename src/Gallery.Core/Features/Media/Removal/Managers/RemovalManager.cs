@@ -32,13 +32,13 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
         ArgumentNullException.ThrowIfNull(removalItems);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
         if (removalItems.Count == 0) throw new InvalidOperationException("Select marked media items to remove.");
-        var orderedRemovalItems = removalItems.DistinctBy(removalItem => removalItem.Id).ToArray();
+        var distinctRemovalItems = removalItems.DistinctBy(removalItem => removalItem.Id).ToArray();
         var store = galleryLifetime.Current.GalleryStore;
         var failures = new List<Exception>();
-        var receipts = new List<RemovalResult>(orderedRemovalItems.Length);
+        var receipts = new List<RemovalResult>(distinctRemovalItems.Length);
         var queueStartFailure = await RunWithRemovalGateAsync(store, async () =>
         {
-            foreach (var removalItem in orderedRemovalItems)
+            foreach (var removalItem in distinctRemovalItems)
             {
                 try
                 {

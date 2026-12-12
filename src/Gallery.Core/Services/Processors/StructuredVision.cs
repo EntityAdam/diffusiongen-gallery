@@ -160,17 +160,17 @@ public static class StructuredVision
         var safeRelations = ImmutableArray.CreateBuilder<VisionRelation>();
         foreach (var relation in relations.EnumerateArray())
         {
-            var subject = Text(relation, "subjectId");
+            var subjectId = Text(relation, "subjectId");
             var predicate = Text(relation, "predicate");
-            var target = Text(relation, "objectId");
-            if (IsSearchableRelation(subject, predicate, target, entityIds)) safeRelations.Add(new(subject, predicate, target));
+            var objectId = Text(relation, "objectId");
+            if (IsSearchableRelation(subjectId, predicate, objectId, entityIds)) safeRelations.Add(new(subjectId, predicate, objectId));
             else AddWarning(warnings, "A relationship has missing, duplicate or unresolved entity/sub-part references and was excluded from search.");
         }
         return safeRelations.ToImmutable();
     }
 
-    private static bool IsSearchableRelation(string subject, string predicate, string target, HashSet<string> entityIds) =>
-        entityIds.Contains(subject) && entityIds.Contains(target) && predicate.Length > 0;
+    private static bool IsSearchableRelation(string subjectId, string predicate, string objectId, HashSet<string> entityIds) =>
+        entityIds.Contains(subjectId) && entityIds.Contains(objectId) && predicate.Length > 0;
 
     private static VisionAnalysisResult CreateAnalysisResult(string json, string description, IEnumerable<string> tags,
         ImmutableArray<VisionEntity> entities, ImmutableArray<VisionRelation> relationships, List<string> warnings)

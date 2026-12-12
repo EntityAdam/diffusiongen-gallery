@@ -101,7 +101,7 @@ internal static class ComfyApiPromptParser
     {
         private static readonly string[] TextKeys = ["text", "text_g", "t5xxl", "prompt", "positive_prompt", "string", "value", "text_l", "clip_l"];
         private static readonly string[] ConditioningKeys = ["conditioning", "conditioning_1", "conditioning_to", "conditioning_from", "conditioning_2", "cond", "base"];
-        private static readonly HashSet<string> NonTextLinks = ["clip", "model", "vae", "image", "images", "control_net", "latent", "latent_image", "mask", "pixels", "samples", "style_model", "clip_vision_output", "upscale_model"];
+        private static readonly HashSet<string> NonTextLinkKeys = ["clip", "model", "vae", "image", "images", "control_net", "latent", "latent_image", "mask", "pixels", "samples", "style_model", "clip_vision_output", "upscale_model"];
 
         public static Node? TryGet(JsonObject nodesById, string id) =>
             nodesById[id] is JsonObject node && node["inputs"] is JsonObject inputs
@@ -123,8 +123,8 @@ internal static class ComfyApiPromptParser
             nodesById.Select(pair => TryGet(nodesById, pair.Key)).OfType<Node>();
 
         public static Node? Linked(JsonObject nodesById, JsonNode? jsonNode) =>
-            jsonNode is JsonArray link && link.Count == 2 && link[0] is JsonValue target
-                ? TryGet(nodesById, target.TryGetValue<string>(out var id) ? id : target.ToJsonString()) : null;
+            jsonNode is JsonArray link && link.Count == 2 && link[0] is JsonValue targetNodeIdValue
+                ? TryGet(nodesById, targetNodeIdValue.TryGetValue<string>(out var id) ? id : targetNodeIdValue.ToJsonString()) : null;
 
         public static Node? FindSampler(JsonObject nodesById) => SelectPreferredSampler(Nodes(nodesById).Where(IsSamplerCandidate).ToList());
 
@@ -136,8 +136,8 @@ internal static class ComfyApiPromptParser
         private static Node? SelectPreferredSampler(IReadOnlyList<Node> samplers)
         {
             return samplers.FirstOrDefault(node => node.ClassType is "KSampler" or "KSamplerAdvanced")
-                ?? samplers.FirstOrDefault(node => node.InputValuesByName.TryGetValue("guider", out var guider)
-                    && guider.ValueKind == JsonValueKind.Array)
+                ?? samplers.FirstOrDefault(node => node.InputValuesByName.TryGetValue("guider", out var guiderInput)
+                    && guiderInput.ValueKind == JsonValueKind.Array)
                 ?? samplers.FirstOrDefault(node => node.InputValuesByName.ContainsKey("positive") && node.InputValuesByName.ContainsKey("steps"))
                 ?? samplers.FirstOrDefault(node => node.InputValuesByName.ContainsKey("positive"))
                 ?? samplers.FirstOrDefault();
@@ -211,7 +211,7 @@ internal static class ComfyApiPromptParser
         private static bool IsFallbackTextLink(string key, JsonElement input, string role)
         {
             var opposite = role == "positive" ? "negative" : "positive";
-            return input.ValueKind == JsonValueKind.Array && key != opposite && !NonTextLinks.Contains(key)
+            return input.ValueKind == JsonValueKind.Array && key != opposite && !NonTextLinkKeys.Contains(key)
                 && !ConditioningKeys.Contains(key) && key != role;
         }
 

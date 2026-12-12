@@ -34,12 +34,12 @@ internal sealed partial class GalleryStore
         transaction.Commit();
     }
 
-    public async Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
-        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key)
+    public async Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tagCatalog, CollectionImportReceipt receipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMediaCatalogEntries, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key)
     {
         await using var connection = await OpenAsync();
         using var transaction = connection.BeginTransaction();
-        await foreach (var entry in newMedia)
+        await foreach (var entry in newMediaCatalogEntries)
             await InsertImportCatalogEntryAsync(connection, transaction, entry, key);
         await foreach (var edit in edits)
         {
@@ -59,8 +59,8 @@ internal sealed partial class GalleryStore
         if (catalog is not null)
             await SaveCatalogSettingAsync(connection, transaction, CollectionCatalog.SettingId,
                 EncodeSetting(catalog, CollectionCatalog.SettingPurpose, key));
-        if (tags is not null)
-            await SaveCatalogSettingAsync(connection, transaction, TagCatalog.SettingId, EncodeSetting(tags, TagCatalog.SettingPurpose, key));
+        if (tagCatalog is not null)
+            await SaveCatalogSettingAsync(connection, transaction, TagCatalog.SettingId, EncodeSetting(tagCatalog, TagCatalog.SettingPurpose, key));
         await SaveCatalogSettingAsync(connection, transaction, CollectionImportReceipt.SettingId,
             EncodeSetting(receipt, CollectionImportReceipt.Purpose, key));
         transaction.Commit();

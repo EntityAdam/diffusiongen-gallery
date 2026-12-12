@@ -186,7 +186,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
                 var started = Stopwatch.GetTimestamp();
                 await connection.OpenAsync();
                 CatalogMetrics.ConnectionOpens.Add(1);
-                CatalogMetrics.ConnectionDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                CatalogMetrics.ConnectionOpenDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 await NonQueryAsync(connection, "PRAGMA foreign_keys=ON");
                 await NonQueryAsync(connection, "PRAGMA temp_store=MEMORY");
                 await NonQueryAsync(connection, "PRAGMA synchronous=FULL");
@@ -211,7 +211,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         {
             var wal = new FileInfo(databasePath + "-wal");
             var bytes = wal.Exists ? wal.Length : 0;
-            CatalogMetrics.WalBytes.Record(bytes);
+            CatalogMetrics.WalSizeHistogram.Record(bytes);
             // The threshold can be exceeded by one complete transaction. Never checkpoint inside a
             // transaction or loop waiting for readers. Publication uses a mandatory checkpoint instead.
             if (bytes >= walCheckpointBytes) await CheckpointAsync(connection);

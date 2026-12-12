@@ -15,15 +15,15 @@ public sealed class SessionLeaseOwnershipTests
         var generation = new UnlockedVaultSession(Enumerable.Repeat((byte)7, 32).ToArray(), state);
         using var lease = generation.Borrow(LeaseActivityPolicy.PreserveInactivityDeadline);
         Assert.Equal(lastActivity, state.LastAccessUtc);
-        Assert.Equal(1, state.ActiveLeases);
+        Assert.Equal(1, state.ActiveLeaseCount);
         generation.Revoke();
         Assert.Throws<VaultLockedException>(() => generation.Borrow(LeaseActivityPolicy.PreserveInactivityDeadline));
-        Assert.Equal(1, state.ActiveLeases);
+        Assert.Equal(1, state.ActiveLeaseCount);
         Assert.Equal(Enumerable.Repeat((byte)7, 32), lease.Bytes);
         var buffer = lease.Bytes;
         lease.Dispose();
         Assert.Equal(new byte[32], buffer);
-        Assert.Equal(0, state.ActiveLeases);
+        Assert.Equal(0, state.ActiveLeaseCount);
     }
 
     [Fact]
@@ -98,11 +98,11 @@ public sealed class SessionLeaseOwnershipTests
         Assert.True(generation.IsRevoked);
         Assert.True(generation.HasPendingTimeoutNotification);
         Assert.True(generation.RevocationToken.IsCancellationRequested);
-        Assert.Equal(1, state.ActiveLeases);
+        Assert.Equal(1, state.ActiveLeaseCount);
         Assert.Equal(Enumerable.Repeat((byte)3, 32), buffer);
         lease.Dispose();
         Assert.Equal(new byte[32], buffer);
-        Assert.Equal(0, state.ActiveLeases);
+        Assert.Equal(0, state.ActiveLeaseCount);
     }
 
     [Fact]

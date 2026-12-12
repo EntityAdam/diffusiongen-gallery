@@ -32,10 +32,10 @@ internal static class PerceptualImageHasher
     private static ulong ComputeDifferenceHash(Image<L8> image)
     {
         ulong hash = 0;
-        var bit = 0;
+        var bitIndex = 0;
         for (var y = 0; y < DifferenceHashDimension; y++)
-            for (var x = 0; x < DifferenceHashDimension; x++, bit++)
-                if (image[x, y].PackedValue > image[x + 1, y].PackedValue) hash |= 1UL << bit;
+            for (var x = 0; x < DifferenceHashDimension; x++, bitIndex++)
+                if (image[x, y].PackedValue > image[x + 1, y].PackedValue) hash |= 1UL << bitIndex;
         return hash;
     }
 

@@ -5,7 +5,7 @@ using Gallery.Core.Services;
 
 namespace Gallery.Core.Features.Backups;
 
-internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocations, HttpClient? httpClient) : IGalleryRestore
+internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocationCoordinator, HttpClient? httpClient) : IGalleryRestore
 {
     private const string LocalSourceType = "local";
     private const string AzureSourceType = "azure";
@@ -43,7 +43,7 @@ internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocations, Ht
         string credential, bool useRecovery = false, string? name = null)
     {
         var target = CreateRestoreTarget(sourceType, localDirectory, azureContainer, azurePrefix, connectionString);
-        await vaultLocations.RestoreVaultFromTargetAsync(target, latestBackupName, destinationDirectory, credential,
+        await vaultLocationCoordinator.RestoreVaultFromTargetAsync(target, latestBackupName, destinationDirectory, credential,
             useRecovery ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase,
             name, sourceType == LocalSourceType ? localDirectory : null);
     }
@@ -51,6 +51,6 @@ internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocations, Ht
     public Task RestoreGalleryFromSasAsync(
         string sasUrl, string latestBackupName, string destinationDirectory,
         string credential, bool useRecovery = false, string? name = null, string azurePrefix = "") =>
-        vaultLocations.RestoreVaultFromTargetAsync(CreateSasRestoreTarget(sasUrl, azurePrefix), latestBackupName, destinationDirectory,
+        vaultLocationCoordinator.RestoreVaultFromTargetAsync(CreateSasRestoreTarget(sasUrl, azurePrefix), latestBackupName, destinationDirectory,
             credential, useRecovery ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase, name, sourceDirectory: null);
 }

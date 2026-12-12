@@ -46,9 +46,9 @@ internal sealed class DedicatedThreadGalleryStore(IGalleryStore inner, DatabaseT
     public Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key) =>
         scheduler.RunAsync(() => inner.CommitCollectionRemovalAsync(remainingCatalog, removedIds, deletions, key));
-    public Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tags, CollectionImportReceipt receipt,
-        IAsyncEnumerable<ImportCatalogEntry> newMedia, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key) =>
-        scheduler.RunAsync(() => inner.CommitCollectionImportAsync(catalog, tags, receipt, newMedia, edits, key));
+    public Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tagCatalog, CollectionImportReceipt receipt,
+        IAsyncEnumerable<ImportCatalogEntry> newMediaCatalogEntries, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key) =>
+        scheduler.RunAsync(() => inner.CommitCollectionImportAsync(catalog, tagCatalog, receipt, newMediaCatalogEntries, edits, key));
     public Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> records, TagCatalog catalog, IReadOnlyList<SavedView>? views,
         byte[] key) => scheduler.RunAsync(() => inner.CommitTagCatalogAsync(records, catalog, views, key));
     public Task<VisionAnalysis?> ReadVisionAnalysisAsync(string id, byte[] key) =>

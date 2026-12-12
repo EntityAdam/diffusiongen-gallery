@@ -19,13 +19,13 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
     {
         VaultManager.ValidateCredentialConfirmation(passphrase, confirmation);
         VaultManager.ValidatePassphrase(passphrase);
-        var generation = vaultSession.AcquireUnlockedSession();
-        using var key = generation.Borrow();
+        var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
+        using var key = unlockedVaultSession.Borrow();
         var location = galleryLifetime.Current;
         var store = location.GalleryStore;
         var previousDriveFailure = driveQueue.CaptureFailure();
         CollectionSplitResult result;
-        await store.Gate.WaitAsync(generation.RevocationToken);
+        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
             var mediaRoot = await GallerySettings.ReadMediaDirectoryAsync(location, key.Bytes);
@@ -43,7 +43,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
                 DriveOperationProcessor.Create(DriveOperationKind.DeleteFile, record.StoredPath, record.Id, key.Bytes)).ToArray();
 
             var published = await CreateDestinationAsync(destination, passphrase, new([collection], [.. sets]), records,
-                store, location.VaultStore.CatalogBackend, key.Bytes, generation, progress);
+                store, location.VaultStore.CatalogBackend, key.Bytes, unlockedVaultSession, progress);
             // Publication must precede source mutation. After publication always return the new credentials.
             try
             {
@@ -85,10 +85,10 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
 
     private async Task<(string Recovery, byte[] Header)> CreateDestinationAsync(string destination, string passphrase, CollectionCatalog catalog,
         ImageRecord[] records, IGalleryStore source, CatalogBackend backend, byte[] sourceKey,
-        UnlockedVaultSession generation, IProgress<CollectionSplitProgress>? progress)
+        UnlockedVaultSession unlockedVaultSession, IProgress<CollectionSplitProgress>? progress)
     {
         var staging = Path.Combine(Path.GetDirectoryName(destination)!, ".gallery-split-" + Guid.NewGuid().ToString("N"));
-        generation.RevocationToken.ThrowIfCancellationRequested();
+        unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
         byte[]? destinationKey = null;
         try
         {
@@ -107,7 +107,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
                 {
                     // Copying media counts as activity while preserving the ability to lock or close.
                     vaultSession.RecordActivity();
-                    generation.RevocationToken.ThrowIfCancellationRequested();
+                    unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
                     await CopyMediaAsync(source, target, records[index], staging, destination, tags, sourceKey, destinationKey);
                     if ((index + 1) % 25 == 0 || index + 1 == records.Length)
                         progress?.Report(new(index + 1, records.Length));
@@ -115,7 +115,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
                 await target.PrepareForPublicationAsync(destinationKey);
             }
             var header = File.ReadAllBytes(Path.Combine(staging, VaultStore.HeaderFileName));
-            generation.RevocationToken.ThrowIfCancellationRequested();
+            unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
             Directory.Move(staging, destination);
             return (created.Recovery, header);
         }

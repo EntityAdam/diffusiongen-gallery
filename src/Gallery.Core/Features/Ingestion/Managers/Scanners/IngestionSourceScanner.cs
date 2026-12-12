@@ -65,13 +65,13 @@ internal static class IngestionSourceScanner
     public static IngestionSpaceEstimate MeasureSpace(
         IngestionScan scan, ImmutableArray<IngestionScanFile> files)
     {
-        var mediaDrive = ReadIngestionDiskSpace(scan.MediaRoot);
-        var catalogDrive = ReadIngestionDiskSpace(scan.CatalogRoot);
-        var mediaAvailable = mediaDrive.AvailableBytes;
-        var catalogAvailable = mediaDrive.Name == catalogDrive.Name
-            ? mediaAvailable : catalogDrive.AvailableBytes;
+        var mediaDiskSpace = ReadIngestionDiskSpace(scan.MediaRoot);
+        var catalogDiskSpace = ReadIngestionDiskSpace(scan.CatalogRoot);
+        var mediaAvailable = mediaDiskSpace.AvailableBytes;
+        var catalogAvailable = mediaDiskSpace.Name == catalogDiskSpace.Name
+            ? mediaAvailable : catalogDiskSpace.AvailableBytes;
         return CalculateIngestionSpace(files.Length, files.Sum(file => file.Bytes),
-            mediaAvailable, catalogAvailable, mediaDrive.Name == catalogDrive.Name);
+            mediaAvailable, catalogAvailable, mediaDiskSpace.Name == catalogDiskSpace.Name);
     }
 
     internal static IngestionSpaceEstimate CalculateIngestionSpace(

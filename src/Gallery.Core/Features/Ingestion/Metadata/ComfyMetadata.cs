@@ -60,8 +60,8 @@ internal static partial class ComfyMetadata
         foreach (var line in exifEntries.Select(ReadString))
         {
             // Stored as "Tag: value"; ComfyUI writes values such as "Workflow: {...}" or "Prompt: {...}".
-            var separator = line.IndexOf(": ", StringComparison.Ordinal);
-            if (separator > 0) yield return (line[..separator], line[(separator + 2)..]);
+            var separatorIndex = line.IndexOf(": ", StringComparison.Ordinal);
+            if (separatorIndex > 0) yield return (line[..separatorIndex], line[(separatorIndex + 2)..]);
         }
     }
 

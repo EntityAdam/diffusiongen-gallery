@@ -36,20 +36,20 @@ internal sealed partial class VisionService
     private static bool IsSuggestionOutsideCollection(string id, IReadOnlyList<MediaSet> sets) =>
         id.Length > 0 && !sets.Any(set => set.Id == id);
 
-    private async Task<JsonDocument> CompleteTextAsync(string model, int requestTimeoutSeconds, string system, string prompt,
+    private async Task<JsonDocument> CompleteTextAsync(string model, int requestTimeoutSeconds, string systemPrompt, string prompt,
         CancellationToken cancellationToken)
     {
-        using var httpRequestMessage = CreateTextCompletionRequest(model, requestTimeoutSeconds, system, prompt);
+        using var httpRequestMessage = CreateTextCompletionRequest(model, requestTimeoutSeconds, systemPrompt, prompt);
         return await SendAndReadCompletionAsync(httpRequestMessage, requestTimeoutSeconds, cancellationToken);
     }
 
-    private HttpRequestMessage CreateTextCompletionRequest(string model, int requestTimeoutSeconds, string system, string prompt)
+    private HttpRequestMessage CreateTextCompletionRequest(string model, int requestTimeoutSeconds, string systemPrompt, string prompt)
     {
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, new Uri(ValidateRequest(model, requestTimeoutSeconds), "chat/completions"));
         httpRequestMessage.Content = JsonContent.Create(new
         {
             model, temperature = settings.TextTemperature, max_tokens = settings.TextMaxTokens,
-            messages = new[] { new { role = "system", content = system }, new { role = "user", content = prompt } }
+            messages = new[] { new { role = "system", content = systemPrompt }, new { role = "user", content = prompt } }
         });
         return httpRequestMessage;
     }

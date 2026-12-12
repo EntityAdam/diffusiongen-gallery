@@ -23,8 +23,8 @@ internal static class FolderImportProgress
         new(CreateSnapshot(total));
 
     public static FolderImportProgressSnapshot CurrentSnapshot(
-        StrongBox<FolderImportProgressSnapshot> progressSnapshot) =>
-        progressSnapshot.Value ?? throw new InvalidOperationException("Folder import progress state is unavailable.");
+        StrongBox<FolderImportProgressSnapshot> strongBox) =>
+        strongBox.Value ?? throw new InvalidOperationException("Folder import progress state is unavailable.");
 
     public static FolderImportProgressSnapshot RecordCompletion(
         FolderImportProgressSnapshot snapshot, bool fileImportWasCommitted, bool fileWasSkipped, bool fileImportFailed) =>
@@ -37,7 +37,7 @@ internal static class FolderImportProgress
         };
 
     public static async Task ReportAsync(
-        SemaphoreSlim progressGate, StrongBox<FolderImportProgressSnapshot> progressSnapshot,
+        SemaphoreSlim progressGate, StrongBox<FolderImportProgressSnapshot> strongBox,
         Action<string>? reportFile, Func<ImportProgress, Task>? reportProgress,
         string status, ProgressReportMode reportMode, string? name, string vaultRoot, IngestionTimings? timings)
     {
@@ -45,8 +45,8 @@ internal static class FolderImportProgress
         await progressGate.WaitAsync();
         try
         {
-            progressSnapshot.Value = await ReportSnapshotAsync(
-                CurrentSnapshot(progressSnapshot), reportFile, reportProgress, status, reportMode, name, vaultRoot);
+            strongBox.Value = await ReportSnapshotAsync(
+                CurrentSnapshot(strongBox), reportFile, reportProgress, status, reportMode, name, vaultRoot);
         }
         finally
         {
@@ -56,14 +56,14 @@ internal static class FolderImportProgress
     }
 
     public static async Task RecordCompletionAsync(
-        SemaphoreSlim progressGate, StrongBox<FolderImportProgressSnapshot> progressSnapshot,
+        SemaphoreSlim progressGate, StrongBox<FolderImportProgressSnapshot> strongBox,
         bool fileImportWasCommitted, bool fileWasSkipped, bool fileImportFailed)
     {
         await progressGate.WaitAsync();
         try
         {
-            progressSnapshot.Value = RecordCompletion(
-                CurrentSnapshot(progressSnapshot), fileImportWasCommitted, fileWasSkipped, fileImportFailed);
+            strongBox.Value = RecordCompletion(
+                CurrentSnapshot(strongBox), fileImportWasCommitted, fileWasSkipped, fileImportFailed);
         }
         finally { progressGate.Release(); }
     }
