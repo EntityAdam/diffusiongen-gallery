@@ -6,57 +6,57 @@ namespace Gallery.Core.Infrastructure.Persistence.Turso;
 
 internal sealed partial class TursoGalleryStore
 {
-    public Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> records, CollectionCatalog catalog,
+    public Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> imageRecords, CollectionCatalog collectionCatalog,
         IReadOnlyList<SavedView>? views, byte[] key) =>
-        ExecuteAsync(key, connection => CommitCollectionCatalogAsync(connection, records, catalog, views));
+        ExecuteAsync(key, connection => CommitCollectionCatalogAsync(connection, imageRecords, collectionCatalog, views));
 
-    public Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+    public Task CommitCollectionRemovalAsync(CollectionCatalog collectionCatalog, IReadOnlyList<string> removedImageIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key) => ExecuteAsync(key, async connection =>
     {
         using var transaction = connection.BeginTransaction();
-        foreach (var id in removedIds)
+        foreach (var id in removedImageIds)
             await DeleteImageAsync(connection, transaction, id);
         await EnqueueAsync(connection, transaction, deletions);
-        await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, remainingCatalog);
+        await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, collectionCatalog);
         transaction.Commit();
     });
 
-    public Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tagCatalog, CollectionImportReceipt receipt,
+    public Task CommitCollectionImportAsync(CollectionCatalog? collectionCatalog, TagCatalog? tagCatalog, CollectionImportReceipt collectionImportReceipt,
         IAsyncEnumerable<ImportCatalogEntry> newMediaCatalogEntries, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key) =>
         ExecuteAsync(key, async connection =>
         {
             using var transaction = connection.BeginTransaction();
-            await foreach (var entry in newMediaCatalogEntries)
-                await WriteImportEntryAsync(connection, transaction, entry, key);
-            await foreach (var edit in edits)
+            await foreach (var importCatalogEntry in newMediaCatalogEntries)
+                await WriteImportEntryAsync(connection, transaction, importCatalogEntry, key);
+            await foreach (var collectionImportEdit in edits)
             {
-                if (edit.Existing) await WriteRecordAsync(connection, transaction, edit.Record, RecordWriteMode.Update);
-                if (edit.Analysis is { } analysis)
-                    await UpsertVisionAnalysisAsync(connection, transaction, edit.Record.Id, analysis);
-                else if (edit.Existing)
-                    await NonQueryAsync(connection, "DELETE FROM vision_analysis WHERE image_id=$id", transaction, ("$id", edit.Record.Id));
+                if (collectionImportEdit.Existing) await WriteRecordAsync(connection, transaction, collectionImportEdit.ImageRecord, RecordWriteMode.Update);
+                if (collectionImportEdit.VisionAnalysis is { } analysis)
+                    await UpsertVisionAnalysisAsync(connection, transaction, collectionImportEdit.ImageRecord.Id, analysis);
+                else if (collectionImportEdit.Existing)
+                    await NonQueryAsync(connection, "DELETE FROM vision_analysis WHERE image_id=$id", transaction, ("$id", collectionImportEdit.ImageRecord.Id));
             }
-            if (catalog is not null) await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, catalog);
+            if (collectionCatalog is not null) await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, collectionCatalog);
             if (tagCatalog is not null) await UpsertSettingAsync(connection, transaction, TagCatalog.SettingId, tagCatalog);
-            await UpsertSettingAsync(connection, transaction, CollectionImportReceipt.SettingId, receipt);
+            await UpsertSettingAsync(connection, transaction, CollectionImportReceipt.SettingId, collectionImportReceipt);
             transaction.Commit();
         });
 
-    private static async Task CommitCollectionCatalogAsync(DbConnection connection, IReadOnlyList<ImageRecord> records,
-        CollectionCatalog catalog, IReadOnlyList<SavedView>? views)
+    private static async Task CommitCollectionCatalogAsync(DbConnection dbConnection, IReadOnlyList<ImageRecord> imageRecords,
+        CollectionCatalog collectionCatalog, IReadOnlyList<SavedView>? views)
     {
-        using var transaction = connection.BeginTransaction();
-        await UpdateCollectionRecordsAsync(connection, transaction, records);
-        await UpsertSettingAsync(connection, transaction, CollectionCatalog.SettingId, catalog);
+        using var dbTransaction = dbConnection.BeginTransaction();
+        await UpdateCollectionRecordsAsync(dbConnection, dbTransaction, imageRecords);
+        await UpsertSettingAsync(dbConnection, dbTransaction, CollectionCatalog.SettingId, collectionCatalog);
         if (views is not null)
-            await UpsertSettingAsync(connection, transaction, SavedViewsSettingId, views);
-        transaction.Commit();
+            await UpsertSettingAsync(dbConnection, dbTransaction, SavedViewsSettingId, views);
+        dbTransaction.Commit();
     }
 
-    private static async Task UpdateCollectionRecordsAsync(DbConnection connection, DbTransaction transaction,
-        IReadOnlyList<ImageRecord> records)
+    private static async Task UpdateCollectionRecordsAsync(DbConnection dbConnection, DbTransaction dbTransaction,
+        IReadOnlyList<ImageRecord> imageRecords)
     {
-        foreach (var record in records)
-            await WriteRecordAsync(connection, transaction, record, RecordWriteMode.Update);
+        foreach (var imageRecord in imageRecords)
+            await WriteRecordAsync(dbConnection, dbTransaction, imageRecord, RecordWriteMode.Update);
     }
 }

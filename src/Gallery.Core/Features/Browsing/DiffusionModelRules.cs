@@ -5,12 +5,12 @@ namespace Gallery.Core.Features.Browsing;
 
 internal static class DiffusionModelRules
 {
-    public static List<DiffusionModelGroup> GroupByDiffusionModel(IEnumerable<ImageRecord> records)
+    public static List<DiffusionModelGroup> GroupByDiffusionModel(IEnumerable<ImageRecord> imageRecords)
     {
         Dictionary<string, List<ImageRecord>> imagesByModel;
         List<string> orderedModels;
         List<ImageRecord> imagesWithoutModel;
-        (imagesByModel, orderedModels, imagesWithoutModel) = CollectModelBuckets(records);
+        (imagesByModel, orderedModels, imagesWithoutModel) = CollectModelBuckets(imageRecords);
         var diffusionModelGroups = OrderModelGroups(imagesByModel, orderedModels);
         if (imagesWithoutModel.Count > 0)
             diffusionModelGroups.Add(new("", imagesWithoutModel.ToImmutableArray()));

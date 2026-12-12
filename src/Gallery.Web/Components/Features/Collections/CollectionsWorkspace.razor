@@ -289,7 +289,7 @@
             if (notice.Length > 0) Toasts.Show(notice, "", SonnerToastVariant.Default, 4000);
         }
     }
-    private async Task ApplyAsync(CollectionMutation result, string message) { Catalog = result.Catalog;OrganizationHistory.Record(result.Undo);notice = message;await RefreshParentAsync(); }
+    private async Task ApplyAsync(CollectionMutation result, string message) { Catalog = result.UpdatedCatalog;OrganizationHistory.Record(result.UndoState);notice = message;await RefreshParentAsync(); }
     private Task RefreshAsync() => RunAsync(async () => { thumbnailFailures.Clear(); await RefreshParentAsync(); });
     private Task RemoveFromSetAsync() => RunAsync(async () => { await ApplyAsync(await GalleryCollections.MoveMediaToSetAsync(SelectedMedia.Select(image => image.Id), null), "Media moved to Unorganized.");selection.Clear(); });
     private Task ReorderSet(string id, int offset) => RunAsync(async () => await ApplyAsync(await GalleryCollections.ReorderSetAsync(id, offset), "Set order updated."));
@@ -308,10 +308,10 @@
     private async Task EndChooseMedia() { if (ControlsDisabled) return; choosingMedia = false;sort = "sequence";await ResetPageAsync(); }
     private void OpenDestination() { if (ControlsDisabled) return; if (selection.Count > 0) destination = true; }
     private async Task CloseDestinationAsync() { destination = false;await RefreshParentAsync(); }
-    private async Task MovedAsync(CollectionMutation result) { destination = false;var targetId = result.Undo.AfterMediaPlacements.FirstOrDefault()?.SetId;
-        var target = result.Catalog.Sets.FirstOrDefault(item => item.Id == targetId);
-        var path = target is null ? "Unorganized" : $"{result.Catalog.Collections.First(item => item.Id == target.CollectionId).Name} / {target.Name}";
-        await ApplyAsync(result, $"{result.Undo.AfterMediaPlacements.Length} media moved to {path}.");selection.Clear();choosingMedia = false; }
+    private async Task MovedAsync(CollectionMutation result) { destination = false;var targetId = result.UndoState.AfterMediaPlacements.FirstOrDefault()?.SetId;
+        var target = result.UpdatedCatalog.Sets.FirstOrDefault(item => item.Id == targetId);
+        var path = target is null ? "Unorganized" : $"{result.UpdatedCatalog.Collections.First(item => item.Id == target.CollectionId).Name} / {target.Name}";
+        await ApplyAsync(result, $"{result.UndoState.AfterMediaPlacements.Length} media moved to {path}.");selection.Clear();choosingMedia = false; }
     private Task RateAsync(ImageRecord image, int rating) => CurateAsync(image, GalleryKeyboardCuration.Rating(GalleryRecords, image.Rating == rating ? 0 : rating), "Rating saved.");
     private Task FavoriteAsync(ImageRecord image) => CurateAsync(image, GalleryKeyboardCuration.ForKey(GalleryRecords, "f", image)!, image.IsFavorite ? "Removed from favorites." : "Added to favorites.");
     private Task MarkAsync(ImageRecord image) => CurateAsync(image, GalleryKeyboardCuration.ForKey(GalleryRecords, "d", image)!, image.IsMarkedForDeletion ? "Deletion mark cleared." : "Marked for deletion.");

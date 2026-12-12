@@ -41,7 +41,7 @@ internal static class ComfyApiPromptParser
         catch (JsonException exception)
         {
             throw new StoredMetadataFormatException("The API prompt is not valid JSON.",
-                LogEventGallery.ParseMetadata, exception: exception);
+                LogEventGallery.ParseMetadata, jsonException: exception);
         }
     }
 
@@ -177,12 +177,12 @@ internal static class ComfyApiPromptParser
                 string? resolvedText = null;
                 foreach (var input in TextInputs(node, role))
                 {
-                    var resolution = input.ValueKind == JsonValueKind.String
+                    var textResolution = input.ValueKind == JsonValueKind.String
                         ? new TextResolution(input.GetString(), true)
                         : TraverseText(nodesById, JsonNode.Parse(input.GetRawText()), role, depth + 1,
                             activeNodeIds, completedTextValuesByNodeIdAndDepth, ref work);
-                    isComplete &= resolution.IsComplete;
-                    resolvedText = resolution.Value;
+                    isComplete &= textResolution.IsComplete;
+                    resolvedText = textResolution.Value;
                     if (resolvedText is not null) break;
                 }
                 if (isComplete) completedTextValuesByNodeIdAndDepth[depthKey] = resolvedText;
@@ -250,10 +250,10 @@ internal static class ComfyApiPromptParser
                 foreach (var inputName in new[] { key, "value", "int", "float", "number" })
                 {
                     if (!node.InputValuesByName.TryGetValue(inputName, out var input)) continue;
-                    var resolution = TraverseNumber(nodesById, JsonNode.Parse(input.GetRawText()),
+                    var numberResolution = TraverseNumber(nodesById, JsonNode.Parse(input.GetRawText()),
                         key, depth + 1, activeNodeKeys, completedValuesByNodeKeyAndDepth, ref work);
-                    isComplete &= resolution.IsComplete;
-                    resolvedParameterValue = resolution.Value;
+                    isComplete &= numberResolution.IsComplete;
+                    resolvedParameterValue = numberResolution.Value;
                     if (resolvedParameterValue is not null) break;
                 }
                 if (isComplete) completedValuesByNodeKeyAndDepth[depthKey] = resolvedParameterValue;
@@ -266,11 +266,11 @@ internal static class ComfyApiPromptParser
         private static double? ParseScalarNumber(JsonValue scalar)
         {
             double parsed = double.NaN;
-            var isNumber = scalar.GetValueKind() == JsonValueKind.Number
+            var numberWasParsed = scalar.GetValueKind() == JsonValueKind.Number
                 ? scalar.TryGetValue(out parsed)
                 : scalar.TryGetValue<string>(out var text) && double.TryParse(text, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out parsed);
-            return isNumber && double.IsFinite(parsed) ? parsed : null;
+            return numberWasParsed && double.IsFinite(parsed) ? parsed : null;
         }
 
         public static (string Model, string Kind) ResolveModel(JsonObject nodesById, JsonNode? jsonNode, int depth = 0, HashSet<string>? visitedNodeIds = null)

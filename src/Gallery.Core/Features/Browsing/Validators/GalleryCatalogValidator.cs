@@ -9,12 +9,12 @@ internal static class GalleryCatalogValidator
         if (pageSize is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(pageSize));
     }
 
-    public static void ValidateFilterArguments(IEnumerable<ImageRecord> records, GalleryFilter filter)
+    public static void ValidateFilterArguments(IEnumerable<ImageRecord> imageRecords, GalleryFilter galleryFilter)
     {
-        ArgumentNullException.ThrowIfNull(records);
-        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(imageRecords, "records");
+        ArgumentNullException.ThrowIfNull(galleryFilter, "filter");
     }
 
-    public static void ValidateRecords(IEnumerable<ImageRecord> records) =>
-        ArgumentNullException.ThrowIfNull(records);
+    public static void ValidateRecords(IEnumerable<ImageRecord> imageRecords) =>
+        ArgumentNullException.ThrowIfNull(imageRecords, "records");
 }

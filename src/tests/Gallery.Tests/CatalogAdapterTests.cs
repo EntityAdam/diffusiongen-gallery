@@ -169,7 +169,7 @@ public sealed class CatalogAdapterTests
         Assert.True(revision > current.Revision);
         Assert.Equal(revision, page.Revision);
         Assert.Equal(backend == CatalogBackend.Sqlite, page.CacheHit);
-        var updated = Assert.Single(page.Records);
+        var updated = Assert.Single(page.ImageRecords);
         Assert.True(updated.IsMarkedForDeletion);
         Assert.Equal(ComfyMetadata.Version, updated.MetadataVersion);
         Assert.Equal(30, updated.Generation!.Steps);

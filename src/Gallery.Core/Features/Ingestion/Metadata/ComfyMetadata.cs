@@ -31,12 +31,12 @@ internal static partial class ComfyMetadata
     {
         if (string.IsNullOrWhiteSpace(metadataJson)) return null;
         try { return JsonNode.Parse(metadataJson) as JsonObject; }
-        catch (JsonException exception)
+        catch (JsonException jsonException)
         {
             string excerpt = JsonSerializer.Serialize(metadataJson[..Math.Min(metadataJson.Length, 80)]);
             throw new StoredMetadataFormatException($"Stored generation metadata is not valid JSON. Input excerpt: {excerpt}.",
                 LogEventGallery.ParseMetadata,
-                new ContextualData().Add("Metadata.InputExcerpt", excerpt), exception);
+                new ContextualData().Add("Metadata.InputExcerpt", excerpt), jsonException);
         }
     }
 
@@ -88,10 +88,10 @@ internal static partial class ComfyMetadata
         if (IsApiPrompt(jsonObject)) { prompt ??= text; return; }
         foreach (var name in new[] { "prompt", "workflow" })
         {
-            var inner = jsonObject[name];
-            if (inner is JsonObject innerObject)
+            var jsonNode = jsonObject[name];
+            if (jsonNode is JsonObject innerObject)
                 Classify(innerObject.ToJsonString(), ref prompt, ref workflow, depth + 1);
-            else if (inner is JsonValue innerValue && innerValue.TryGetValue<string>(out var innerText))
+            else if (jsonNode is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var innerText))
                 Classify(innerText, ref prompt, ref workflow, depth + 1);
         }
     }
@@ -108,41 +108,41 @@ internal static partial class ComfyMetadata
     {
         try
         {
-            using var document = JsonDocument.Parse(text);
-            if (ContainsDuplicateProperties(document.RootElement))
+            using var jsonDocument = JsonDocument.Parse(text);
+            if (ContainsDuplicateProperties(jsonDocument.RootElement))
                 throw new JsonException("Embedded generation metadata contains duplicate JSON properties.");
             return JsonNode.Parse(text) as JsonObject
                 ?? throw new JsonException("Embedded generation metadata is not a JSON object.");
         }
-        catch (JsonException exception)
+        catch (JsonException jsonException)
         {
             throw new StoredMetadataFormatException("Embedded generation metadata is not valid JSON.",
-                LogEventGallery.ParseMetadata, exception: exception);
+                LogEventGallery.ParseMetadata, jsonException: jsonException);
         }
     }
 
-    private static bool ContainsDuplicateProperties(JsonElement element)
+    private static bool ContainsDuplicateProperties(JsonElement jsonElement)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        if (jsonElement.ValueKind == JsonValueKind.Object)
         {
             var propertyNames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
-                if (!propertyNames.Add(property.Name) || ContainsDuplicateProperties(property.Value))
+            foreach (var jsonProperty in jsonElement.EnumerateObject())
+                if (!propertyNames.Add(jsonProperty.Name) || ContainsDuplicateProperties(jsonProperty.Value))
                     return true;
         }
-        else if (element.ValueKind == JsonValueKind.Array)
+        else if (jsonElement.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in element.EnumerateArray())
+            foreach (var item in jsonElement.EnumerateArray())
                 if (ContainsDuplicateProperties(item)) return true;
         }
         return false;
     }
 
-    private static bool IsWorkflow(JsonObject json) => json["nodes"] is JsonArray && json.ContainsKey("links");
+    private static bool IsWorkflow(JsonObject jsonObject) => jsonObject["nodes"] is JsonArray && jsonObject.ContainsKey("links");
 
-    private static bool IsApiPrompt(JsonObject json) =>
-        json.Count > 0 && json.All(pair => pair.Value is JsonObject node
-            && node["class_type"] is JsonValue classType && classType.TryGetValue<string>(out _)
+    private static bool IsApiPrompt(JsonObject jsonObject) =>
+        jsonObject.Count > 0 && jsonObject.All(pair => pair.Value is JsonObject node
+            && node["class_type"] is JsonValue jsonValue && jsonValue.TryGetValue<string>(out _)
             && node["inputs"] is JsonObject);
 
     private static string ReadString(JsonNode? jsonNode) =>

@@ -33,7 +33,7 @@ public sealed class IngestedOriginalsTests
         var results = await vault.Scope.Ingestion.DeleteOriginalsAsync([scan[changed.Id], scan[matching.Id]]);
 
         Assert.Contains("changed since import", results[0].Error);
-        Assert.Null(results[0].Original.OriginalDeletion);
+        Assert.Null(results[0].IngestedOriginal.OriginalDeletion);
         Assert.Null(results[1].Error);
         Assert.Equal(replacement, await File.ReadAllBytesAsync(changed.SourcePath));
         Assert.False(File.Exists(matching.SourcePath));

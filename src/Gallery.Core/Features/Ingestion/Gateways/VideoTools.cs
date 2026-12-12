@@ -230,9 +230,9 @@ internal sealed class VideoTools
             return Process.Start(processStartInfo)
                 ?? throw new InvalidOperationException($"Could not start {executableName}.");
         }
-        catch (Win32Exception exception)
+        catch (Win32Exception win32Exception)
         {
-            throw new InvalidOperationException($"Could not start {executableName}.", exception);
+            throw new InvalidOperationException($"Could not start {executableName}.", win32Exception);
         }
     }
 
@@ -255,9 +255,9 @@ internal sealed class VideoTools
             standardOutput = await ReadProcessResultAsync(process, executableName,
                 processExitTask!, standardOutputTask!, standardErrorTask!);
         }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException operationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            failure = new InvalidOperationException($"{executableName} timed out reading the video.", exception);
+            failure = new InvalidOperationException($"{executableName} timed out reading the video.", operationCanceledException);
         }
         catch (Exception exception)
         {
@@ -325,13 +325,13 @@ internal sealed class VideoTools
         await processExitTask;
     }
 
-    private static async Task StopProcessAsync(Process process, Task? processExitTask)
+    private static async Task StopProcessAsync(Process process, Task? task)
     {
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);
         }
-        if (processExitTask is not null) await process.WaitForExitAsync();
+        if (task is not null) await process.WaitForExitAsync();
     }
 
     private static async Task<List<Exception>> ObserveDrainFailuresAsync(Task<byte[]>? standardOutputTask,
@@ -360,10 +360,10 @@ internal sealed class VideoTools
         return new($"{executableName} could not read the video{(detail is null ? "." : $": {detail}")}");
     }
 
-    private static async Task<Exception?> ObserveFailureAsync(Task? operation)
+    private static async Task<Exception?> ObserveFailureAsync(Task? task)
     {
-        if (operation is null) return null;
-        try { await operation; return null; }
+        if (task is null) return null;
+        try { await task; return null; }
         catch (Exception exception) { return exception; }
     }
 
@@ -384,20 +384,20 @@ internal sealed class VideoTools
     internal static async Task<string> ReadBoundedStandardErrorAsync(TextReader textReader, CancellationToken cancellationToken)
     {
         var stringBuilder = new StringBuilder(MaxStandardErrorCharacters);
-        var chunk = new char[4096];
+        var @for = new char[4096];
         int read;
-        while ((read = await textReader.ReadAsync(chunk, cancellationToken)) > 0)
+        while ((read = await textReader.ReadAsync(@for, cancellationToken)) > 0)
         {
             if (read >= MaxStandardErrorCharacters)
             {
                 stringBuilder.Clear();
-                stringBuilder.Append(chunk, read - MaxStandardErrorCharacters, MaxStandardErrorCharacters);
+                stringBuilder.Append(@for, read - MaxStandardErrorCharacters, MaxStandardErrorCharacters);
             }
             else
             {
                 int excess = stringBuilder.Length + read - MaxStandardErrorCharacters;
                 if (excess > 0) stringBuilder.Remove(0, excess);
-                stringBuilder.Append(chunk, 0, read);
+                stringBuilder.Append(@for, 0, read);
             }
         }
         return stringBuilder.ToString();

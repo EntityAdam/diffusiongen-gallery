@@ -27,22 +27,22 @@ internal static class FolderImportProgress
         strongBox.Value ?? throw new InvalidOperationException("Folder import progress state is unavailable.");
 
     public static FolderImportProgressSnapshot RecordCompletion(
-        FolderImportProgressSnapshot snapshot, bool fileImportWasCommitted, bool fileWasSkipped, bool fileImportFailed) =>
-        snapshot with
+        FolderImportProgressSnapshot folderImportProgressSnapshot, bool fileImportWasCommitted, bool fileWasSkipped, bool fileImportFailed) =>
+        folderImportProgressSnapshot with
         {
-            Completed = snapshot.Completed + 1,
-            Imported = snapshot.Imported + (fileImportWasCommitted ? 1 : 0),
-            Skipped = snapshot.Skipped + (fileWasSkipped ? 1 : 0),
-            Failed = snapshot.Failed + (fileImportFailed ? 1 : 0)
+            Completed = folderImportProgressSnapshot.Completed + 1,
+            Imported = folderImportProgressSnapshot.Imported + (fileImportWasCommitted ? 1 : 0),
+            Skipped = folderImportProgressSnapshot.Skipped + (fileWasSkipped ? 1 : 0),
+            Failed = folderImportProgressSnapshot.Failed + (fileImportFailed ? 1 : 0)
         };
 
     public static async Task ReportAsync(
-        SemaphoreSlim progressGate, StrongBox<FolderImportProgressSnapshot> strongBox,
+        SemaphoreSlim semaphoreSlim, StrongBox<FolderImportProgressSnapshot> strongBox,
         Action<string>? reportFile, Func<ImportProgress, Task>? reportProgress,
-        string status, ProgressReportMode reportMode, string? name, string vaultRoot, IngestionTimings? timings)
+        string status, ProgressReportMode reportMode, string? name, string vaultRoot, IngestionTimings? ingestionTimings)
     {
         var stageStart = Stopwatch.GetTimestamp();
-        await progressGate.WaitAsync();
+        await semaphoreSlim.WaitAsync();
         try
         {
             strongBox.Value = await ReportSnapshotAsync(
@@ -50,44 +50,44 @@ internal static class FolderImportProgress
         }
         finally
         {
-            progressGate.Release();
-            timings?.Record(IngestionStage.ReportProgress, stageStart);
+            semaphoreSlim.Release();
+            ingestionTimings?.Record(IngestionStage.ReportProgress, stageStart);
         }
     }
 
     public static async Task RecordCompletionAsync(
-        SemaphoreSlim progressGate, StrongBox<FolderImportProgressSnapshot> strongBox,
+        SemaphoreSlim semaphoreSlim, StrongBox<FolderImportProgressSnapshot> strongBox,
         bool fileImportWasCommitted, bool fileWasSkipped, bool fileImportFailed)
     {
-        await progressGate.WaitAsync();
+        await semaphoreSlim.WaitAsync();
         try
         {
             strongBox.Value = RecordCompletion(
                 CurrentSnapshot(strongBox), fileImportWasCommitted, fileWasSkipped, fileImportFailed);
         }
-        finally { progressGate.Release(); }
+        finally { semaphoreSlim.Release(); }
     }
 
-    public static void RecordOutcome(FolderImportProgressSnapshot snapshot, IngestionTimings? timings) =>
-        timings?.SetOutcome(snapshot.Imported, snapshot.Skipped, snapshot.Failed);
+    public static void RecordOutcome(FolderImportProgressSnapshot folderImportProgressSnapshot, IngestionTimings? ingestionTimings) =>
+        ingestionTimings?.SetOutcome(folderImportProgressSnapshot.Imported, folderImportProgressSnapshot.Skipped, folderImportProgressSnapshot.Failed);
 
     private static async Task<FolderImportProgressSnapshot> ReportSnapshotAsync(
-        FolderImportProgressSnapshot snapshot, Action<string>? reportFile,
+        FolderImportProgressSnapshot folderImportProgressSnapshot, Action<string>? reportFile,
         Func<ImportProgress, Task>? reportProgress, string status, ProgressReportMode reportMode, string? name,
         string vaultRoot)
     {
         if (name is not null)
             IngestionProgressCallbackGuard.Run(vaultRoot, () => reportFile?.Invoke(name));
         var now = Stopwatch.GetTimestamp();
-        if (reportProgress is null || !ShouldEmitProgress(reportMode, snapshot.LastReportTimestamp, now))
-            return snapshot;
+        if (reportProgress is null || !ShouldEmitProgress(reportMode, folderImportProgressSnapshot.LastReportTimestamp, now))
+            return folderImportProgressSnapshot;
 
         await IngestionProgressCallbackGuard.RunAsync(vaultRoot, () =>
-            reportProgress(new ImportProgress(snapshot.Total, snapshot.Completed, snapshot.Imported, snapshot.Failed, status)
+            reportProgress(new ImportProgress(folderImportProgressSnapshot.Total, folderImportProgressSnapshot.Completed, folderImportProgressSnapshot.Imported, folderImportProgressSnapshot.Failed, status)
             {
-                Skipped = snapshot.Skipped
+                Skipped = folderImportProgressSnapshot.Skipped
             }));
-        return snapshot with { LastReportTimestamp = Stopwatch.GetTimestamp() };
+        return folderImportProgressSnapshot with { LastReportTimestamp = Stopwatch.GetTimestamp() };
     }
 
     private static bool ShouldEmitProgress(

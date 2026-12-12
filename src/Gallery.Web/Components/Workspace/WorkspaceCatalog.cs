@@ -46,7 +46,7 @@ public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalo
         var revision = generation;
         var initial = await catalog.LoadInitialPageAsync(pageSize, trash);
         if (!IsCurrent(revision)) return;
-        await PublishAsync(initial.Records, revision, !initial.IsComplete || !initial.IsCurrent);
+        await PublishAsync(initial.ImageRecords, revision, !initial.IsComplete || !initial.IsCurrent);
         if (IsCurrent(revision) && IsPartial) StartLoad();
     }
 
@@ -62,7 +62,7 @@ public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalo
         {
             var snapshot = await catalog.LoadCatalogAsync();
             if (!IsCurrent(revision)) return;
-            records = snapshot.Records;
+            records = snapshot.ImageRecords;
             partial = !snapshot.IsCurrent;
         }
         if (!IsCurrent(revision)) return;
@@ -88,7 +88,7 @@ public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalo
     public Task UpdateAsync(ImageRecord updated) => UpdateAsync([updated], reloadThumbnails: false);
 
     public Task ApplyCollectionMutationAsync(CollectionMutation mutation) =>
-        UpdateAsync(mutation.ChangedRecords, reloadThumbnails: false, collections: mutation.Catalog);
+        UpdateAsync(mutation.ChangedRecords, reloadThumbnails: false, collections: mutation.UpdatedCatalog);
 
     internal Task UpdateAsync(IReadOnlyList<ImageRecord> updated, bool reloadThumbnails) =>
         UpdateAsync(updated, reloadThumbnails, collections: null);
@@ -162,7 +162,7 @@ public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalo
             {
                 if (!IsCurrent(revision) || source.IsCancellationRequested) return;
                 if (!snapshot.IsCurrent) { StartLoad(); return; }
-                await PublishAsync(snapshot.Records, revision, partial: false);
+                await PublishAsync(snapshot.ImageRecords, revision, partial: false);
             });
         }
         catch (OperationCanceledException) { }

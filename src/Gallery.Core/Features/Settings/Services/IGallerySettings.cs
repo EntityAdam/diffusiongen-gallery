@@ -5,12 +5,12 @@ namespace Gallery.Core.Services;
 public interface IGallerySettings
 {
     Task<UiPreferences> LoadPreferencesAsync();
-    Task SavePreferencesAsync(UiPreferences preferences);
+    Task SavePreferencesAsync(UiPreferences uiPreferences);
     Task<IngestionOptions> LoadIngestionOptionsAsync();
-    Task SaveIngestionOptionsAsync(IngestionOptions options);
+    Task SaveIngestionOptionsAsync(IngestionOptions ingestionOptions);
     Task<MediaStorageOptions> LoadMediaStorageOptionsAsync();
-    Task SaveMediaStorageOptionsAsync(MediaStorageOptions options);
+    Task SaveMediaStorageOptionsAsync(MediaStorageOptions mediaStorageOptions);
     Task<List<SavedView>> LoadViewsAsync();
-    Task SaveViewAsync(string name, GalleryFilter filter);
+    Task SaveViewAsync(string name, GalleryFilter galleryFilter);
     Task DeleteViewAsync(string name);
 }

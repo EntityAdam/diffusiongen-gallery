@@ -120,7 +120,7 @@ public sealed class RemediationBPlayerSessionTests
                 var disposing = Task.Run(() =>
                 {
                     startGate.SignalAndWait();
-                    if (galleryLifetime.TryBeginDisposal() && galleryLifetime.Current.Checkout is not null)
+                    if (galleryLifetime.TryBeginDisposal() && galleryLifetime.Current.VaultCheckout is not null)
                         galleryLifetime.ReleaseCheckout();
                 });
                 await Task.WhenAll(unlocking, disposing).WaitAsync(TimeSpan.FromSeconds(5));

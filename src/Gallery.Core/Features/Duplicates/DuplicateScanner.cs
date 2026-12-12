@@ -20,8 +20,8 @@ internal sealed class DuplicateScanner(GalleryLifetime galleryLifetime, VaultSes
     public async Task<DuplicateScan?> CachedDuplicateScanAsync()
     {
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        return await store.ReadSettingsAsync<DuplicateScan>(DuplicateScanId, DuplicateScanPurpose, keyLease.Bytes);
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        return await galleryStore.ReadSettingsAsync<DuplicateScan>(DuplicateScanId, DuplicateScanPurpose, keyLease.Bytes);
     }
 
     public async Task<DuplicateScan> ScanDuplicatesAsync(IProgress<(int Completed, int Total)>? progress = null)
@@ -49,8 +49,8 @@ internal sealed class DuplicateScanner(GalleryLifetime galleryLifetime, VaultSes
         var pendingImageRecords = new List<ImageRecord>();
         foreach (var imageRecord in imageRecords)
         {
-            if (TryGetCurrentCachedHash(cachedHashesByImageId, imageRecord, out var cachedPerceptualHash))
-                hashesByImageId[imageRecord.Id] = cachedPerceptualHash;
+            if (TryGetCurrentCachedHash(cachedHashesByImageId, imageRecord, out var perceptualHash))
+                hashesByImageId[imageRecord.Id] = perceptualHash;
             else
                 pendingImageRecords.Add(imageRecord);
         }
@@ -76,21 +76,21 @@ internal sealed class DuplicateScanner(GalleryLifetime galleryLifetime, VaultSes
     {
         var completedCount = totalImageCount - pendingImageRecords.Count;
         progress?.Report((completedCount, totalImageCount));
-        foreach (var imageRecordBatch in pendingImageRecords.Chunk(HashBatchSize))
+        foreach (var imageRecords in pendingImageRecords.Chunk(HashBatchSize))
         {
-            await ProcessHashBatchAsync(galleryStore, key, imageRecordBatch, perceptualHashesByImageId);
-            completedCount += imageRecordBatch.Length;
+            await ProcessHashBatchAsync(galleryStore, key, imageRecords, perceptualHashesByImageId);
+            completedCount += imageRecords.Length;
             progress?.Report((completedCount, totalImageCount));
         }
     }
 
     private static async Task ProcessHashBatchAsync(IGalleryStore galleryStore, byte[] key,
-        IReadOnlyList<ImageRecord> imageRecordBatch, IDictionary<string, PerceptualHash> perceptualHashesByImageId)
+        IReadOnlyList<ImageRecord> imageRecords, IDictionary<string, PerceptualHash> perceptualHashesByImageId)
     {
-        var imageThumbnails = new List<(ImageRecord ImageRecord, ImageThumbnail ImageThumbnail)>(imageRecordBatch.Count);
+        var imageThumbnails = new List<(ImageRecord ImageRecord, ImageThumbnail ImageThumbnail)>(imageRecords.Count);
         try
         {
-            await ReadHashThumbnailsAsync(galleryStore, imageRecordBatch, key, imageThumbnails);
+            await ReadHashThumbnailsAsync(galleryStore, imageRecords, key, imageThumbnails);
             var batchPerceptualHashesByImageId = await PerceptualHashBatchProcessor.ComputeAsync(imageThumbnails);
             foreach (var (imageId, perceptualHash) in batchPerceptualHashesByImageId)
                 perceptualHashesByImageId.Add(imageId, perceptualHash);
@@ -126,9 +126,9 @@ internal sealed class DuplicateScanner(GalleryLifetime galleryLifetime, VaultSes
         IReadOnlyDictionary<string, PerceptualHash> hashesByImageId)
     {
         var hashedImageRecords = imageRecords.Where(imageRecord => hashesByImageId.ContainsKey(imageRecord.Id)).ToList();
-        var groups = await Task.Run(() => DuplicateRules.GroupDuplicates(hashedImageRecords,
+        var duplicateGroups = await Task.Run(() => DuplicateRules.GroupDuplicates(hashedImageRecords,
             imageRecord => hashesByImageId[imageRecord.Id].Hash, StorageFileSystem.FileLength));
-        return new DuplicateScan(groups.ToImmutableArray(),
+        return new DuplicateScan(duplicateGroups.ToImmutableArray(),
             hashedImageRecords.Count, DateTimeOffset.UtcNow);
     }
 }

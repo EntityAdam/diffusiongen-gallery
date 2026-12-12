@@ -83,11 +83,11 @@ internal static class DuplicateRules
     private static long CalculateReclaimableBytes(
         List<ImageRecord> orderedDuplicateRecords, Func<string, long?> fileLength) =>
         orderedDuplicateRecords.Skip(1)
-            .Sum(duplicateImageRecord => fileLength(duplicateImageRecord.StoredPath) ?? 0);
+            .Sum(imageRecord => fileLength(imageRecord.StoredPath) ?? 0);
 
     private static List<DuplicateGroup> OrderDuplicateGroups(IEnumerable<DuplicateGroup> duplicateGroups) =>
         duplicateGroups.OrderByDescending(duplicateGroup => duplicateGroup.ReclaimableBytes)
-            .ThenByDescending(group => group.ImageIds.Length).ToList();
+            .ThenByDescending(duplicateGroup => duplicateGroup.ImageIds.Length).ToList();
 
     private static bool AreDuplicates(ImageRecord candidateRecord, ImageRecord comparisonRecord, ulong candidateHash,
         ulong comparisonHash) =>

@@ -9,8 +9,8 @@ public sealed class ImportCatalogWriteException : GalleryTechnicalException
     public ImportCatalogWriteException(string message) : base(message) { }
     public ImportCatalogWriteException(string message, Exception innerException) : base(message, innerException) { }
     public ImportCatalogWriteException(string message, LogEventBase logEvent,
-        ContextualData? contextualDataByName = null, Exception? innerException = null)
-        : base(message, logEvent, contextualDataByName, innerException) { }
+        ContextualData? contextualData = null, Exception? innerException = null)
+        : base(message, logEvent, contextualData, innerException) { }
 
     protected override string ReasonCore => "The gallery import batch could not be committed.";
 }

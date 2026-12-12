@@ -69,9 +69,9 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
     }
 
     private static (ImmutableArray<string> Names, string? Target) ReconcileCatalogChange(
-        TagCatalog catalog, IReadOnlyList<ImageRecord> records, string? original, string? replacement)
+        TagCatalog tagCatalog, IReadOnlyList<ImageRecord> records, string? original, string? replacement)
     {
-        var names = TagCatalogStore.ReconcileNames(catalog, records);
+        var names = TagCatalogStore.ReconcileNames(tagCatalog, records);
         if (original is not null && !names.Contains(original, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Tag '{original}' does not exist.");
         var target = replacement is null ? null : names.FirstOrDefault(name => name.Equals(replacement, StringComparison.OrdinalIgnoreCase)
@@ -99,11 +99,11 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
 
     public const long MaxTagCsvBytes = IGalleryTags.MaxCsvBytes;
 
-    public async Task<(int Added, int Skipped)> ImportTagsCsvAsync(Stream input)
+    public async Task<(int Added, int Skipped)> ImportTagsCsvAsync(Stream stream)
     {
         var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
         var store = galleryLifetime.Current.GalleryStore;
-        using var content = await ImportContentValidator.ReadAsync(input, MaxTagCsvBytes, "Tag CSV files must be 10 MiB or smaller.");
+        using var content = await ImportContentValidator.ReadAsync(stream, MaxTagCsvBytes, "Tag CSV files must be 10 MiB or smaller.");
         var importedRows = TagCsvProcessor.ReadAndClear(content);
         unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
         using var key = unlockedVaultSession.Borrow();
@@ -114,11 +114,11 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
             var (catalog, isInitialized) = await TagCatalogStore.ReadSnapshotAsync(store, key.Bytes, records);
             var names = TagCatalogStore.ReconcileNames(catalog, records);
             var validatedTagNames = TagCsvProcessor.ValidateRows(importedRows, names);
-            var next = TagCatalogStore.NormalizeTagNames(names.Concat(validatedTagNames));
-            var added = next.Length - names.Length;
+            var mergedTagNames = TagCatalogStore.NormalizeTagNames(names.Concat(validatedTagNames));
+            var added = mergedTagNames.Length - names.Length;
             unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
-            if (!isInitialized || !next.SequenceEqual(catalog.Names))
-                await store.CommitTagCatalogAsync([], new(next), null, key.Bytes);
+            if (!isInitialized || !mergedTagNames.SequenceEqual(catalog.Names))
+                await store.CommitTagCatalogAsync([], new(mergedTagNames), null, key.Bytes);
             return (added, validatedTagNames.Length - added);
         }
         finally { store.Gate.Release(); }
@@ -150,10 +150,10 @@ internal sealed class TagCatalogManager(GalleryLifetime galleryLifetime, VaultSe
 
     // The record editor already holds the catalog gate for the read, validation, and commit.
     public async Task CommitEditedTagsAsync(
-        IGalleryStore store, ImageRecord imageRecordForTagRetention, ImageRecord imageRecordToCommit, byte[] key)
+        IGalleryStore galleryStore, ImageRecord imageRecordForTagRetention, ImageRecord imageRecordToCommit, byte[] key)
     {
-        var (catalog, _) = await TagCatalogStore.ReadSnapshotAsync(store, key);
+        var (catalog, _) = await TagCatalogStore.ReadSnapshotAsync(galleryStore, key);
         var nextCatalog = TagCatalogStore.MergeEditedTags(catalog, imageRecordForTagRetention, imageRecordToCommit);
-        await store.CommitTagCatalogAsync([imageRecordToCommit], nextCatalog, null, key);
+        await galleryStore.CommitTagCatalogAsync([imageRecordToCommit], nextCatalog, null, key);
     }
 }

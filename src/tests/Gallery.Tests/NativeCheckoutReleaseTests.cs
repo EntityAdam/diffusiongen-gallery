@@ -47,7 +47,7 @@ public sealed class NativeCheckoutReleaseTests
             try
             {
                 await checkoutAcquired.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Assert.Null(lifetime.Current.Checkout);
+                Assert.Null(lifetime.Current.VaultCheckout);
                 access.LockVault();
             }
             finally { publishCheckout.Set(); }
@@ -59,7 +59,7 @@ public sealed class NativeCheckoutReleaseTests
             Assert.False(fixture.Session.IsUnlocked);
             if (lease is not null)
             {
-                var checkout = lifetime.Current.Checkout;
+                var checkout = lifetime.Current.VaultCheckout;
                 Assert.NotNull(checkout);
                 Assert.Throws<IOException>(() => VaultCheckout.Acquire(fixture.Root));
                 if (newerUnlock)
@@ -70,14 +70,14 @@ public sealed class NativeCheckoutReleaseTests
                     lease.Dispose();
                     await cleanup.WaitAsync(TimeSpan.FromSeconds(5));
                     Assert.True(fixture.Session.IsUnlocked);
-                    Assert.Same(checkout, lifetime.Current.Checkout);
+                    Assert.Same(checkout, lifetime.Current.VaultCheckout);
                     Assert.Throws<IOException>(() => VaultCheckout.Acquire(fixture.Root));
                     access.LockVault();
                 }
                 lease.Dispose();
             }
             using var nextCheckout = await WaitForCheckoutReleaseAsync(fixture.Root);
-            Assert.Null(lifetime.Current.Checkout);
+            Assert.Null(lifetime.Current.VaultCheckout);
         }
         finally { lease?.Dispose(); }
     }
@@ -100,7 +100,7 @@ public sealed class NativeCheckoutReleaseTests
         await cleanup.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(lifetime.HasStartedDisposal);
-        Assert.Null(lifetime.Current.Checkout);
+        Assert.Null(lifetime.Current.VaultCheckout);
         using var checkout = VaultCheckout.Acquire(fixture.Root);
     }
 
@@ -113,7 +113,7 @@ public sealed class NativeCheckoutReleaseTests
         await lifetime.Gate.WaitAsync();
         try
         {
-            Assert.Null(lifetime.Current.Checkout);
+            Assert.Null(lifetime.Current.VaultCheckout);
             cleanup = Access(fixture.Scope).ReleaseCheckoutAfterOperationsAsync();
             Assert.False(cleanup.IsCompleted);
             lifetime.EnsureCheckout();
@@ -124,7 +124,7 @@ public sealed class NativeCheckoutReleaseTests
 
         await cleanup.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Null(lifetime.Current.Checkout);
+        Assert.Null(lifetime.Current.VaultCheckout);
         using var nextCheckout = VaultCheckout.Acquire(fixture.Root);
     }
 
@@ -135,7 +135,7 @@ public sealed class NativeCheckoutReleaseTests
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         var lifetime = Lifetime(fixture.Scope);
         var access = Access(fixture.Scope);
-        var expectedCheckout = lifetime.Current.Checkout!;
+        var expectedCheckout = lifetime.Current.VaultCheckout!;
         var oldDrain = fixture.Session.WhenDrainedAsync();
         var key = fixture.Session.Key;
         fixture.Session.Lock();
@@ -168,7 +168,7 @@ public sealed class NativeCheckoutReleaseTests
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         var lifetime = Lifetime(fixture.Scope);
         var access = Access(fixture.Scope);
-        var previousCheckout = lifetime.Current.Checkout!;
+        var previousCheckout = lifetime.Current.VaultCheckout!;
         var destination = fixture.Root + "-replacement";
         try
         {
@@ -176,7 +176,7 @@ public sealed class NativeCheckoutReleaseTests
             await lifetime.Gate.WaitAsync();
             try
             {
-                Assert.NotSame(previousCheckout, lifetime.Current.Checkout);
+                Assert.NotSame(previousCheckout, lifetime.Current.VaultCheckout);
                 Assert.Null(access.TryReleaseCheckoutAfterOperationsAsync(previousCheckout));
                 Assert.Throws<IOException>(() => VaultCheckout.Acquire(destination));
             }
@@ -198,7 +198,7 @@ public sealed class NativeCheckoutReleaseTests
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         var lifetime = Lifetime(fixture.Scope);
         var access = Access(fixture.Scope);
-        var oldCheckout = lifetime.Current.Checkout!;
+        var oldCheckout = lifetime.Current.VaultCheckout!;
         var destination = fixture.Root + "-replacement";
         Directory.CreateDirectory(destination);
         var replacementCheckout = VaultCheckout.Acquire(destination);
@@ -216,7 +216,7 @@ public sealed class NativeCheckoutReleaseTests
 
             await access.ReleaseCheckoutAfterOperationsAsync(oldCheckout).WaitAsync(TimeSpan.FromSeconds(5));
 
-            Assert.Same(replacementCheckout, lifetime.Current.Checkout);
+            Assert.Same(replacementCheckout, lifetime.Current.VaultCheckout);
             Assert.Throws<IOException>(() => VaultCheckout.Acquire(destination));
         }
         finally

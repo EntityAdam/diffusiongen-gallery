@@ -41,10 +41,10 @@ internal sealed class VaultStore
 
     internal static CatalogBackend ReadCatalogBackend(string headerJson)
     {
-        var header = JsonSerializer.Deserialize<VaultHeader>(headerJson, jsonSerializerOptions)
+        var vaultHeader = JsonSerializer.Deserialize<VaultHeader>(headerJson, jsonSerializerOptions)
             ?? throw new InvalidOperationException(EmptyHeaderMessage);
-        ValidateHeader(header);
-        return header.CatalogFormat == "turso-v1" ? CatalogBackend.Turso : CatalogBackend.Sqlite;
+        ValidateHeader(vaultHeader);
+        return vaultHeader.CatalogFormat == "turso-v1" ? CatalogBackend.Turso : CatalogBackend.Sqlite;
     }
     public string Name => Exists
         ? JsonSerializer.Deserialize<VaultHeader>(File.ReadAllText(HeaderPath), jsonSerializerOptions)?.Name

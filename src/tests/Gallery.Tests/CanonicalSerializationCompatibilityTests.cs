@@ -96,8 +96,8 @@ public sealed class CanonicalSerializationCompatibilityTests
         var backup = JsonSerializer.Deserialize<BackupRunResult>($$$"""{"BackupType":"full","BackupName":"legacy","Skipped":{{{literal}}}}""")!;
         var removal = JsonSerializer.Deserialize<RemovalResult>($$$"""{"Id":"legacy","Removed":{{{literal}}},"RestoredPath":null,"Failure":null}""")!;
 
-        Assert.Equal(flag, scan.Groups[0].IsExact);
-        Assert.Equal(["keep", "duplicate"], scan.Groups[0].ImageIds.ToArray());
+        Assert.Equal(flag, scan.DuplicateGroups[0].IsExact);
+        Assert.Equal(["keep", "duplicate"], scan.DuplicateGroups[0].ImageIds.ToArray());
         AssertFlags(JsonSerializer.SerializeToElement(scan).GetProperty("Groups")[0], flag, "Exact");
         Assert.Equal(flag, overview.IsIndexPending);
         AssertFlags(JsonSerializer.SerializeToElement(overview), flag, "IndexPending");

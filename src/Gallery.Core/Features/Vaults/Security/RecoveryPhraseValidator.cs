@@ -25,7 +25,7 @@ internal static class RecoveryPhraseValidator
 
     private static bool IsValidWord(string word)
     {
-        var parts = word.Split('-');
-        return parts.Length == 2 && RecoveryPhraseWords.Prefixes.Contains(parts[0]) && RecoveryPhraseWords.Suffixes.Contains(parts[1]);
+        var wordParts = word.Split('-');
+        return wordParts.Length == 2 && RecoveryPhraseWords.Prefixes.Contains(wordParts[0]) && RecoveryPhraseWords.Suffixes.Contains(wordParts[1]);
     }
 }

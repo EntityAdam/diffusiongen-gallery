@@ -16,43 +16,43 @@ internal sealed class GallerySettings(GalleryLifetime galleryLifetime, VaultSess
         PreferencesNormalizer.Normalize(
             await ReadEncryptedSettingAsync<UiPreferences>(PreferencesId, PreferencesPurpose) ?? new());
 
-    public Task SavePreferencesAsync(UiPreferences preferences) =>
-        WriteEncryptedSettingAsync(PreferencesNormalizer.Normalize(preferences), PreferencesId, PreferencesPurpose);
+    public Task SavePreferencesAsync(UiPreferences uiPreferences) =>
+        WriteEncryptedSettingAsync(PreferencesNormalizer.Normalize(uiPreferences), PreferencesId, PreferencesPurpose);
 
     public async Task<IngestionOptions> LoadIngestionOptionsAsync() =>
         await ReadEncryptedSettingAsync<IngestionOptions>(IngestionOptions.SettingId, IngestionOptions.SettingPurpose) ?? new();
 
-    public Task SaveIngestionOptionsAsync(IngestionOptions options)
+    public Task SaveIngestionOptionsAsync(IngestionOptions ingestionOptions)
     {
-        IngestionOptionsValidator.Validate(options);
-        return WriteEncryptedSettingAsync(options, IngestionOptions.SettingId, IngestionOptions.SettingPurpose);
+        IngestionOptionsValidator.Validate(ingestionOptions);
+        return WriteEncryptedSettingAsync(ingestionOptions, IngestionOptions.SettingId, IngestionOptions.SettingPurpose);
     }
 
     public async Task<MediaStorageOptions> LoadMediaStorageOptionsAsync() =>
         await ReadEncryptedSettingAsync<MediaStorageOptions>(MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose) ?? new();
 
-    public async Task SaveMediaStorageOptionsAsync(MediaStorageOptions options)
+    public async Task SaveMediaStorageOptionsAsync(MediaStorageOptions mediaStorageOptions)
     {
-        options = NormalizeMediaStorageOptions(options);
-        await WriteEncryptedSettingAsync(options, MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose);
+        mediaStorageOptions = NormalizeMediaStorageOptions(mediaStorageOptions);
+        await WriteEncryptedSettingAsync(mediaStorageOptions, MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose);
     }
 
-    internal static MediaStorageOptions NormalizeMediaStorageOptions(MediaStorageOptions options)
+    internal static MediaStorageOptions NormalizeMediaStorageOptions(MediaStorageOptions mediaStorageOptions)
     {
-        var directory = options.MediaDirectory.Trim();
+        var directory = mediaStorageOptions.MediaDirectory.Trim();
         if (directory.Length > 0)
         {
             directory = CatalogDirectoryRules.NormalizeVaultDirectory(directory);
             if (!Directory.Exists(directory))
-                throw new InvalidOperationException($"Media directory '{options.MediaDirectory}' does not exist; choose an existing directory for encrypted media.");
+                throw new InvalidOperationException($"Media directory '{mediaStorageOptions.MediaDirectory}' does not exist; choose an existing directory for encrypted media.");
         }
-        return options with { MediaDirectory = directory };
+        return mediaStorageOptions with { MediaDirectory = directory };
     }
 
-    public static async Task<string> ReadMediaDirectoryAsync(GalleryLocation location, byte[] key)
+    public static async Task<string> ReadMediaDirectoryAsync(GalleryLocation galleryLocation, byte[] key)
     {
-        var options = await location.GalleryStore.ReadSettingsAsync<MediaStorageOptions>(MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose, key);
-        return options is { MediaDirectory.Length: > 0 } ? options.MediaDirectory : location.VaultStore.Root;
+        var mediaStorageOptions = await galleryLocation.GalleryStore.ReadSettingsAsync<MediaStorageOptions>(MediaStorageOptions.SettingId, MediaStorageOptions.SettingPurpose, key);
+        return mediaStorageOptions is { MediaDirectory.Length: > 0 } ? mediaStorageOptions.MediaDirectory : galleryLocation.VaultStore.Root;
     }
 
     public async Task<List<SavedView>> LoadViewsAsync()
@@ -61,11 +61,11 @@ internal sealed class GallerySettings(GalleryLifetime galleryLifetime, VaultSess
         return await galleryLifetime.Current.GalleryStore.LoadViewsAsync(keyLease.Bytes);
     }
 
-    public async Task SaveViewAsync(string name, GalleryFilter filter)
+    public async Task SaveViewAsync(string name, GalleryFilter galleryFilter)
     {
         var normalizedName = SavedViewNameValidator.NormalizeAndValidate(name);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        await galleryLifetime.Current.GalleryStore.SaveViewAsync(normalizedName, filter, keyLease.Bytes);
+        await galleryLifetime.Current.GalleryStore.SaveViewAsync(normalizedName, galleryFilter, keyLease.Bytes);
     }
 
     public async Task DeleteViewAsync(string name)

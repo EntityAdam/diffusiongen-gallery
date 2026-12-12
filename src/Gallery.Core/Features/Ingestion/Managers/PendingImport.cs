@@ -17,7 +17,7 @@ internal sealed class PendingImport(int index, string path)
     public string Path { get; } = path;
     public string Name => System.IO.Path.GetFileName(Path);
     public long Started { get; } = Stopwatch.GetTimestamp();
-    public ImportCatalogEntry? StagedEntry => stagedImport?.Entry;
+    public ImportCatalogEntry? StagedEntry => stagedImport?.ImportCatalogEntry;
     public ImportSource? OpenedSource { get; private set; }
     public ImageRecord? CommittedRecord { get; private set; }
     public bool WasSkipped { get; set; }
@@ -31,7 +31,7 @@ internal sealed class PendingImport(int index, string path)
 
     public void AcceptCommit()
     {
-        CommittedRecord = stagedImport!.Entry.Record;
+        CommittedRecord = stagedImport!.ImportCatalogEntry.ImageRecord;
         stagedImport = null;
     }
 

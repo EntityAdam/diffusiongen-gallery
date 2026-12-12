@@ -9,11 +9,11 @@ namespace Gallery.Core.Infrastructure.Persistence.Turso;
 // with the queued operation, so the catalog and the queue can never disagree after a crash.
 internal sealed partial class TursoGalleryStore
 {
-    public Task EnqueueDriveOperationsAsync(IReadOnlyCollection<NewDriveOperation> operations, byte[]? key = null) => ExecuteAsync(key, async sqliteConnection =>
+    public Task EnqueueDriveOperationsAsync(IReadOnlyCollection<NewDriveOperation> newDriveOperations, byte[]? key = null) => ExecuteAsync(key, async sqliteConnection =>
     {
-        if (operations.Count == 0) return;
+        if (newDriveOperations.Count == 0) return;
         using var sqliteTransaction = sqliteConnection.BeginTransaction();
-        await EnqueueAsync(sqliteConnection, sqliteTransaction, operations);
+        await EnqueueAsync(sqliteConnection, sqliteTransaction, newDriveOperations);
         sqliteTransaction.Commit();
     });
 
@@ -37,35 +37,35 @@ internal sealed partial class TursoGalleryStore
     });
 
 
-    private static async Task ApplyDriveResultsAsync(DbConnection sqliteConnection, DbTransaction sqliteTransaction,
+    private static async Task ApplyDriveResultsAsync(DbConnection dbConnection, DbTransaction dbTransaction,
         IReadOnlyCollection<DriveOperationResult> driveOperationResults)
     {
         foreach (var driveOperationResult in driveOperationResults)
         {
             using var sqliteCommand = driveOperationResult.Outcome == DriveOperationOutcome.Done
-                ? DriveOperationCommandFactory.CreateDeletePlayed(sqliteConnection, sqliteTransaction, driveOperationResult)
-                : DriveOperationCommandFactory.CreateUpdateOutcome(sqliteConnection, sqliteTransaction, driveOperationResult);
+                ? DriveOperationCommandFactory.CreateDeletePlayed(dbConnection, dbTransaction, driveOperationResult)
+                : DriveOperationCommandFactory.CreateUpdateOutcome(dbConnection, dbTransaction, driveOperationResult);
             await sqliteCommand.ExecuteNonQueryAsync();
         }
     }
 
-    private static async Task DeleteImageAsync(DbConnection connection, DbTransaction transaction, string id) =>
-        RequireOne(await NonQueryAsync(connection, "DELETE FROM media WHERE id=$id", transaction, ("$id", id)), id);
+    private static async Task DeleteImageAsync(DbConnection dbConnection, DbTransaction dbTransaction, string id) =>
+        RequireOne(await NonQueryAsync(dbConnection, "DELETE FROM media WHERE id=$id", dbTransaction, ("$id", id)), id);
 
-    private static Task UpdateImageAsync(DbConnection connection, DbTransaction transaction, ImageRecord record, byte[] key) =>
-        WriteRecordAsync(connection, transaction, record, RecordWriteMode.Update);
+    private static Task UpdateImageAsync(DbConnection dbConnection, DbTransaction dbTransaction, ImageRecord imageRecord, byte[] key) =>
+        WriteRecordAsync(dbConnection, dbTransaction, imageRecord, RecordWriteMode.Update);
 
-    private static async Task RemoveSupersededOperationAsync(DbConnection sqliteConnection, DbTransaction sqliteTransaction, long sequence)
+    private static async Task RemoveSupersededOperationAsync(DbConnection dbConnection, DbTransaction dbTransaction, long sequence)
     {
-        using var sqliteCommand = DriveOperationCommandFactory.CreateDelete(sqliteConnection, sqliteTransaction, sequence);
+        using var sqliteCommand = DriveOperationCommandFactory.CreateDelete(dbConnection, dbTransaction, sequence);
         await sqliteCommand.ExecuteNonQueryAsync();
     }
 
-    private static async Task EnqueueAsync(DbConnection sqliteConnection, DbTransaction sqliteTransaction, IEnumerable<NewDriveOperation> operations)
+    private static async Task EnqueueAsync(DbConnection dbConnection, DbTransaction dbTransaction, IEnumerable<NewDriveOperation> newDriveOperations)
     {
-        foreach (var newDriveOperation in operations)
+        foreach (var newDriveOperation in newDriveOperations)
         {
-            using var sqliteCommand = DriveOperationCommandFactory.CreateEnqueueOrReset(sqliteConnection, sqliteTransaction, newDriveOperation);
+            using var sqliteCommand = DriveOperationCommandFactory.CreateEnqueueOrReset(dbConnection, dbTransaction, newDriveOperation);
             await sqliteCommand.ExecuteNonQueryAsync();
         }
     }
@@ -85,27 +85,27 @@ internal sealed partial class TursoGalleryStore
     public Task<DriveOperation?> FindPendingDriveOperationAsync(string kind, byte[] target, byte[]? key = null) => ExecuteAsync(key, async sqliteConnection =>
     {
         using var sqliteCommand = DriveOperationCommandFactory.CreateFind(sqliteConnection, kind, target);
-        var operations = await ReadOperationsAsync(sqliteCommand);
-        if (operations.Count == 0) return null;
-        return operations.Single();
+        var driveOperations = await ReadOperationsAsync(sqliteCommand);
+        if (driveOperations.Count == 0) return null;
+        return driveOperations.Single();
     });
 
     public Task<DriveOperation?> FindUnfinishedDriveOperationAsync(string kind, byte[] target, byte[]? key = null) => ExecuteAsync(key, async sqliteConnection =>
     {
         using var sqliteCommand = DriveOperationCommandFactory.CreateFindUnfinished(sqliteConnection, kind, target);
-        var operations = await ReadOperationsAsync(sqliteCommand);
-        if (operations.Count == 0) return null;
-        return operations.Single();
+        var driveOperations = await ReadOperationsAsync(sqliteCommand);
+        if (driveOperations.Count == 0) return null;
+        return driveOperations.Single();
     });
 
-    private static async Task<List<DriveOperation>> ReadOperationsAsync(DbCommand sqliteCommand)
+    private static async Task<List<DriveOperation>> ReadOperationsAsync(DbCommand dbCommand)
     {
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
-        var operations = new List<DriveOperation>();
-        while (await sqliteDataReader.ReadAsync())
-            operations.Add(new(sqliteDataReader.GetInt64(0), sqliteDataReader.GetString(1), sqliteDataReader.GetFieldValue<byte[]>(2),
-                sqliteDataReader.IsDBNull(3) ? null : sqliteDataReader.GetString(3), sqliteDataReader.GetFieldValue<byte[]>(4), sqliteDataReader.GetInt32(5), sqliteDataReader.GetInt64(6)));
-        return operations;
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
+        var driveOperations = new List<DriveOperation>();
+        while (await dbDataReader.ReadAsync())
+            driveOperations.Add(new(dbDataReader.GetInt64(0), dbDataReader.GetString(1), dbDataReader.GetFieldValue<byte[]>(2),
+                dbDataReader.IsDBNull(3) ? null : dbDataReader.GetString(3), dbDataReader.GetFieldValue<byte[]>(4), dbDataReader.GetInt32(5), dbDataReader.GetInt64(6)));
+        return driveOperations;
     }
 
     public Task RemoveDriveOperationAsync(long sequence, byte[]? key = null) => ExecuteAsync(key, async sqliteConnection =>
@@ -129,14 +129,14 @@ internal sealed partial class TursoGalleryStore
         return await ReadQueueCountsAsync(sqliteCommand);
     });
 
-    private static async Task<DriveQueueCounts> ReadQueueCountsAsync(DbCommand sqliteCommand)
+    private static async Task<DriveQueueCounts> ReadQueueCountsAsync(DbCommand dbCommand)
     {
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
-        if (!await sqliteDataReader.ReadAsync())
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
+        if (!await dbDataReader.ReadAsync())
             throw WithResultShapeContext(
                 new InvalidOperationException("Expected one drive queue count row, but found 0."),
                 DriveQueueCountsCommand, observedRowCount: 0);
-        return new(sqliteDataReader.GetInt32(0), sqliteDataReader.GetInt32(1), sqliteDataReader.IsDBNull(2) ? null : sqliteDataReader.GetInt64(2));
+        return new(dbDataReader.GetInt32(0), dbDataReader.GetInt32(1), dbDataReader.IsDBNull(2) ? null : dbDataReader.GetInt64(2));
     }
 
     public Task<int> CountDriveOperationsAsync(string kind, byte[]? key = null) => ExecuteAsync(key, async sqliteConnection =>
@@ -193,13 +193,13 @@ internal sealed partial class TursoGalleryStore
         sqliteTransaction.Commit();
     });
 
-    private static async Task DeleteDirectoryIndexAsync(DbConnection sqliteConnection, DbTransaction sqliteTransaction, byte[] directory)
+    private static async Task DeleteDirectoryIndexAsync(DbConnection dbConnection, DbTransaction dbTransaction, byte[] directory)
     {
-        using var sqliteCommand = DriveOperationCommandFactory.CreateDeleteDirectoryIndex(sqliteConnection, sqliteTransaction, directory);
+        using var sqliteCommand = DriveOperationCommandFactory.CreateDeleteDirectoryIndex(dbConnection, dbTransaction, directory);
         await sqliteCommand.ExecuteNonQueryAsync();
     }
 
-    private static async Task UpsertIndexedFilesAsync(DbConnection sqliteConnection, DbTransaction sqliteTransaction,
+    private static async Task UpsertIndexedFilesAsync(DbConnection dbConnection, DbTransaction dbTransaction,
         IReadOnlyCollection<(byte[] Directory, IndexedFile File)> files)
     {
         byte[] directory;
@@ -207,16 +207,16 @@ internal sealed partial class TursoGalleryStore
         foreach (var indexedEntry in files)
         {
             (directory, indexedFile) = indexedEntry;
-            await UpsertIndexedFilesAsync(sqliteConnection, sqliteTransaction, directory, [indexedFile]);
+            await UpsertIndexedFilesAsync(dbConnection, dbTransaction, directory, [indexedFile]);
         }
     }
 
-    private static async Task UpsertIndexedFilesAsync(DbConnection sqliteConnection, DbTransaction sqliteTransaction,
+    private static async Task UpsertIndexedFilesAsync(DbConnection dbConnection, DbTransaction dbTransaction,
         byte[] directory, IEnumerable<IndexedFile> files)
     {
         foreach (var indexedFile in files)
         {
-            using var sqliteCommand = DriveOperationCommandFactory.CreateUpsertIndexedFile(sqliteConnection, sqliteTransaction, directory, indexedFile);
+            using var sqliteCommand = DriveOperationCommandFactory.CreateUpsertIndexedFile(dbConnection, dbTransaction, directory, indexedFile);
             await sqliteCommand.ExecuteNonQueryAsync();
         }
     }
@@ -233,12 +233,12 @@ internal sealed partial class TursoGalleryStore
         return await ReadIndexedLengthsAsync(sqliteCommand);
     });
 
-    private static async Task<Dictionary<string, long>> ReadIndexedLengthsAsync(DbCommand sqliteCommand)
+    private static async Task<Dictionary<string, long>> ReadIndexedLengthsAsync(DbCommand dbCommand)
     {
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync();
+        await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
         var lengthsByTarget = new Dictionary<string, long>(StringComparer.Ordinal);
-        while (await sqliteDataReader.ReadAsync())
-            lengthsByTarget[Convert.ToHexString(sqliteDataReader.GetFieldValue<byte[]>(0))] = sqliteDataReader.GetInt64(1);
+        while (await dbDataReader.ReadAsync())
+            lengthsByTarget[Convert.ToHexString(dbDataReader.GetFieldValue<byte[]>(0))] = dbDataReader.GetInt64(1);
         return lengthsByTarget;
     }
 

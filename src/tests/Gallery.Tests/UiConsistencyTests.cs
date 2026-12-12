@@ -423,7 +423,7 @@ public sealed class UiConsistencyTests
         await Invoke(fixture, home, "Navigation.SwitchWorkflowAsync", "unorganized");
         ComponentTestAccess.Set(home, "Session.Collections.IsBusy", true);
         await Invoke(fixture, home, "Navigation.SwitchWorkflowAsync", "settings");
-        await Invoke(fixture, home, "Navigation.NavigateCollectionsAsync", new CollectionLocation(moved.Catalog.Collections[0].Id));
+        await Invoke(fixture, home, "Navigation.NavigateCollectionsAsync", new CollectionLocation(moved.UpdatedCatalog.Collections[0].Id));
         Assert.Equal("unorganized", Field<string>(home, "Navigation.Section"));
         Assert.True(Field<CollectionLocation>(home, "Session.Collections.Location").Unorganized);
         var html = await Html(fixture, root);
@@ -445,7 +445,7 @@ public sealed class UiConsistencyTests
         var (home, _) = await fixture.RenderWorkspaceAsync();
         var moved = await vault.Scope.Collections.MoveMediaToDestinationAsync([image.Id], "New collection", "New set");
         await Invoke(fixture, fixture.LatestComponent<LibraryWorkbench>(), "DestinationSavedAsync", moved);
-        await Invoke(fixture, home, "Navigation.NavigateCollectionsAsync", new CollectionLocation(moved.Catalog.Collections[0].Id, moved.Catalog.Sets[0].Id));
+        await Invoke(fixture, home, "Navigation.NavigateCollectionsAsync", new CollectionLocation(moved.UpdatedCatalog.Collections[0].Id, moved.UpdatedCatalog.Sets[0].Id));
         await Invoke(fixture, home, "Session.UndoOrganizationAsync");
         Assert.Equal(new CollectionLocation(), Field<CollectionLocation>(home, "Session.Collections.Location"));
         Assert.Null(Assert.Single(await vault.Scope.Catalog.ListAsync()).SetId);

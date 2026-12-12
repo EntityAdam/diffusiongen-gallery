@@ -59,35 +59,35 @@ internal sealed class ImportSource : IAsyncDisposable
 
     public static async Task DeleteVerifiedPathAsync(string sourcePath, string expectedSha256, Func<Task>? deleted = null)
     {
-        var claim = ClaimSourcePath(sourcePath);
+        var claimedSource = ClaimSourcePath(sourcePath);
         string actualSha256;
         try
         {
-            if ((File.GetAttributes(claim.ClaimedPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            if ((File.GetAttributes(claimedSource.ClaimedPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                 throw new IOException("The original is a directory or link.");
-            actualSha256 = await ReadClaimedSourceSha256Async(claim.ClaimedPath);
+            actualSha256 = await ReadClaimedSourceSha256Async(claimedSource.ClaimedPath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            RestoreClaimedSource(claim, exception);
+            RestoreClaimedSource(claimedSource, exception);
             throw;
         }
 
         if (!actualSha256.Equals(expectedSha256, StringComparison.Ordinal))
         {
-            RestoreClaimedSource(claim);
+            RestoreClaimedSource(claimedSource);
             throw new InvalidOperationException("Source changed since import; it was not deleted.");
         }
 
-        try { File.Delete(claim.ClaimedPath); }
+        try { File.Delete(claimedSource.ClaimedPath); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            RestoreClaimedSource(claim, exception);
+            RestoreClaimedSource(claimedSource, exception);
             throw new InvalidOperationException("Encrypted import succeeded, but source deletion failed.", exception);
         }
 
         if (deleted is not null) await deleted();
-        DeleteEmptyStagingDirectory(claim.StagingDirectory);
+        DeleteEmptyStagingDirectory(claimedSource.StagingDirectory);
     }
 
     public static async Task ReconcilePendingDeletesAsync(
@@ -165,20 +165,20 @@ internal sealed class ImportSource : IAsyncDisposable
         return Convert.ToHexString(await SHA256.HashDataAsync(fileStream));
     }
 
-    private static void RestoreClaimedSource(ClaimedSource claim, Exception? cause = null)
+    private static void RestoreClaimedSource(ClaimedSource claimedSource, Exception? cause = null)
     {
         try
         {
-            File.Move(claim.ClaimedPath, claim.SourcePath);
+            File.Move(claimedSource.ClaimedPath, claimedSource.SourcePath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             throw new InvalidOperationException(
-                $"The source could not be restored to '{claim.SourcePath}' and is preserved at '{claim.ClaimedPath}'.",
+                $"The source could not be restored to '{claimedSource.SourcePath}' and is preserved at '{claimedSource.ClaimedPath}'.",
                 cause is null ? exception : new AggregateException(cause, exception));
         }
 
-        DeleteEmptyStagingDirectory(claim.StagingDirectory);
+        DeleteEmptyStagingDirectory(claimedSource.StagingDirectory);
     }
 
     private static async Task ReconcileStagingDirectoryAsync(
@@ -188,17 +188,17 @@ internal sealed class ImportSource : IAsyncDisposable
         if ((File.GetAttributes(stagingDirectory) & FileAttributes.ReparsePoint) != 0)
             throw RecoveryRequired(stagingDirectory, "the staging directory is a reparse point");
 
-        var entries = Directory.EnumerateFileSystemEntries(stagingDirectory).ToArray();
-        if (entries.Length == 0)
+        var stagingEntryPaths = Directory.EnumerateFileSystemEntries(stagingDirectory).ToArray();
+        if (stagingEntryPaths.Length == 0)
         {
             DeleteEmptyStagingDirectory(stagingDirectory);
             return;
         }
 
-        if (entries.Length != 1 || Directory.Exists(entries[0]))
+        if (stagingEntryPaths.Length != 1 || Directory.Exists(stagingEntryPaths[0]))
             throw RecoveryRequired(stagingDirectory, "the staging directory has unexpected contents");
 
-        var stagedPath = entries[0];
+        var stagedPath = stagingEntryPaths[0];
         if ((File.GetAttributes(stagedPath) & FileAttributes.ReparsePoint) != 0)
             throw RecoveryRequired(stagedPath, "the staged source is a reparse point");
 
@@ -248,13 +248,13 @@ internal sealed class ImportSource : IAsyncDisposable
     private static Dictionary<string, HashSet<string>> BuildCatalogHashIndex(
         IEnumerable<CatalogImportSource> catalogSources)
     {
-        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var result = new Dictionary<string, HashSet<string>>(comparer);
-        foreach (var source in catalogSources)
+        var stringComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var result = new Dictionary<string, HashSet<string>>(stringComparer);
+        foreach (var catalogImportSource in catalogSources)
         {
-            if (string.IsNullOrWhiteSpace(source.SourcePath)) continue;
+            if (string.IsNullOrWhiteSpace(catalogImportSource.SourcePath)) continue;
             string fullPath;
-            try { fullPath = Path.GetFullPath(source.SourcePath); }
+            try { fullPath = Path.GetFullPath(catalogImportSource.SourcePath); }
             catch (Exception exception) when (
                 exception is ArgumentException or NotSupportedException or PathTooLongException)
             {
@@ -263,7 +263,7 @@ internal sealed class ImportSource : IAsyncDisposable
 
             if (!result.TryGetValue(fullPath, out var hashes))
                 result.Add(fullPath, hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            hashes.Add(source.Sha256);
+            hashes.Add(catalogImportSource.Sha256);
         }
         return result;
     }
@@ -287,9 +287,9 @@ internal sealed class ImportSource : IAsyncDisposable
     }
 
     private static InvalidOperationException RecoveryRequired(
-        string stagedPath, string reason, Exception? cause = null) =>
+        string stagedPath, string reason, Exception? exception = null) =>
         new($"Source deletion recovery requires manual attention: {reason}. Staged content is preserved at '{stagedPath}'.",
-            cause);
+            exception);
 
     private static void DeleteEmptyStagingDirectory(string stagingDirectory)
     {

@@ -18,11 +18,11 @@ internal sealed class VaultAccess
     public VaultAccess(
         GalleryLifetime galleryLifetime,
         VaultSession vaultSession,
-        VaultSessionLockPolicy sessionLockPolicy)
+        VaultSessionLockPolicy vaultSessionLockPolicy)
     {
         this.galleryLifetime = galleryLifetime;
         this.vaultSession = vaultSession;
-        this.sessionLockPolicy = sessionLockPolicy;
+        this.sessionLockPolicy = vaultSessionLockPolicy;
         vaultSession.AutoLocked += HandleAutoLock;
     }
 
@@ -30,8 +30,8 @@ internal sealed class VaultAccess
 
     public void LockVault()
     {
-        var expectedCheckout = sessionLockPolicy.LockAndCaptureCheckout();
-        _ = ReleaseCheckoutAfterOperationsAsync(expectedCheckout);
+        var vaultCheckout = sessionLockPolicy.LockAndCaptureCheckout();
+        _ = ReleaseCheckoutAfterOperationsAsync(vaultCheckout);
     }
 
     public Task UnlockWithPassphraseAsync(string passphrase) =>
@@ -51,14 +51,14 @@ internal sealed class VaultAccess
         var lockRequestsAtAdmission = sessionLockPolicy.ExplicitLockRequests;
         await galleryLifetime.Gate.WaitAsync();
         VaultOpenTelemetry.Record(activity, "vault.unlock.gate_wait_ms", started);
-        VaultCheckout? acquiredCheckout = null;
+        VaultCheckout? vaultCheckout = null;
         try
         {
             if (sessionLockPolicy.ExplicitLockRequests != lockRequestsAtAdmission)
                 throw new InvalidOperationException("Vault unlock was superseded by an explicit lock request.");
-            var checkoutWasMissing = galleryLifetime.Current.Checkout is null;
+            var checkoutWasMissing = galleryLifetime.Current.VaultCheckout is null;
             galleryLifetime.EnsureCheckout();
-            if (checkoutWasMissing) acquiredCheckout = galleryLifetime.Current.Checkout;
+            if (checkoutWasMissing) vaultCheckout = galleryLifetime.Current.VaultCheckout;
             var store = galleryLifetime.Current.VaultStore;
             var key = credentialKind == VaultCredentialKind.RecoveryPhrase
                 ? await store.UnlockWithRecoveryPhraseAsync(credential)
@@ -78,15 +78,15 @@ internal sealed class VaultAccess
             wasSuperseded = sessionLockPolicy.ExplicitLockRequests != lockRequestsAtAdmission;
             galleryLifetime.Gate.Release();
             // A lock during initial acquisition could not capture the unpublished checkout.
-            if (wasSuperseded && acquiredCheckout is not null)
-                _ = ReleaseCheckoutAfterOperationsAsync(acquiredCheckout);
+            if (wasSuperseded && vaultCheckout is not null)
+                _ = ReleaseCheckoutAfterOperationsAsync(vaultCheckout);
             VaultOpenTelemetry.Record(activity, "vault.unlock.elapsed_ms", started);
         }
     }
 
     private void HandleAutoLock()
     {
-        _ = ReleaseCheckoutAfterOperationsAsync(galleryLifetime.Current.Checkout);
+        _ = ReleaseCheckoutAfterOperationsAsync(galleryLifetime.Current.VaultCheckout);
         AutoLockNotificationPublisher.Publish(AutoLocked);
     }
 
@@ -95,36 +95,36 @@ internal sealed class VaultAccess
     internal async Task ReleaseCheckoutAfterOperationsAsync()
     {
         await galleryLifetime.Gate.WaitAsync();
-        VaultCheckout? expectedCheckout;
-        try { expectedCheckout = galleryLifetime.Current.Checkout; }
+        VaultCheckout? vaultCheckout;
+        try { vaultCheckout = galleryLifetime.Current.VaultCheckout; }
         finally { galleryLifetime.Gate.Release(); }
-        await ReleaseCheckoutAfterOperationsAsync(expectedCheckout);
+        await ReleaseCheckoutAfterOperationsAsync(vaultCheckout);
     }
 
-    internal async Task ReleaseCheckoutAfterOperationsAsync(VaultCheckout? expectedCheckout)
+    internal async Task ReleaseCheckoutAfterOperationsAsync(VaultCheckout? vaultCheckout)
     {
-        if (expectedCheckout is null) return;
+        if (vaultCheckout is null) return;
         while (true)
         {
             await vaultSession.WhenDrainedAsync();
             await galleryLifetime.Gate.WaitAsync();
-            Task? remainingDrainTask;
-            try { remainingDrainTask = TryReleaseCheckoutAfterOperationsAsync(expectedCheckout); }
+            Task? task;
+            try { task = TryReleaseCheckoutAfterOperationsAsync(vaultCheckout); }
             finally { galleryLifetime.Gate.Release(); }
-            if (remainingDrainTask is null) return;
-            await remainingDrainTask;
+            if (task is null) return;
+            await task;
         }
     }
 
     // Caller owns galleryLifetime.Gate, which excludes unlock and location replacement.
     internal Task? TryReleaseCheckoutAfterOperationsAsync(VaultCheckout expectedCheckout)
     {
-        if (!ReferenceEquals(galleryLifetime.Current.Checkout, expectedCheckout)) return null;
+        if (!ReferenceEquals(galleryLifetime.Current.VaultCheckout, expectedCheckout)) return null;
         bool vaultIsUnlocked;
-        Task drainTask;
-        (vaultIsUnlocked, drainTask) = vaultSession.ReadCheckoutReleaseState();
+        Task task;
+        (vaultIsUnlocked, task) = vaultSession.ReadCheckoutReleaseState();
         if (vaultIsUnlocked) return null;
-        if (!drainTask.IsCompleted) return drainTask;
+        if (!task.IsCompleted) return task;
         galleryLifetime.ReleaseCheckout();
         return null;
     }

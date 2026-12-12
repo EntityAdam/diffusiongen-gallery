@@ -42,8 +42,8 @@ internal sealed class GalleryRestore(VaultLocationCoordinator vaultLocationCoord
         string connectionString, string latestBackupName, string destinationDirectory,
         string credential, bool useRecovery = false, string? name = null)
     {
-        var target = CreateRestoreTarget(sourceType, localDirectory, azureContainer, azurePrefix, connectionString);
-        await vaultLocationCoordinator.RestoreVaultFromTargetAsync(target, latestBackupName, destinationDirectory, credential,
+        var backupTarget = CreateRestoreTarget(sourceType, localDirectory, azureContainer, azurePrefix, connectionString);
+        await vaultLocationCoordinator.RestoreVaultFromTargetAsync(backupTarget, latestBackupName, destinationDirectory, credential,
             useRecovery ? VaultCredentialKind.RecoveryPhrase : VaultCredentialKind.Passphrase,
             name, sourceType == LocalSourceType ? localDirectory : null);
     }

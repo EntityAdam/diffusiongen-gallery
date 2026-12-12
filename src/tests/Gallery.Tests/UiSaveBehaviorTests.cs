@@ -57,10 +57,10 @@ public sealed class UiSaveBehaviorTests
 
         await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => Invoke(dialog, "MoveAsync"));
         Assert.NotNull(saved);
-        Assert.Equal("New collection", Assert.Single(saved.Catalog.Collections).Name);
-        Assert.Equal("New set", Assert.Single(saved.Catalog.Sets).Name);
-        Assert.Equal(saved.Catalog.Sets[0].Id, Assert.Single(await vault.Scope.Catalog.ListAsync()).SetId);
-        await vault.Scope.Collections.UndoCollectionChangeAsync(saved.Undo);
+        Assert.Equal("New collection", Assert.Single(saved.UpdatedCatalog.Collections).Name);
+        Assert.Equal("New set", Assert.Single(saved.UpdatedCatalog.Sets).Name);
+        Assert.Equal(saved.UpdatedCatalog.Sets[0].Id, Assert.Single(await vault.Scope.Catalog.ListAsync()).SetId);
+        await vault.Scope.Collections.UndoCollectionChangeAsync(saved.UndoState);
         Assert.Empty((await vault.Scope.Collections.LoadCollectionCatalogAsync()).Collections);
         Assert.Null(Assert.Single(await vault.Scope.Catalog.ListAsync()).SetId);
     }

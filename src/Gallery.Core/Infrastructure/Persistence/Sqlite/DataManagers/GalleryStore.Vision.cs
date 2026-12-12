@@ -12,30 +12,30 @@ internal sealed partial class GalleryStore
     {
         await using var connection = await OpenAsync();
         using var command = GalleryStoreCommandFactory.CreateReadVisionAnalysis(connection, id);
-        return await command.ExecuteScalarAsync() is byte[] bytes ? DecodeSetting<VisionAnalysis>(bytes, $"vision-analysis:v1:{id}", key) : null;
+        return await command.ExecuteScalarAsync() is byte[] encodedVisionAnalysisBytes ? DecodeSetting<VisionAnalysis>(encodedVisionAnalysisBytes, $"vision-analysis:v1:{id}", key) : null;
     }
 
-    public async Task CommitVisionApprovalAsync(ImageRecord record, TagCatalog catalog, VisionAnalysis? analysis,
-        VisionCheckpoint? checkpoint, byte[] key)
+    public async Task CommitVisionApprovalAsync(ImageRecord imageRecord, TagCatalog tagCatalog, VisionAnalysis? visionAnalysis,
+        VisionCheckpoint? visionCheckpoint, byte[] key)
     {
         await using var connection = await OpenAsync();
         using var transaction = connection.BeginTransaction();
-        await WriteUpdatedRecordAsync(connection, transaction, record, key, CancellationToken.None);
+        await WriteUpdatedRecordAsync(connection, transaction, imageRecord, key, CancellationToken.None);
         await SaveCatalogSettingAsync(connection, transaction, TagCatalog.SettingId,
-            EncodeSetting(catalog, TagCatalog.SettingPurpose, key));
-        if (analysis is not null)
-            await SaveVisionAnalysisAsync(connection, transaction, record.Id,
-                EncodeSetting(analysis, $"vision-analysis:v1:{record.Id}", key));
-        if (checkpoint is not null)
+            EncodeSetting(tagCatalog, TagCatalog.SettingPurpose, key));
+        if (visionAnalysis is not null)
+            await SaveVisionAnalysisAsync(connection, transaction, imageRecord.Id,
+                EncodeSetting(visionAnalysis, $"vision-analysis:v1:{imageRecord.Id}", key));
+        if (visionCheckpoint is not null)
             await SaveCatalogSettingAsync(connection, transaction, VisionCheckpoint.SettingId,
-                EncodeSetting(checkpoint, VisionCheckpoint.SettingPurpose, key));
+                EncodeSetting(visionCheckpoint, VisionCheckpoint.SettingPurpose, key));
         transaction.Commit();
     }
 
-    private static async Task SaveVisionAnalysisAsync(SqliteConnection connection, SqliteTransaction transaction,
+    private static async Task SaveVisionAnalysisAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction,
         string id, byte[] payload)
     {
-        using var command = GalleryStoreCommandFactory.CreateSaveVisionAnalysis(connection, transaction, id, payload);
+        using var command = GalleryStoreCommandFactory.CreateSaveVisionAnalysis(sqliteConnection, sqliteTransaction, id, payload);
         await command.ExecuteNonQueryAsync();
     }
 }

@@ -23,7 +23,7 @@ using SixLabors.ImageSharp;
 namespace Gallery.Core.Features.Ingestion.Managers;
 
 /// <summary>Runs ingestion against the catalog selected by the caller's vault lease.</summary>
-internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim catalogGate, ImportMediaPreparer mediaPreparer)
+internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim catalogGate, ImportMediaPreparer importMediaPreparer)
 {
     private static readonly object TimingObserverFailureFileGate = new();
     private const string TimingObserverFailureFileName = ".timing-observer-failures.ndjson";
@@ -38,85 +38,85 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         finally { catalogGate.Release(); }
     }
 
-    public async Task<ImageRecord> ImportAsync(Stream input, string name, string sourceFolder,
+    public async Task<ImageRecord> ImportAsync(Stream stream, string name, string sourceFolder,
         string sourcePath, byte[] key, string mediaRoot)
     {
-        var prepared = await PrepareImportAsync(input, name, sourceFolder, sourcePath, key, timings: null, mediaRoot);
-        if (prepared is null)
+        var preparedImport = await PrepareImportAsync(stream, name, sourceFolder, sourcePath, key, ingestionTimings: null, mediaRoot);
+        if (preparedImport is null)
             throw new InvalidOperationException($"'{name}' is already in the gallery.");
-        return await PersistImportAsync(prepared, name, key);
+        return await PersistImportAsync(preparedImport, name, key);
     }
 
     private async Task<PreparedImport?> PrepareImportAsync(
-        Stream input, string name, string sourceFolder, string sourcePath, byte[] key,
-        IngestionTimings? timings, string mediaRoot)
+        Stream stream, string name, string sourceFolder, string sourcePath, byte[] key,
+        IngestionTimings? ingestionTimings, string mediaRoot)
     {
-        var isVideo = IngestionSourceScanner.IsVideoName(name);
-        using var original = await ReadImportContentAsync(input, name, isVideo, timings);
-        var bytes = original.GetBuffer().AsMemory(0, (int)original.Length);
+        var sourceIsVideo = IngestionSourceScanner.IsVideoName(name);
+        using var memoryStream = await ReadImportContentAsync(stream, name, sourceIsVideo, ingestionTimings);
+        var bytes = memoryStream.GetBuffer().AsMemory(0, (int)memoryStream.Length);
         try
         {
-            var sourceHash = ComputeSourceHash(bytes, timings);
-            if (await IsDuplicateImportAsync(sourceHash, key, timings)) return null;
-            var prepared = isVideo
-                ? await mediaPreparer.PrepareVideoAsync(bytes, name, sourceFolder, sourcePath, sourceHash, key, timings, mediaRoot)
-                : await ImportMediaPreparer.PrepareImageAsync(original, name, sourceFolder, sourcePath, sourceHash, key, timings, mediaRoot);
-            if (input is FileStream sourceFile)
-                prepared = prepared with
+            var sourceHash = ComputeSourceHash(bytes, ingestionTimings);
+            if (await IsDuplicateImportAsync(sourceHash, key, ingestionTimings)) return null;
+            var preparedImport = sourceIsVideo
+                ? await importMediaPreparer.PrepareVideoAsync(bytes, name, sourceFolder, sourcePath, sourceHash, key, ingestionTimings, mediaRoot)
+                : await ImportMediaPreparer.PrepareImageAsync(memoryStream, name, sourceFolder, sourcePath, sourceHash, key, ingestionTimings, mediaRoot);
+            if (stream is FileStream sourceFile)
+                preparedImport = preparedImport with
                 {
-                    Record = prepared.Record with { SourceCreatedAt = File.GetCreationTimeUtc(sourceFile.SafeFileHandle) }
+                    ImageRecord = preparedImport.ImageRecord with { SourceCreatedAt = File.GetCreationTimeUtc(sourceFile.SafeFileHandle) }
                 };
-            return prepared;
+            return preparedImport;
         }
-        finally { CryptographicOperations.ZeroMemory(original.GetBuffer()); }
+        finally { CryptographicOperations.ZeroMemory(memoryStream.GetBuffer()); }
     }
 
     private static async Task<MemoryStream> ReadImportContentAsync(
-        Stream input, string name, bool isVideo, IngestionTimings? timings)
+        Stream stream, string name, bool isVideo, IngestionTimings? ingestionTimings)
     {
         var stageStart = Stopwatch.GetTimestamp();
-        var original = await ImportContentValidator.ReadAsync(input,
+        var memoryStream = await ImportContentValidator.ReadAsync(stream,
             isVideo ? MediaSizeLimits.MaxVideoBytes : MediaSizeLimits.MaxImageBytes,
             isVideo ? "Video exceeds the 256 MiB limit." : "Image exceeds the 50 MiB limit.");
-        timings?.Record(IngestionStage.ReadSource, stageStart);
-        timings?.AddSourceBytes(original.Length);
-        return original;
+        ingestionTimings?.Record(IngestionStage.ReadSource, stageStart);
+        ingestionTimings?.AddSourceBytes(memoryStream.Length);
+        return memoryStream;
     }
 
-    private static string ComputeSourceHash(ReadOnlyMemory<byte> bytes, IngestionTimings? timings)
+    private static string ComputeSourceHash(ReadOnlyMemory<byte> bytes, IngestionTimings? ingestionTimings)
     {
         var stageStart = Stopwatch.GetTimestamp();
         var sourceHash = Convert.ToHexString(SHA256.HashData(bytes.Span));
-        timings?.Record(IngestionStage.HashSource, stageStart);
+        ingestionTimings?.Record(IngestionStage.HashSource, stageStart);
         return sourceHash;
     }
 
     private async Task<bool> IsDuplicateImportAsync(string sourceHash, byte[] key,
-        IngestionTimings? timings)
+        IngestionTimings? ingestionTimings)
     {
         var stageStart = Stopwatch.GetTimestamp();
         await catalogGate.WaitAsync();
-        timings?.Record(IngestionStage.DuplicateWait, stageStart);
+        ingestionTimings?.Record(IngestionStage.DuplicateWait, stageStart);
         stageStart = Stopwatch.GetTimestamp();
         try { return await galleryStore.ContainsFingerprintAsync(sourceHash, key); }
         finally
         {
-            timings?.Record(IngestionStage.DuplicateCheck, stageStart);
+            ingestionTimings?.Record(IngestionStage.DuplicateCheck, stageStart);
             catalogGate.Release();
         }
     }
 
-    private async Task<ImageRecord> PersistImportAsync(PreparedImport prepared, string name, byte[] key)
+    private async Task<ImageRecord> PersistImportAsync(PreparedImport preparedImport, string name, byte[] key)
     {
-        StagedImport? uncommittedStagedImport = await StagedImportWriter.WriteAsync(prepared);
-        var entry = uncommittedStagedImport.Entry;
+        StagedImport? uncommittedStagedImport = await StagedImportWriter.WriteAsync(preparedImport);
+        var importCatalogEntry = uncommittedStagedImport.ImportCatalogEntry;
         try
         {
-            var committed = await galleryStore.CommitImportsAsync([entry], key);
+            var committed = await galleryStore.CommitImportsAsync([importCatalogEntry], key);
             if (committed.DuplicateIds.Length != 0)
                 throw new InvalidOperationException($"'{name}' is already in the gallery.");
             uncommittedStagedImport = null;
-            return entry.Record;
+            return importCatalogEntry.ImageRecord;
         }
         catch (Exception importError)
         {
@@ -126,7 +126,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
                 catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
                 {
                     throw new AggregateException(
-                        $"Import failed and uncommitted ciphertext remains at '{entry.Record.StoredPath}'.",
+                        $"Import failed and uncommitted ciphertext remains at '{importCatalogEntry.ImageRecord.StoredPath}'.",
                         importError, cleanupError);
                 }
             }
@@ -134,18 +134,18 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         }
     }
 
-    public async Task ImportFolderAsync(string folder, FolderSearchScope searchScope, Action<string>? progress,
+    public async Task ImportFolderAsync(string folder, FolderSearchScope folderSearchScope, Action<string>? progress,
         SourceRetention sourceRetention, Func<ImportProgress, Task>? reportProgress,
-        Action<IngestionTimingReport>? reportTimings, IngestionOptions options, IngestionScan? scan,
-        IngestionMediaSelection mediaSelection, string catalogRoot, string mediaRoot, byte[] key)
+        Action<IngestionTimingReport>? reportTimings, IngestionOptions ingestionOptions, IngestionScan? ingestionScan,
+        IngestionMediaSelection ingestionMediaSelection, string catalogRoot, string mediaRoot, byte[] key)
     {
         folder = ResolveImportFolder(folder);
-        ValidateScanIfPresent(scan, folder, searchScope, catalogRoot, mediaRoot);
+        ValidateScanIfPresent(ingestionScan, folder, folderSearchScope, catalogRoot, mediaRoot);
         var timingSession = StartTimingSession(reportTimings, folder, mediaRoot, catalogRoot);
         try
         {
-            await RunFolderImportAsync(folder, searchScope, progress, sourceRetention, reportProgress,
-                options, scan, mediaSelection, catalogRoot, mediaRoot, key, timingSession?.Timings);
+            await RunFolderImportAsync(folder, folderSearchScope, progress, sourceRetention, reportProgress,
+                ingestionOptions, ingestionScan, ingestionMediaSelection, catalogRoot, mediaRoot, key, timingSession?.Timings);
         }
         finally
         {
@@ -153,40 +153,40 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         }
     }
 
-    private async Task RunFolderImportAsync(string folder, FolderSearchScope searchScope, Action<string>? progress,
-        SourceRetention sourceRetention, Func<ImportProgress, Task>? reportProgress, IngestionOptions options,
-        IngestionScan? scan, IngestionMediaSelection mediaSelection, string catalogRoot, string mediaRoot,
-        byte[] key, IngestionTimings? timings)
+    private async Task RunFolderImportAsync(string folder, FolderSearchScope folderSearchScope, Action<string>? progress,
+        SourceRetention sourceRetention, Func<ImportProgress, Task>? reportProgress, IngestionOptions ingestionOptions,
+        IngestionScan? ingestionScan, IngestionMediaSelection ingestionMediaSelection, string catalogRoot, string mediaRoot,
+        byte[] key, IngestionTimings? ingestionTimings)
     {
-        await ReportInitialProgressAsync(reportProgress, scan, timings, catalogRoot);
-        var mediaPaths = await ResolveMediaPathsAsync(folder, searchScope, scan, mediaSelection, timings);
+        await ReportInitialProgressAsync(reportProgress, ingestionScan, ingestionTimings, catalogRoot);
+        var mediaPaths = await ResolveMediaPathsAsync(folder, folderSearchScope, ingestionScan, ingestionMediaSelection, ingestionTimings);
         var stageStart = Stopwatch.GetTimestamp();
         await PrepareFingerprintIndexAsync(key);
-        timings?.Record(IngestionStage.Backfill, stageStart);
+        ingestionTimings?.Record(IngestionStage.Backfill, stageStart);
 
         using var progressGate = new SemaphoreSlim(1);
         var progressSnapshot = FolderImportProgress.CreateSnapshotBox(mediaPaths.Length);
-        Task ReportFolderProgressAsync(string status, ProgressReportMode reportMode, string? name) =>
+        Task ReportFolderProgressAsync(string status, ProgressReportMode progressReportMode, string? name) =>
             FolderImportProgress.ReportAsync(progressGate, progressSnapshot, progress, reportProgress,
-                status, reportMode, name, catalogRoot, timings);
-        Task RecordCompletionAsync(PendingImport item) =>
+                status, progressReportMode, name, catalogRoot, ingestionTimings);
+        Task RecordCompletionAsync(PendingImport pendingImport) =>
             FolderImportProgress.RecordCompletionAsync(progressGate, progressSnapshot,
-                item.CommittedRecord is not null, item.WasSkipped && item.Failure is null, item.Failure is not null);
+                pendingImport.CommittedRecord is not null, pendingImport.WasSkipped && pendingImport.Failure is null, pendingImport.Failure is not null);
 
         var failuresByPathIndex = new Exception?[mediaPaths.Length];
-        var parallelism = new ParallelOptions { MaxDegreeOfParallelism = options.Workers };
-        timings?.SetFiles(mediaPaths.Length, options.Workers);
+        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = ingestionOptions.Workers };
+        ingestionTimings?.SetFiles(mediaPaths.Length, ingestionOptions.Workers);
         await ReportFolderProgressAsync("Importing media...", ProgressReportMode.Immediate, null);
-        foreach (var indices in Enumerable.Range(0, mediaPaths.Length).Chunk(options.CatalogBatchSize))
+        foreach (var indices in Enumerable.Range(0, mediaPaths.Length).Chunk(ingestionOptions.CatalogBatchSize))
         {
-            var pending = indices.Select(index => new PendingImport(index, mediaPaths[index])).ToArray();
+            var pendingImports = indices.Select(index => new PendingImport(index, mediaPaths[index])).ToArray();
             Exception? interruption = null;
             try
             {
-                await PrepareBatchAsync(pending, parallelism, sourceRetention, key, mediaRoot, timings,
+                await PrepareBatchAsync(pendingImports, parallelOptions, sourceRetention, key, mediaRoot, ingestionTimings,
                     ReportFolderProgressAsync);
-                await CommitBatchAsync(pending, key, timings);
-                await FinalizeBatchAsync(pending, parallelism, sourceRetention, key, timings,
+                await CommitBatchAsync(pendingImports, key, ingestionTimings);
+                await FinalizeBatchAsync(pendingImports, parallelOptions, sourceRetention, key, ingestionTimings,
                     RecordCompletionAsync, ReportFolderProgressAsync, failuresByPathIndex);
             }
             catch (Exception exception)
@@ -196,11 +196,11 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
             }
             finally
             {
-                await CleanupBatchAsync(pending, timings, interruption);
+                await CleanupBatchAsync(pendingImports, ingestionTimings, interruption);
             }
         }
 
-        FolderImportProgress.RecordOutcome(FolderImportProgress.CurrentSnapshot(progressSnapshot), timings);
+        FolderImportProgress.RecordOutcome(FolderImportProgress.CurrentSnapshot(progressSnapshot), ingestionTimings);
         await ReportFolderProgressAsync(
             mediaPaths.Length == 0 ? "No supported media found." : "Ingestion complete.",
             ProgressReportMode.Immediate, null);
@@ -215,13 +215,13 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     }
 
     private static void ValidateScanIfPresent(
-        IngestionScan? scan, string folder, FolderSearchScope searchScope, string catalogRoot, string mediaRoot)
+        IngestionScan? ingestionScan, string folder, FolderSearchScope folderSearchScope, string catalogRoot, string mediaRoot)
     {
-        if (scan is not null) IngestionSourceScanner.ValidateScan(scan, folder, searchScope, catalogRoot, mediaRoot);
+        if (ingestionScan is not null) IngestionSourceScanner.ValidateScan(ingestionScan, folder, folderSearchScope, catalogRoot, mediaRoot);
     }
 
     private static async Task ReportInitialProgressAsync(
-        Func<ImportProgress, Task>? reportProgress, IngestionScan? scan, IngestionTimings? timings, string vaultRoot)
+        Func<ImportProgress, Task>? reportProgress, IngestionScan? ingestionScan, IngestionTimings? ingestionTimings, string vaultRoot)
     {
         if (reportProgress is null) return;
         var reportStart = Stopwatch.GetTimestamp();
@@ -229,33 +229,33 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         {
             await IngestionProgressCallbackGuard.RunAsync(vaultRoot, () =>
                 reportProgress(new ImportProgress(null, 0, 0, 0,
-                    scan is null ? "Scanning selected folder..." : "Checking scanned files and disk space...")));
+                    ingestionScan is null ? "Scanning selected folder..." : "Checking scanned files and disk space...")));
         }
-        finally { timings?.Record(IngestionStage.ReportProgress, reportStart); }
+        finally { ingestionTimings?.Record(IngestionStage.ReportProgress, reportStart); }
     }
 
     private async Task<string[]> ResolveMediaPathsAsync(
-        string folder, FolderSearchScope searchScope, IngestionScan? scan,
-        IngestionMediaSelection mediaSelection, IngestionTimings? timings)
+        string folder, FolderSearchScope folderSearchScope, IngestionScan? ingestionScan,
+        IngestionMediaSelection ingestionMediaSelection, IngestionTimings? ingestionTimings)
     {
         var stageStart = Stopwatch.GetTimestamp();
         var mediaPaths = await Task.Run(() =>
         {
-            if (scan is null)
-                return IngestionSourceScanner.DiscoverMediaPaths(folder, searchScope)
+            if (ingestionScan is null)
+                return IngestionSourceScanner.DiscoverMediaPaths(folder, folderSearchScope)
                     .Where(path => IngestionSourceScanner.IsVideoName(path)
-                        ? (mediaSelection & IngestionMediaSelection.Videos) != 0
-                        : (mediaSelection & IngestionMediaSelection.Images) != 0).ToArray();
-            var files = scan.SelectFiles(mediaSelection);
+                        ? (ingestionMediaSelection & IngestionMediaSelection.Videos) != 0
+                        : (ingestionMediaSelection & IngestionMediaSelection.Images) != 0).ToArray();
+            var files = ingestionScan.SelectFiles(ingestionMediaSelection);
             if (files.IsEmpty) throw new InvalidOperationException("Select at least one media type with files to ingest.");
-            if (files.Any(file => file.IsVideo) && !mediaPreparer.VideoToolsAvailable)
+            if (files.Any(file => file.IsVideo) && !importMediaPreparer.VideoToolsAvailable)
                 throw new InvalidOperationException("Install ffmpeg and ffprobe, or disable Include Videos.");
             IngestionSourceScanner.ValidateScannedFiles(files);
-            if (!IngestionSourceScanner.MeasureSpace(scan, files).HasEnoughSpace)
+            if (!IngestionSourceScanner.MeasureSpace(ingestionScan, files).HasEnoughSpace)
                 throw new IOException("There is not enough available disk space for the selected media and catalog growth.");
             return files.Select(file => file.Path).ToArray();
         });
-        timings?.Record(IngestionStage.Discover, stageStart);
+        ingestionTimings?.Record(IngestionStage.Discover, stageStart);
         return mediaPaths;
     }
 
@@ -275,12 +275,12 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     {
         if (reportTimings is null || timingSession is null) return;
         var session = timingSession.Value;
-        var completedMeasurement = new CompletedIngestionMeasurement(session.Start,
+        var completedIngestionMeasurement = new CompletedIngestionMeasurement(session.Start,
             Stopwatch.GetTimestamp(), session.Observations.ToImmutableArray());
         try
         {
             IngestionProgressCallbackGuard.Run(catalogRoot,
-                () => reportTimings!(IngestionTimingReports.CreateReport(completedMeasurement)));
+                () => reportTimings!(IngestionTimingReports.CreateReport(completedIngestionMeasurement)));
         }
         // code-review: override[pwi.validation-exception-handling.csharp.catch-site-justification] - timing observers are diagnostic only; import outcome must remain authoritative while observer failures are durably recorded for review.
         catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
@@ -310,29 +310,29 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
                 .Add("Folder", folder).Add("FailureCount", failures.Count), new AggregateException(failures));
     }
 
-    private async Task PrepareBatchAsync(PendingImport[] pending, ParallelOptions parallelism,
-        SourceRetention sourceRetention, byte[] key, string mediaRoot, IngestionTimings? timings,
+    private async Task PrepareBatchAsync(PendingImport[] pendingImports, ParallelOptions parallelOptions,
+        SourceRetention sourceRetention, byte[] key, string mediaRoot, IngestionTimings? ingestionTimings,
         Func<string, ProgressReportMode, string?, Task> reportFolderProgress)
     {
-        await Parallel.ForEachAsync(pending, parallelism, async (item, _) =>
+        await Parallel.ForEachAsync(pendingImports, parallelOptions, async (item, _) =>
         {
             try
             {
                 await reportFolderProgress($"Importing {item.Name}...", ProgressReportMode.Throttled, item.Name);
                 var start = Stopwatch.GetTimestamp();
                 var source = item.OpenSource(sourceRetention);
-                timings?.Record(IngestionStage.OpenSource, start);
+                ingestionTimings?.Record(IngestionStage.OpenSource, start);
                 ValidateImportName(item.Name);
-                var prepared = await PrepareImportAsync(source.Stream, item.Name, Path.GetDirectoryName(item.Path)!,
-                    item.Path, key, timings, mediaRoot);
-                if (prepared is null)
+                var preparedImport = await PrepareImportAsync(source.Stream, item.Name, Path.GetDirectoryName(item.Path)!,
+                    item.Path, key, ingestionTimings, mediaRoot);
+                if (preparedImport is null)
                 {
                     item.WasSkipped = true;
                     return;
                 }
                 start = Stopwatch.GetTimestamp();
-                await item.StageAsync(prepared);
-                timings?.Record(IngestionStage.WriteMedia, start);
+                await item.StageAsync(preparedImport);
+                ingestionTimings?.Record(IngestionStage.WriteMedia, start);
             }
             catch (Exception exception) when (IsImportFailure(exception))
             {
@@ -341,29 +341,29 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         });
     }
 
-    private async Task FinalizeBatchAsync(PendingImport[] pending, ParallelOptions parallelism,
-        SourceRetention sourceRetention, byte[] key, IngestionTimings? timings,
+    private async Task FinalizeBatchAsync(PendingImport[] pendingImports, ParallelOptions parallelOptions,
+        SourceRetention sourceRetention, byte[] key, IngestionTimings? ingestionTimings,
         Func<PendingImport, Task> recordCompletion,
         Func<string, ProgressReportMode, string?, Task> reportFolderProgress, Exception?[] failuresByPathIndex) =>
-        await Parallel.ForEachAsync(pending, parallelism, async (item, _) =>
+        await Parallel.ForEachAsync(pendingImports, parallelOptions, async (item, _) =>
         {
             try
             {
                 if (item.CommittedRecord is { } record && sourceRetention == SourceRetention.DeleteAfterVerification)
-                    await DeleteVerifiedSourceAsync(item, record.Id, key, timings);
+                    await DeleteVerifiedSourceAsync(item, record.Id, key, ingestionTimings);
             }
             catch (Exception exception) when (IsImportFailure(exception))
             {
                 item.RecordFailure(exception);
             }
 
-            await item.CleanupAsync(timings);
+            await item.CleanupAsync(ingestionTimings);
             if (item.Failure is { } failure)
                 failuresByPathIndex[item.Index] = new IOException($"Failed to import '{item.Path}'.", failure);
             await recordCompletion(item);
             await reportFolderProgress($"Processed {item.Name}",
                 item.Failure is not null ? ProgressReportMode.Immediate : ProgressReportMode.Throttled, null);
-            timings?.Record(IngestionStage.File, item.Started);
+            ingestionTimings?.Record(IngestionStage.File, item.Started);
         });
 
     private async Task DeleteVerifiedSourceAsync(PendingImport item, string id, byte[] key, IngestionTimings? timings)
@@ -398,39 +398,39 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         timings?.Record(IngestionStage.DeleteSource, start);
     }
 
-    private async Task CommitBatchAsync(PendingImport[] pending, byte[] key, IngestionTimings? timings)
+    private async Task CommitBatchAsync(PendingImport[] pendingImports, byte[] key, IngestionTimings? ingestionTimings)
     {
-        var ready = pending.Where(item => item.Failure is null && item.StagedEntry is not null).ToArray();
-        if (ready.Length == 0) return;
+        var commitCandidates = pendingImports.Where(item => item.Failure is null && item.StagedEntry is not null).ToArray();
+        if (commitCandidates.Length == 0) return;
 
         var start = Stopwatch.GetTimestamp();
         try
         {
-            var result = await galleryStore.CommitImportsAsync(ready.Select(item => item.StagedEntry!).ToArray(), key);
-            timings?.Record(IngestionStage.CatalogCommit, start);
-            foreach (var item in ready)
+            var result = await galleryStore.CommitImportsAsync(commitCandidates.Select(item => item.StagedEntry!).ToArray(), key);
+            ingestionTimings?.Record(IngestionStage.CatalogCommit, start);
+            foreach (var item in commitCandidates)
             {
-                if (result.DuplicateIds.Contains(item.StagedEntry!.Record.Id))
+                if (result.DuplicateIds.Contains(item.StagedEntry!.ImageRecord.Id))
                     item.WasSkipped = true;
                 else
                     item.AcceptCommit();
             }
-            if (ready.Any(item => item.CommittedRecord is not null))
-                timings?.Record(IngestionStage.CatalogInsert, start);
+            if (commitCandidates.Any(item => item.CommittedRecord is not null))
+                ingestionTimings?.Record(IngestionStage.CatalogInsert, start);
         }
         catch (Exception exception) when (IsImportFailure(exception))
         {
-            foreach (var item in ready)
-                item.RecordFailure(exception);
+            foreach (var pendingImport in commitCandidates)
+                pendingImport.RecordFailure(exception);
         }
     }
 
     private static async Task CleanupBatchAsync(
-        PendingImport[] pending, IngestionTimings? timings, Exception? interruption)
+        PendingImport[] pendingImports, IngestionTimings? ingestionTimings, Exception? interruption)
     {
         var failures = new List<Exception>();
-        foreach (var item in pending)
-            if (await item.CleanupAsync(timings) is { } failure)
+        foreach (var item in pendingImports)
+            if (await item.CleanupAsync(ingestionTimings) is { } failure)
                 failures.Add(failure);
 
         if (failures.Count == 0) return;

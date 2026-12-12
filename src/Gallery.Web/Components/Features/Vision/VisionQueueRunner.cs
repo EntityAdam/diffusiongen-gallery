@@ -119,7 +119,7 @@ internal sealed class VisionQueueRunner(IGalleryCatalog galleryCatalog, IGallery
                 }
 
                 var draft = new VisionDraft(finishedImage.Id, finishedImage.Name, result.Description, result.Tags, finishedLane.Model,
-                    result.Warning, finishedItem.TagsOnly, result.Analysis, settings.UseExistingTags, settings.SuggestNewTags);
+                    result.Warning, finishedItem.TagsOnly, result.VisionAnalysis, settings.UseExistingTags, settings.SuggestNewTags);
                 // Keep persistence and approval serial, even when several results arrive together.
                 await checkpoint.StageAsync(draft);
                 token.ThrowIfCancellationRequested();

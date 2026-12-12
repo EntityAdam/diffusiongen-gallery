@@ -12,7 +12,7 @@ using Gallery.Core.Models;
 
 namespace Gallery.Core.Features.Collections;
 
-internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultSession vaultSession, GalleryDriveQueue driveQueue)
+internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultSession vaultSession, GalleryDriveQueue galleryDriveQueue)
 {
     internal async Task<CollectionSplitResult> SplitAsync(string collectionId, string directory, string passphrase,
         string confirmation, IProgress<CollectionSplitProgress>? progress)
@@ -22,69 +22,69 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
         var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
         using var key = unlockedVaultSession.Borrow();
         var location = galleryLifetime.Current;
-        var store = location.GalleryStore;
-        var previousDriveFailure = driveQueue.CaptureFailure();
-        CollectionSplitResult result;
-        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
+        var galleryStore = location.GalleryStore;
+        var previousDriveFailure = galleryDriveQueue.CaptureFailure();
+        CollectionSplitResult collectionSplitResult;
+        await galleryStore.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
             var mediaRoot = await GallerySettings.ReadMediaDirectoryAsync(location, key.Bytes);
             var destination = ValidateDestination(directory, location.VaultStore.Root, mediaRoot);
-            var catalog = await CollectionOrganizer.ReadCollectionsAsync(store, key.Bytes);
+            var catalog = await CollectionOrganizer.ReadCollectionsAsync(galleryStore, key.Bytes);
             var collection = CollectionOrganizer.RequireCollection(catalog, collectionId);
             var sets = catalog.Sets.Where(set => set.CollectionId == collectionId).ToArray();
             var setIds = sets.Select(set => set.Id).ToHashSet();
-            var records = (await store.ReadRecordsAsync(key.Bytes))
+            var imageRecords = (await galleryStore.ReadRecordsAsync(key.Bytes))
                 .Where(record => record.SetId is { } setId && setIds.Contains(setId)).ToArray();
             var remainingCatalog = new CollectionCatalog(catalog.Collections.Remove(collection),
                 catalog.Sets.RemoveRange(sets), checked(catalog.Revision + 1));
-            var ids = records.Select(record => record.Id).ToArray();
-            var deletions = records.Select(record =>
+            var imageRecordIds = imageRecords.Select(record => record.Id).ToArray();
+            var deletions = imageRecords.Select(record =>
                 DriveOperationProcessor.Create(DriveOperationKind.DeleteFile, record.StoredPath, record.Id, key.Bytes)).ToArray();
 
-            var published = await CreateDestinationAsync(destination, passphrase, new([collection], [.. sets]), records,
-                store, location.VaultStore.CatalogBackend, key.Bytes, unlockedVaultSession, progress);
+            var published = await CreateDestinationAsync(destination, passphrase, new([collection], [.. sets]), imageRecords,
+                galleryStore, location.VaultStore.CatalogBackend, key.Bytes, unlockedVaultSession, progress);
             // Publication must precede source mutation. After publication always return the new credentials.
             try
             {
-                using var destinationCheckout = VaultCheckout.Acquire(destination);
+                using var vaultCheckout = VaultCheckout.Acquire(destination);
                 if (!File.Exists(Path.Combine(destination, GalleryStoreFactory.CatalogFileName))
                     || !published.Header.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(destination, VaultStore.HeaderFileName))))
                     throw new IOException("The destination gallery changed before source cleanup.");
-                await store.CommitCollectionRemovalAsync(remainingCatalog, ids, deletions, key.Bytes);
-                result = new(destination, published.Recovery, records.Length, RemovedFromSource: true, Warning: null);
+                await galleryStore.CommitCollectionRemovalAsync(remainingCatalog, imageRecordIds, deletions, key.Bytes);
+                collectionSplitResult = new(destination, published.Recovery, imageRecords.Length, RemovedFromSource: true, Warning: null);
             }
             catch (Exception exception)
             {
-                return new(destination, published.Recovery, records.Length, RemovedFromSource: false,
+                return new(destination, published.Recovery, imageRecords.Length, RemovedFromSource: false,
                     Warning: $"Source removal could not be confirmed. Check both galleries before retrying. {exception.Message}");
             }
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
 
-        if (result.MediaCount > 0)
+        if (collectionSplitResult.MediaCount > 0)
         {
-            try { await driveQueue.StartAfterCommitAsync(previousDriveFailure); }
+            try { await galleryDriveQueue.StartAfterCommitAsync(previousDriveFailure); }
             catch (Exception exception)
             {
-                result = result with { Warning = $"Source file cleanup is queued. Check Drive operations. {exception.Message}" };
+                collectionSplitResult = collectionSplitResult with { Warning = $"Source file cleanup is queued. Check Drive operations. {exception.Message}" };
             }
         }
         try
         {
-            if (galleryLifetime.History?.Remember(result.Directory) == false)
+            if (galleryLifetime.History?.Remember(collectionSplitResult.Directory) == false)
                 throw new IOException("The known galleries list is unavailable.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             var warning = $"The new gallery could not be added to the Galleries picker. Open it using the folder below. {exception.Message}";
-            result = result with { Warning = result.Warning is null ? warning : $"{result.Warning} {warning}" };
+            collectionSplitResult = collectionSplitResult with { Warning = collectionSplitResult.Warning is null ? warning : $"{collectionSplitResult.Warning} {warning}" };
         }
-        return result;
+        return collectionSplitResult;
     }
 
     private async Task<(string Recovery, byte[] Header)> CreateDestinationAsync(string destination, string passphrase, CollectionCatalog catalog,
-        ImageRecord[] records, IGalleryStore source, CatalogBackend backend, byte[] sourceKey,
+        ImageRecord[] imageRecords, IGalleryStore source, CatalogBackend backend, byte[] sourceKey,
         UnlockedVaultSession unlockedVaultSession, IProgress<CollectionSplitProgress>? progress)
     {
         var staging = Path.Combine(Path.GetDirectoryName(destination)!, ".gallery-split-" + Guid.NewGuid().ToString("N"));
@@ -92,25 +92,25 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
         byte[]? destinationKey = null;
         try
         {
-            progress?.Report(new(0, records.Length));
+            progress?.Report(new(0, imageRecords.Length));
             var created = await new VaultStore(staging).CreateVaultAsync(passphrase, catalog.Collections[0].Name, backend);
             destinationKey = created.Key;
             var target = galleryLifetime.StoreFactory.Create(staging, backend);
             await target.InitializeAsync(destinationKey);
-            var tags = new TagCatalog(TagCatalogStore.NormalizeTagNames(records.SelectMany(TagCatalogStore.TagsOf)));
+            var tagCatalog = new TagCatalog(TagCatalogStore.NormalizeTagNames(imageRecords.SelectMany(TagCatalogStore.TagsOf)));
             await using (await source.OpenOperationAsync(sourceKey))
             await using (await target.OpenOperationAsync(destinationKey))
             {
                 await target.CommitCollectionCatalogAsync([], catalog, null, destinationKey);
-                await target.CommitTagCatalogAsync([], tags, null, destinationKey);
-                for (var index = 0; index < records.Length; index++)
+                await target.CommitTagCatalogAsync([], tagCatalog, null, destinationKey);
+                for (var index = 0; index < imageRecords.Length; index++)
                 {
                     // Copying media counts as activity while preserving the ability to lock or close.
                     vaultSession.RecordActivity();
                     unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
-                    await CopyMediaAsync(source, target, records[index], staging, destination, tags, sourceKey, destinationKey);
-                    if ((index + 1) % 25 == 0 || index + 1 == records.Length)
-                        progress?.Report(new(index + 1, records.Length));
+                    await CopyMediaAsync(source, target, imageRecords[index], staging, destination, tagCatalog, sourceKey, destinationKey);
+                    if ((index + 1) % 25 == 0 || index + 1 == imageRecords.Length)
+                        progress?.Report(new(index + 1, imageRecords.Length));
                 }
                 await target.PrepareForPublicationAsync(destinationKey);
             }
@@ -127,7 +127,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
     }
 
     private static async Task CopyMediaAsync(IGalleryStore source, IGalleryStore target, ImageRecord record,
-        string staging, string destination, TagCatalog tags, byte[] sourceKey, byte[] destinationKey)
+        string staging, string destination, TagCatalog tagCatalog, byte[] sourceKey, byte[] destinationKey)
     {
         var relativePath = StoredMediaProcessor.RelativePath(record);
         var stagedPath = Path.Combine(staging, relativePath);
@@ -138,7 +138,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
         await target.InsertAsync(destinationRecord, thumbnail, destinationKey);
         var analysis = await source.ReadVisionAnalysisAsync(record.Id, sourceKey);
         if (analysis is not null)
-            await target.CommitVisionApprovalAsync(destinationRecord, tags, analysis, null, destinationKey);
+            await target.CommitVisionApprovalAsync(destinationRecord, tagCatalog, analysis, null, destinationKey);
     }
 
     private static string ValidateDestination(string directory, string sourceRoot, string mediaRoot)

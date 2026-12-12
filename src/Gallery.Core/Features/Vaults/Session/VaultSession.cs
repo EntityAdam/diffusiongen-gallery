@@ -98,9 +98,9 @@ internal sealed class VaultSession : IDisposable
         {
             lock (vaultLeaseState.SyncRoot)
             {
-                var unlockedSession = vaultLeaseState.UnlockedVaultSession;
-                if (unlockedSession is null) throw CreateLockedException(timedOut: false);
-                return unlockedSession.Borrow(leaseActivityPolicy);
+                var unlockedVaultSession = vaultLeaseState.UnlockedVaultSession;
+                if (unlockedVaultSession is null) throw CreateLockedException(timedOut: false);
+                return unlockedVaultSession.Borrow(leaseActivityPolicy);
             }
         }
         catch (VaultLockedException)
@@ -123,9 +123,9 @@ internal sealed class VaultSession : IDisposable
     }
 
     // Publication must stay synchronous while the session monitor protects the previous generation.
-    internal void PublishUnlock(byte[] value, Action publish)
+    internal void PublishUnlock(byte[] keyBytes, Action publish)
     {
-        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(keyBytes);
         ArgumentNullException.ThrowIfNull(publish);
         Monitor.Enter(vaultLeaseState.SyncRoot);
         UnlockedVaultSession? preparedSession = null;
@@ -133,7 +133,7 @@ internal sealed class VaultSession : IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            preparedSession = new UnlockedVaultSession(value, vaultLeaseState);
+            preparedSession = new UnlockedVaultSession(keyBytes, vaultLeaseState);
             publish();
             vaultLeaseState.UnlockedVaultSession?.Revoke();
             vaultLeaseState.UnlockedVaultSession = preparedSession;

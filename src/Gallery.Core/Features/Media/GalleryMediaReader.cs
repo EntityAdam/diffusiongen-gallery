@@ -34,9 +34,9 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
         return await MediaStore.ReadBrowsingThumbnailAsync(id, key.Bytes);
     }
 
-    private static async Task<string> ReadThumbnailAsync(IGalleryMediaStoreReader store, string id, byte[] key)
+    private static async Task<string> ReadThumbnailAsync(IGalleryMediaStoreReader galleryMediaStoreReader, string id, byte[] key)
     {
-        using var thumbnail = await store.ReadThumbnailAsync(id, key);
+        using var thumbnail = await galleryMediaStoreReader.ReadThumbnailAsync(id, key);
         return PngDataUrlPrefix + Convert.ToBase64String(thumbnail.Content.Span);
     }
 
@@ -44,44 +44,44 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
     {
         OperationChoiceValidator.Validate(resolution);
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = MediaStore;
-        var record = await store.ReadRecordAsync(id, key.Bytes);
-        return await ReadPreviewAsync(store, record, key.Bytes, resolution);
+        var galleryMediaStoreReader = MediaStore;
+        var imageRecord = await galleryMediaStoreReader.ReadRecordAsync(id, key.Bytes);
+        return await ReadPreviewAsync(galleryMediaStoreReader, imageRecord, key.Bytes, resolution);
     }
 
     internal static async Task<string> ReadPreviewAsync(
-        IGalleryMediaStoreReader store, ImageRecord record, byte[] key, ImageResolution resolution)
-        => await ReadImageOrVideoThumbnailAsync(store, record, key,
-            async () => await CreatePreviewAsync(await StoredMediaProcessor.ReadAsync(record, key), resolution));
+        IGalleryMediaStoreReader galleryMediaStoreReader, ImageRecord imageRecord, byte[] key, ImageResolution resolution)
+        => await ReadImageOrVideoThumbnailAsync(galleryMediaStoreReader, imageRecord, key,
+            async () => await CreatePreviewAsync(await StoredMediaProcessor.ReadAsync(imageRecord, key), resolution));
 
     public async Task<string> ViewerImageAsync(string id, ImageResolution resolution)
     {
         OperationChoiceValidator.Validate(resolution);
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = MediaStore;
-        var record = await store.ReadRecordAsync(id, key.Bytes);
-        return await ReadImageOrVideoThumbnailAsync(store, record, key.Bytes,
-            async () => await CreateViewerImageAsync(record,
-                await StoredMediaProcessor.ReadAsync(record, key.Bytes), resolution));
+        var galleryMediaStoreReader = MediaStore;
+        var imageRecord = await galleryMediaStoreReader.ReadRecordAsync(id, key.Bytes);
+        return await ReadImageOrVideoThumbnailAsync(galleryMediaStoreReader, imageRecord, key.Bytes,
+            async () => await CreateViewerImageAsync(imageRecord,
+                await StoredMediaProcessor.ReadAsync(imageRecord, key.Bytes), resolution));
     }
 
     private static Task<string> ReadImageOrVideoThumbnailAsync(
-        IGalleryMediaStoreReader store, ImageRecord record, byte[] key, Func<Task<string>> readStillImageAsync) =>
-        record.IsVideo ? ReadThumbnailAsync(store, record.Id, key) : readStillImageAsync();
+        IGalleryMediaStoreReader galleryMediaStoreReader, ImageRecord imageRecord, byte[] key, Func<Task<string>> readStillImageAsync) =>
+        imageRecord.IsVideo ? ReadThumbnailAsync(galleryMediaStoreReader, imageRecord.Id, key) : readStillImageAsync();
 
     public async Task<(Stream Content, string ContentType)> OpenMediaAsync(string id)
     {
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var record = await MediaStore.ReadRecordAsync(id, keyLease.Bytes);
-        var plaintext = await StoredMediaProcessor.ReadAsync(record, keyLease.Bytes);
-        return (new MemoryStream(plaintext, writable: false), record.ContentType);
+        var imageRecord = await MediaStore.ReadRecordAsync(id, keyLease.Bytes);
+        var plaintext = await StoredMediaProcessor.ReadAsync(imageRecord, keyLease.Bytes);
+        return (new MemoryStream(plaintext, writable: false), imageRecord.ContentType);
     }
 
     public async Task<ExportFile> ExportAsync(string id)
     {
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var record = await MediaStore.ReadRecordAsync(id, keyLease.Bytes);
-        return await ExportRecordAsync(record, keyLease.Bytes);
+        var imageRecord = await MediaStore.ReadRecordAsync(id, keyLease.Bytes);
+        return await ExportRecordAsync(imageRecord, keyLease.Bytes);
     }
 
     public async Task<ExportFile> ExportZipAsync(IEnumerable<string> ids)
@@ -91,25 +91,25 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
     }
 
     private static async IAsyncEnumerable<ExportFile> EnumerateSelectionExports(
-        IGalleryMediaStoreReader store, IEnumerable<string> ids, byte[] key)
+        IGalleryMediaStoreReader galleryMediaStoreReader, IEnumerable<string> ids, byte[] key)
     {
         foreach (var id in ids.Distinct(StringComparer.Ordinal))
-            yield return await ExportRecordAsync(await store.ReadRecordAsync(id, key), key);
+            yield return await ExportRecordAsync(await galleryMediaStoreReader.ReadRecordAsync(id, key), key);
     }
 
-    private static async Task<ExportFile> ExportRecordAsync(ImageRecord record, byte[] key)
+    private static async Task<ExportFile> ExportRecordAsync(ImageRecord imageRecord, byte[] key)
     {
-        var plaintext = await StoredMediaProcessor.ReadAsync(record, key);
-        try { return ExportComposer.Export(record, plaintext); }
+        var plaintext = await StoredMediaProcessor.ReadAsync(imageRecord, key);
+        try { return ExportComposer.Export(imageRecord, plaintext); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
     public async Task<ExportFile?> WorkflowAsync(string id)
     {
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var record = await MediaStore.ReadRecordAsync(id, keyLease.Bytes);
-        var workflow = ComfyMetadata.WorkflowForExport(record.Metadata);
-        return ExportComposer.ComposeWorkflow(record, workflow);
+        var imageRecord = await MediaStore.ReadRecordAsync(id, keyLease.Bytes);
+        var workflow = ComfyMetadata.WorkflowForExport(imageRecord.Metadata);
+        return ExportComposer.ComposeWorkflow(imageRecord, workflow);
     }
 
     private static async Task<string> CreatePreviewAsync(
@@ -134,12 +134,12 @@ internal sealed class GalleryMediaReader(GalleryLifetime galleryLifetime, VaultS
     }
 
     private static async Task<string> CreateViewerImageAsync(
-        ImageRecord record, byte[] plainImage, ImageResolution resolution)
+        ImageRecord imageRecord, byte[] plainImage, ImageResolution resolution)
     {
         try
         {
             if (resolution == ImageResolution.Original)
-                return ImageContentFormats.DataUrlPrefix(record.ContentType) + Convert.ToBase64String(plainImage);
+                return ImageContentFormats.DataUrlPrefix(imageRecord.ContentType) + Convert.ToBase64String(plainImage);
 
             using var image = Image.Load(plainImage);
             image.Mutate(context => context.Resize(new ResizeOptions

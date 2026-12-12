@@ -12,12 +12,12 @@ internal sealed partial class VisionService
     private readonly HttpClient httpClient;
     private readonly VisionSettings settings;
 
-    public VisionService(HttpClient httpClient, VisionSettings settings)
+    public VisionService(HttpClient httpClient, VisionSettings visionSettings)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
-        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(visionSettings);
         this.httpClient = httpClient;
-        this.settings = settings;
+        this.settings = visionSettings;
     }
 
     private const string EndpointPolicy =
@@ -52,13 +52,13 @@ internal sealed partial class VisionService
                 $"Model '{model}' is empty; enter the name of a loaded vision-capable model.");
     }
 
-    private static void ValidateGenerationSettings(VisionSettings settings)
+    private static void ValidateGenerationSettings(VisionSettings visionSettings)
     {
-        ValidateMaxTokens(settings.StructuredAnalysisMaxTokens, "Structured vision response token limit");
-        ValidateMaxTokens(settings.AnalysisMaxTokens, "Vision response token limit");
-        ValidateMaxTokens(settings.TextMaxTokens, "Text response token limit");
-        ValidateTemperature(settings.AnalysisTemperature, "Vision temperature");
-        ValidateTemperature(settings.TextTemperature, "Text temperature");
+        ValidateMaxTokens(visionSettings.StructuredAnalysisMaxTokens, "Structured vision response token limit");
+        ValidateMaxTokens(visionSettings.AnalysisMaxTokens, "Vision response token limit");
+        ValidateMaxTokens(visionSettings.TextMaxTokens, "Text response token limit");
+        ValidateTemperature(visionSettings.AnalysisTemperature, "Vision temperature");
+        ValidateTemperature(visionSettings.TextTemperature, "Text temperature");
     }
 
     private static void ValidateMaxTokens(int maxTokens, string label)
@@ -120,8 +120,8 @@ internal sealed partial class VisionService
 
     public async Task<IReadOnlyList<string>> GetModelsAsync(int requestTimeoutSeconds)
     {
-        using var request = CreateModelsRequest();
-        return await SendAndReadModelsAsync(request, requestTimeoutSeconds, CancellationToken.None);
+        using var httpRequestMessage = CreateModelsRequest();
+        return await SendAndReadModelsAsync(httpRequestMessage, requestTimeoutSeconds, CancellationToken.None);
     }
 
     private HttpRequestMessage CreateModelsRequest() =>
@@ -146,9 +146,9 @@ internal sealed partial class VisionService
         return models.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
-    private static string Summarize(JsonElement value)
+    private static string Summarize(JsonElement jsonElement)
     {
-        var text = value.GetRawText();
+        var text = jsonElement.GetRawText();
         return text.Length <= MaximumSummaryCharacters ? text : text[..MaximumSummaryCharacters] + "...";
     }
 
@@ -170,55 +170,55 @@ internal sealed partial class VisionService
         if (httpResponseMessage.IsSuccessStatusCode) return httpResponseMessage;
         var status = httpResponseMessage.StatusCode;
         httpResponseMessage.Dispose();
-        var failure = new HttpRequestException(null, null, status);
-        throw new InvalidOperationException($"Local LLM endpoint returned HTTP {(int)status}. Check the endpoint, API key, model and server logs.", failure);
+        var httpRequestException = new HttpRequestException(null, null, status);
+        throw new InvalidOperationException($"Local LLM endpoint returned HTTP {(int)status}. Check the endpoint, API key, model and server logs.", httpRequestException);
     }
 
-    private async Task<IReadOnlyList<string>> SendAndReadModelsAsync(HttpRequestMessage httpRequestMessage, int requestTimeoutSeconds, CancellationToken callerToken)
+    private async Task<IReadOnlyList<string>> SendAndReadModelsAsync(HttpRequestMessage httpRequestMessage, int requestTimeoutSeconds, CancellationToken cancellationToken)
     {
-        using var requestCancellation = CreateRequestCancellation(requestTimeoutSeconds, callerToken);
+        using var cancellationTokenSource = CreateRequestCancellation(requestTimeoutSeconds, cancellationToken);
         try
         {
-            using var httpResponseMessage = await SendAsync(httpRequestMessage, requestCancellation.Token);
-            return await ReadModelsAsync(httpResponseMessage, requestCancellation.Token);
+            using var httpResponseMessage = await SendAsync(httpRequestMessage, cancellationTokenSource.Token);
+            return await ReadModelsAsync(httpResponseMessage, cancellationTokenSource.Token);
         }
-        catch (OperationCanceledException exception) when (!callerToken.IsCancellationRequested)
+        catch (OperationCanceledException operationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw RequestTimedOut(requestTimeoutSeconds, exception);
+            throw RequestTimedOut(requestTimeoutSeconds, operationCanceledException);
         }
     }
 
     private async Task<JsonDocument> SendAndReadCompletionAsync(HttpRequestMessage httpRequestMessage,
-        int requestTimeoutSeconds, CancellationToken callerToken)
+        int requestTimeoutSeconds, CancellationToken cancellationToken)
     {
-        using var requestCancellation = CreateRequestCancellation(requestTimeoutSeconds, callerToken);
+        using var cancellationTokenSource = CreateRequestCancellation(requestTimeoutSeconds, cancellationToken);
         try
         {
-            using var httpResponseMessage = await SendAsync(httpRequestMessage, requestCancellation.Token);
-            return await ReadCompletionAsync(httpResponseMessage, requestCancellation.Token);
+            using var httpResponseMessage = await SendAsync(httpRequestMessage, cancellationTokenSource.Token);
+            return await ReadCompletionAsync(httpResponseMessage, cancellationTokenSource.Token);
         }
-        catch (OperationCanceledException exception) when (!callerToken.IsCancellationRequested)
+        catch (OperationCanceledException operationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw RequestTimedOut(requestTimeoutSeconds, exception);
+            throw RequestTimedOut(requestTimeoutSeconds, operationCanceledException);
         }
     }
 
-    private static CancellationTokenSource CreateRequestCancellation(int requestTimeoutSeconds, CancellationToken callerToken)
+    private static CancellationTokenSource CreateRequestCancellation(int requestTimeoutSeconds, CancellationToken cancellationToken)
     {
         ValidateTimeout(requestTimeoutSeconds);
-        var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
-        requestCancellation.CancelAfter(TimeSpan.FromSeconds(requestTimeoutSeconds));
-        return requestCancellation;
+        var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationTokenSource.CancelAfter(TimeSpan.FromSeconds(requestTimeoutSeconds));
+        return cancellationTokenSource;
     }
 
-    private static InvalidOperationException RequestTimedOut(int requestTimeoutSeconds, OperationCanceledException exception) =>
-        new($"Local LLM request timed out after {requestTimeoutSeconds} seconds.", exception);
+    private static InvalidOperationException RequestTimedOut(int requestTimeoutSeconds, OperationCanceledException operationCanceledException) =>
+        new($"Local LLM request timed out after {requestTimeoutSeconds} seconds.", operationCanceledException);
 
     public async Task<(string Description, string Tags)> AnalyzeImageAsync(string model, int requestTimeoutSeconds, string imageData,
         IReadOnlyList<string>? existingTags = null, CancellationToken cancellationToken = default)
     {
-        var result = await AnalyzeResultAsync(model, requestTimeoutSeconds, imageData, existingTags, cancellationToken);
-        return (result.Description, result.Tags);
+        var visionAnalysisResult = await AnalyzeResultAsync(model, requestTimeoutSeconds, imageData, existingTags, cancellationToken);
+        return (visionAnalysisResult.Description, visionAnalysisResult.Tags);
     }
 
     internal async Task<VisionAnalysisResult> AnalyzeResultAsync(string model, int requestTimeoutSeconds, string imageData,
@@ -241,7 +241,7 @@ internal sealed partial class VisionService
     private VisionAnalysisResult EnrichStructuredAnalysis(VisionAnalysisResult visionAnalysisResult, string model,
         IReadOnlyList<string>? existingTags, int requestTimeoutSeconds)
     {
-        var analysis = visionAnalysisResult.Analysis! with
+        var analysis = visionAnalysisResult.VisionAnalysis! with
         {
             Model = model,
             Endpoint = settings.Endpoint,
@@ -252,7 +252,7 @@ internal sealed partial class VisionService
             UseExistingTags = settings.UseExistingTags,
             SuggestNewTags = settings.SuggestNewTags
         };
-        return visionAnalysisResult with { Analysis = analysis };
+        return visionAnalysisResult with { VisionAnalysis = analysis };
     }
 
     private HttpRequestMessage CreateAnalysisRequest(
@@ -346,13 +346,13 @@ internal sealed partial class VisionService
         var body = await ReadBoundedResponseTextAsync(httpResponseMessage.Content, MaximumResponseBytes, cancellationToken);
         if (string.IsNullOrWhiteSpace(body))
             throw new InvalidOperationException("The LLM endpoint returned an empty response. Check the model and server logs.");
-        JsonDocument parsed;
-        try { parsed = JsonDocument.Parse(body); }
+        JsonDocument parsedDocument;
+        try { parsedDocument = JsonDocument.Parse(body); }
         catch (JsonException jsonException) { throw new InvalidOperationException("The LLM endpoint returned an invalid JSON response envelope. Check its server logs.", jsonException); }
-        using var payload = parsed;
-        if (payload.RootElement.ValueKind != JsonValueKind.Object)
+        using var jsonDocument = parsedDocument;
+        if (jsonDocument.RootElement.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("The LLM endpoint must return a JSON response object.");
-        if (!payload.RootElement.TryGetProperty("choices", out var choices)
+        if (!jsonDocument.RootElement.TryGetProperty("choices", out var choices)
             || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
             throw new InvalidOperationException("The LLM endpoint returned no completion choices.");
         var choice = choices[0];
@@ -379,41 +379,41 @@ internal sealed partial class VisionService
         }
     }
 
-    private static async Task<string> ReadBoundedResponseTextAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken)
+    private static async Task<string> ReadBoundedResponseTextAsync(HttpContent httpContent, int maximumBytes, CancellationToken cancellationToken)
     {
-        using var responseBody = await ReadBoundedResponseAsync(content, maximumBytes, cancellationToken);
-        using var boundedContent = new StreamContent(responseBody);
-        if (content.Headers.TryGetValues("Content-Type", out var contentTypes))
-            boundedContent.Headers.TryAddWithoutValidation("Content-Type", contentTypes);
-        return await boundedContent.ReadAsStringAsync(cancellationToken);
+        using var memoryStream = await ReadBoundedResponseAsync(httpContent, maximumBytes, cancellationToken);
+        using var streamContent = new StreamContent(memoryStream);
+        if (httpContent.Headers.TryGetValues("Content-Type", out var contentTypes))
+            streamContent.Headers.TryAddWithoutValidation("Content-Type", contentTypes);
+        return await streamContent.ReadAsStringAsync(cancellationToken);
     }
 
-    private static async Task<MemoryStream> ReadBoundedResponseAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken)
+    private static async Task<MemoryStream> ReadBoundedResponseAsync(HttpContent httpContent, int maximumBytes, CancellationToken cancellationToken)
     {
-        if (content.Headers.ContentLength > maximumBytes)
+        if (httpContent.Headers.ContentLength > maximumBytes)
             throw new InvalidOperationException("The LLM response exceeds the response size limit.");
-        var capacity = content.Headers.ContentLength is { } contentLength ? (int)contentLength : 0;
-        var responseBody = new MemoryStream(capacity);
+        var capacity = httpContent.Headers.ContentLength is { } contentLength ? (int)contentLength : 0;
+        var memoryStream = new MemoryStream(capacity);
         try
         {
-            await using var stream = await content.ReadAsStreamAsync(cancellationToken);
-            var buffer = new byte[ResponseReadBufferSize];
+            await using var stream = await httpContent.ReadAsStreamAsync(cancellationToken);
+            var bytes = new byte[ResponseReadBufferSize];
             while (true)
             {
-                var remaining = maximumBytes + 1L - responseBody.Length;
-                var readSize = (int)Math.Min(buffer.Length, remaining);
-                var bytesRead = await stream.ReadAsync(buffer.AsMemory(0, readSize), cancellationToken);
+                var remaining = maximumBytes + 1L - memoryStream.Length;
+                var readSize = (int)Math.Min(bytes.Length, remaining);
+                var bytesRead = await stream.ReadAsync(bytes.AsMemory(0, readSize), cancellationToken);
                 if (bytesRead == 0) break;
-                if (responseBody.Length + bytesRead > maximumBytes)
+                if (memoryStream.Length + bytesRead > maximumBytes)
                     throw new InvalidOperationException("The LLM response exceeds the response size limit.");
-                await responseBody.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                await memoryStream.WriteAsync(bytes.AsMemory(0, bytesRead), cancellationToken);
             }
-            responseBody.Position = 0;
-            return responseBody;
+            memoryStream.Position = 0;
+            return memoryStream;
         }
         catch
         {
-            await responseBody.DisposeAsync();
+            await memoryStream.DisposeAsync();
             throw;
         }
     }

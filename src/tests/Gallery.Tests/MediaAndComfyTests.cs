@@ -407,7 +407,7 @@ public sealed class MediaAndComfyTests
         var scan = await fixture.Scope.Duplicates.ScanDuplicatesAsync();
 
         // Assert - even matching migrated pixel/hash values cannot cross media families
-        Assert.Empty(scan.Groups);
+        Assert.Empty(scan.DuplicateGroups);
     }
 
     internal static string CarrierMetadata(string carrier)

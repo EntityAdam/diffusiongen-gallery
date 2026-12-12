@@ -8,10 +8,10 @@ public sealed class CatalogStorageException : GalleryTechnicalException
 {
     public CatalogStorageException() { }
     public CatalogStorageException(string message) : base(message) { }
-    public CatalogStorageException(string message, Exception innerException) : base(message, innerException) { }
+    public CatalogStorageException(string message, Exception exception) : base(message, exception) { }
     public CatalogStorageException(string message, LogEventBase logEvent,
-        ContextualData? contextualDataByName = null, Exception? innerException = null)
-        : base(message, logEvent, contextualDataByName, innerException) { }
+        ContextualData? contextualData = null, Exception? exception = null)
+        : base(message, logEvent, contextualData, exception) { }
 
     protected override string ReasonCore => "The gallery catalog operation failed.";
 }

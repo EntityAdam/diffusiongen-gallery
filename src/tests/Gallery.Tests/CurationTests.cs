@@ -47,8 +47,8 @@ public sealed class CurationTests
         var scan = await fixture.Scope.Duplicates.ScanDuplicatesAsync();
 
         // Assert - the actual perceptual threshold groups the resized copy and excludes the different image
-        Assert.Equal(expectedIds, Assert.Single(scan.Groups).ImageIds.Order(StringComparer.Ordinal));
-        Assert.DoesNotContain(different.Id, scan.Groups.SelectMany(group => group.ImageIds));
+        Assert.Equal(expectedIds, Assert.Single(scan.DuplicateGroups).ImageIds.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(different.Id, scan.DuplicateGroups.SelectMany(group => group.ImageIds));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class CurationTests
         // Assert
         Assert.Null(initialCache);
         Assert.Equal(3, scan.ScannedCount);
-        var group = Assert.Single(scan.Groups);
+        var group = Assert.Single(scan.DuplicateGroups);
         Assert.Equal(large.Id, group.KeepId);
         Assert.Equal<string>([large.Id, small.Id], group.ImageIds);
         Assert.DoesNotContain(other.Id, group.ImageIds);
@@ -90,13 +90,13 @@ public sealed class CurationTests
         var cached = cachedResult!;
         Assert.Equal(scan.ScannedAt, cached.ScannedAt);
         Assert.Equal<string>(group.ImageIds,
-            Assert.Single(cached.Groups).ImageIds);
+            Assert.Single(cached.DuplicateGroups).ImageIds);
         foreach (var (id, setting) in encryptedSettings)
             Assert.DoesNotContain(small.Id, setting);
 
         // A rescan reuses cached fingerprints and reflects curation changes in the keeper.
         Assert.Equal((3, 3), finalProgress[0]);
-        Assert.Equal(small.Id, Assert.Single(rescan.Groups).KeepId);
+        Assert.Equal(small.Id, Assert.Single(rescan.DuplicateGroups).KeepId);
     }
 
     [Fact]
@@ -165,11 +165,11 @@ public sealed class CurationTests
         // Assert - migrated catalog/cached hashes still enforce the shape and exact-pixel rule
         if (identicalPixels)
         {
-            var group = Assert.Single(scan.Groups);
+            var group = Assert.Single(scan.DuplicateGroups);
             Assert.True(group.IsExact);
         }
         else
-            Assert.Empty(scan.Groups);
+            Assert.Empty(scan.DuplicateGroups);
     }
 
     [Fact]

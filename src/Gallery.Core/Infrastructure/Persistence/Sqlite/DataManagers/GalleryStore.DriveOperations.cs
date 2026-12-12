@@ -160,10 +160,10 @@ internal sealed partial class GalleryStore
         await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
         if (!await dbDataReader.ReadAsync())
         {
-            var exception = new InvalidOperationException("Expected one drive queue count row, but found 0.");
-            exception.Data["CommandIdentity"] = "DriveOperationCommandFactory.CreateCounts";
-            exception.Data["ObservedRowCount"] = 0;
-            throw exception;
+            var invalidOperationException = new InvalidOperationException("Expected one drive queue count row, but found 0.");
+            invalidOperationException.Data["CommandIdentity"] = "DriveOperationCommandFactory.CreateCounts";
+            invalidOperationException.Data["ObservedRowCount"] = 0;
+            throw invalidOperationException;
         }
         return new(dbDataReader.GetInt32(0), dbDataReader.GetInt32(1), dbDataReader.IsDBNull(2) ? null : dbDataReader.GetInt64(2));
     }

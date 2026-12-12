@@ -103,13 +103,13 @@ public sealed class GalleryScope : IDisposable
         try
         {
             var history = new VaultHistory(galleryRuntimeOptions.StateDirectory ?? GalleryPaths.DefaultApplicationDirectory);
-            var tools = CreateVideoTools(galleryRuntimeOptions);
+            var videoTools = CreateVideoTools(galleryRuntimeOptions);
             var root = ResolveStartupRoot(history, vaultRoot);
             var storeFactory = new GalleryStoreFactory(galleryRuntimeOptions.CatalogBackend);
             var store = storeFactory.Create(root);
             var vaultStore = new VaultStore(root);
             vaultSession = new VaultSession();
-            var galleryScope = new GalleryScope(store, vaultStore, vaultSession, tools,
+            var galleryScope = new GalleryScope(store, vaultStore, vaultSession, videoTools,
                 new VisionManager(ownedHttpClient), storeFactory, ownedHttpClient, ownsHttpClient: true);
             galleryScope.galleryLifetime.InitializeHistory(history);
             return galleryScope;

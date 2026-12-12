@@ -4,21 +4,21 @@ namespace Gallery.Core.Features.Vision.Endpoints;
 
 internal sealed class VisionManager(HttpClient httpClient)
 {
-    public Task<IReadOnlyList<string>> GetModelsAsync(VisionSettings settings) =>
-        CreateGateway(settings).GetModelsAsync(settings.RequestTimeoutSeconds);
+    public Task<IReadOnlyList<string>> GetModelsAsync(VisionSettings visionSettings) =>
+        CreateGateway(visionSettings).GetModelsAsync(visionSettings.RequestTimeoutSeconds);
 
-    public Task<(string Description, string Tags)> AnalyzeImageAsync(VisionSettings settings, string imageData, IReadOnlyList<string>? existingTags = null, CancellationToken cancellationToken = default) =>
-        CreateGateway(settings).AnalyzeImageAsync(settings.Model, settings.RequestTimeoutSeconds, imageData, existingTags, cancellationToken);
+    public Task<(string Description, string Tags)> AnalyzeImageAsync(VisionSettings visionSettings, string imageData, IReadOnlyList<string>? existingTags = null, CancellationToken cancellationToken = default) =>
+        CreateGateway(visionSettings).AnalyzeImageAsync(visionSettings.Model, visionSettings.RequestTimeoutSeconds, imageData, existingTags, cancellationToken);
 
-    public Task<string> SuggestSetAsync(VisionSettings settings, string collection, IReadOnlyList<MediaSet> sets, IReadOnlyList<ImageRecord> images,
+    public Task<string> SuggestSetAsync(VisionSettings visionSettings, string collection, IReadOnlyList<MediaSet> sets, IReadOnlyList<ImageRecord> images,
         CancellationToken cancellationToken = default) =>
-        CreateGateway(settings).SuggestSetAsync(collection, sets, images, cancellationToken);
+        CreateGateway(visionSettings).SuggestSetAsync(collection, sets, images, cancellationToken);
 
-    public Task<VisionAnalysisResult> AnalyzeResultAsync(VisionSettings settings, string imageData,
-        IReadOnlyList<string> existingTags, CancellationToken token) =>
-        CreateGateway(settings).AnalyzeResultAsync(settings.Model, settings.RequestTimeoutSeconds, imageData,
-            settings.UseExistingTags ? existingTags : [], token);
+    public Task<VisionAnalysisResult> AnalyzeResultAsync(VisionSettings visionSettings, string imageData,
+        IReadOnlyList<string> existingTags, CancellationToken cancellationToken) =>
+        CreateGateway(visionSettings).AnalyzeResultAsync(visionSettings.Model, visionSettings.RequestTimeoutSeconds, imageData,
+            visionSettings.UseExistingTags ? existingTags : [], cancellationToken);
 
-    private VisionService CreateGateway(VisionSettings settings) =>
-        new(httpClient, settings);
+    private VisionService CreateGateway(VisionSettings visionSettings) =>
+        new(httpClient, visionSettings);
 }

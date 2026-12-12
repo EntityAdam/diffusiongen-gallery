@@ -2,7 +2,7 @@ using Gallery.Core.Exceptions;
 
 namespace Gallery.Core.Features.Diagnostics.Models;
 
-internal sealed class LogEventGallery(string value) : LogEventBase(value)
+internal sealed class LogEventGallery(string eventName) : LogEventBase(eventName)
 {
     internal static readonly LogEventGallery AcquireVaultKey = new("Vault.AcquireKey");
     internal static readonly LogEventGallery ParseMetadata = new("Metadata.ParseStoredDocument");

@@ -131,7 +131,7 @@ internal static class LargeImageSuiteCommand
         await gallery.Ingestion.ImportFolderAsync(staging, FolderSearchScope.Descendants,
             sourceRetention: options.Get("delete-sources", "false") == "true" ? SourceRetention.DeleteAfterVerification : SourceRetention.Retain,
             reportTimings: value => report = value,
-            options: new IngestionOptions { Workers = options.Int("workers", 4), CatalogBatchSize = options.Int("catalog-batch", 16) });
+            ingestionOptions: new IngestionOptions { Workers = options.Int("workers", 4), CatalogBatchSize = options.Int("catalog-batch", 16) });
         if (report is null || report.Failed != 0 || report.Imported == 0)
             throw new InvalidOperationException("The large-image ingestion did not import all generated images.");
         using var process = Process.GetCurrentProcess();

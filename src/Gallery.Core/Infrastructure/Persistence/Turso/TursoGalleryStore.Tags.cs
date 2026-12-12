@@ -6,36 +6,36 @@ namespace Gallery.Core.Infrastructure.Persistence.Turso;
 
 internal sealed partial class TursoGalleryStore
 {
-    public Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> records, TagCatalog catalog,
+    public Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> imageRecords, TagCatalog tagCatalog,
         IReadOnlyList<SavedView>? views, byte[] key) =>
-        ExecuteAsync(key, connection => CommitTagCatalogAsync(connection, records, catalog, views));
+        ExecuteAsync(key, connection => CommitTagCatalogAsync(connection, imageRecords, tagCatalog, views));
 
-    private static async Task CommitTagCatalogAsync(DbConnection connection, IReadOnlyList<ImageRecord> records,
-        TagCatalog catalog, IReadOnlyList<SavedView>? views)
+    private static async Task CommitTagCatalogAsync(DbConnection dbConnection, IReadOnlyList<ImageRecord> imageRecords,
+        TagCatalog tagCatalog, IReadOnlyList<SavedView>? views)
     {
-        using var transaction = connection.BeginTransaction();
-        await UpdateTagRecordsAsync(connection, transaction, records);
-        await UpsertSettingAsync(connection, transaction, TagCatalog.SettingId, catalog);
+        using var dbTransaction = dbConnection.BeginTransaction();
+        await UpdateTagRecordsAsync(dbConnection, dbTransaction, imageRecords);
+        await UpsertSettingAsync(dbConnection, dbTransaction, TagCatalog.SettingId, tagCatalog);
         if (views is not null)
-            await UpsertSettingAsync(connection, transaction, SavedViewsSettingId, views);
-        transaction.Commit();
+            await UpsertSettingAsync(dbConnection, dbTransaction, SavedViewsSettingId, views);
+        dbTransaction.Commit();
     }
 
-    private static async Task UpdateTagRecordsAsync(DbConnection connection, DbTransaction transaction,
-        IReadOnlyList<ImageRecord> records)
+    private static async Task UpdateTagRecordsAsync(DbConnection dbConnection, DbTransaction dbTransaction,
+        IReadOnlyList<ImageRecord> imageRecords)
     {
-        var existingRecords = await ReadBrowseRecordsAsync(connection, transaction,
-            records.Select(record => record.Id).Distinct(StringComparer.Ordinal).ToArray(), CancellationToken.None);
-        var existingById = existingRecords.ToDictionary(record => record.Id, StringComparer.Ordinal);
-        foreach (var record in records)
+        var existingImageRecords = await ReadBrowseRecordsAsync(dbConnection, dbTransaction,
+            imageRecords.Select(imageRecord => imageRecord.Id).Distinct(StringComparer.Ordinal).ToArray(), CancellationToken.None);
+        var existingById = existingImageRecords.ToDictionary(record => record.Id, StringComparer.Ordinal);
+        foreach (var record in imageRecords)
         {
-            await WriteMediaRowAsync(connection, transaction, record, RecordWriteMode.Update);
-            await UpsertMediaMetadataAsync(connection, transaction, record);
+            await WriteMediaRowAsync(dbConnection, dbTransaction, record, RecordWriteMode.Update);
+            await UpsertMediaMetadataAsync(dbConnection, dbTransaction, record);
             if (!existingById.TryGetValue(record.Id, out var existing)
                 || !existing.Collections.SequenceEqual(record.Collections))
-                await ReplaceCollectionsAsync(connection, transaction, record);
+                await ReplaceCollectionsAsync(dbConnection, dbTransaction, record);
             if (existing is null || existing.Generation != record.Generation)
-                await ReplaceGenerationAsync(connection, transaction, record);
+                await ReplaceGenerationAsync(dbConnection, dbTransaction, record);
             existingById[record.Id] = record;
         }
     }

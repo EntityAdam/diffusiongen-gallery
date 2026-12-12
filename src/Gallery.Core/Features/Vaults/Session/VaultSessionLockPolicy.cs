@@ -19,9 +19,9 @@ internal sealed class VaultSessionLockPolicy(GalleryLifetime galleryLifetime, Va
         lock (activationGate)
         {
             explicitLockRequests++;
-            var expectedCheckout = galleryLifetime.Current.Checkout;
+            var vaultCheckout = galleryLifetime.Current.VaultCheckout;
             vaultSession.Lock();
-            return expectedCheckout;
+            return vaultCheckout;
         }
     }
 

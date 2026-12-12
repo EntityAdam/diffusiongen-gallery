@@ -27,7 +27,7 @@ public sealed class WorkspaceCatalogTests
         var move = await scope.Collections.MoveMediaToDestinationAsync([image.Id], "Series", "Set");
         await catalog.ApplyCollectionMutationAsync(move);
         await scope.Records.UpdateAsync(image.Id, edit => edit with { Rating = 4 });
-        var undo = await scope.Collections.UndoCollectionChangeAsync(move.Undo);
+        var undo = await scope.Collections.UndoCollectionChangeAsync(move.UndoState);
         await catalog.ApplyCollectionMutationAsync(undo);
 
         Assert.Equal(new[] { "Series / Set", "Unorganized" }, published);

@@ -16,7 +16,7 @@ using Gallery.Core.Services;
 namespace Gallery.Core.Features.Browsing;
 
 internal sealed class GalleryCatalogLoader(
-    GalleryLifetime galleryLifetime, VaultSession vaultSession, MediaStorageIndex mediaStorageIndex, GalleryDriveQueue driveQueue) : IGalleryCatalog
+    GalleryLifetime galleryLifetime, VaultSession vaultSession, MediaStorageIndex mediaStorageIndex, GalleryDriveQueue galleryDriveQueue) : IGalleryCatalog
 {
     private const string GalleryLoadActivityName = "gallery.load";
     private const string GalleryLoadElapsedMetricName = "gallery.load.elapsed_ms";
@@ -26,25 +26,25 @@ internal sealed class GalleryCatalogLoader(
         GalleryCatalogValidator.ValidatePageSize(pageSize);
         return await ReadUnlockedAsync(async (store, _, key, token) =>
         {
-            var snapshot = await ReadInitialSnapshotAsync(store, pageSize, markedOnly, key, token);
+            var galleryCatalog = await ReadInitialSnapshotAsync(store, pageSize, markedOnly, key, token);
             token.ThrowIfCancellationRequested();
-            return CanCompleteBrowseCatalog(snapshot) ? await CompleteBrowseCatalogAsync(store, snapshot, key, token) : snapshot;
+            return CanCompleteBrowseCatalog(galleryCatalog) ? await CompleteBrowseCatalogAsync(store, galleryCatalog, key, token) : galleryCatalog;
         }, cancellationToken);
     }
 
     public async Task<GalleryCatalog> LoadCatalogAsync(CancellationToken cancellationToken = default) =>
         await ReadUnlockedAsync(async (store, generation, key, token) =>
         {
-            var snapshot = await ReadSnapshotAsync(store, key, token);
+            var galleryCatalog = await ReadSnapshotAsync(store, key, token);
             token.ThrowIfCancellationRequested();
             if (generation.IsRevoked) throw new OperationCanceledException("The gallery session ended.");
-            return snapshot.IsCurrent ? await CompleteBrowseCatalogAsync(store, snapshot, key, token) : snapshot;
+            return galleryCatalog.IsCurrent ? await CompleteBrowseCatalogAsync(store, galleryCatalog, key, token) : galleryCatalog;
         }, cancellationToken);
 
-    public async Task<List<ImageRecord>> ReloadRecordsAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default)
+    public async Task<List<ImageRecord>> ReloadRecordsAsync(IEnumerable<string> recordIds, CancellationToken cancellationToken = default)
     {
-        var capturedIds = ids.ToArray();
-        return await ReadUnlockedAsync((store, _, key, token) => store.ReadBrowseRecordsAsync(capturedIds, key, token),
+        var requestedRecordIds = recordIds.ToArray();
+        return await ReadUnlockedAsync((store, _, key, token) => store.ReadBrowseRecordsAsync(requestedRecordIds, key, token),
             cancellationToken);
     }
 
@@ -76,39 +76,39 @@ internal sealed class GalleryCatalogLoader(
     }
 
     private static async Task<GalleryCatalog> ReadInitialSnapshotAsync(
-        IGalleryBrowseReader reader, int pageSize, bool markedOnly, byte[] key, CancellationToken token)
+        IGalleryBrowseReader galleryBrowseReader, int pageSize, bool markedOnly, byte[] key, CancellationToken cancellationToken)
     {
-        token.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
         var mode = markedOnly ? InitialPageMode.Marked : InitialPageMode.Active;
-        var page = await reader.ReadInitialPageAsync(pageSize, mode, key, token);
+        var page = await galleryBrowseReader.ReadInitialPageAsync(pageSize, mode, key, cancellationToken);
         // An invalidated index is rebuilt from one consistent snapshot.
-        return page ?? await ReadSnapshotAsync(reader, key, token);
+        return page ?? await ReadSnapshotAsync(galleryBrowseReader, key, cancellationToken);
     }
 
-    private static async Task<GalleryCatalog> ReadSnapshotAsync(IGalleryBrowseReader reader, byte[] key, CancellationToken token)
+    private static async Task<GalleryCatalog> ReadSnapshotAsync(IGalleryBrowseReader galleryBrowseReader, byte[] key, CancellationToken cancellationToken)
     {
         using var activity = VaultOpenTelemetry.Source.StartActivity(GalleryLoadActivityName);
         var started = VaultOpenTelemetry.Start(activity);
-        try { return await reader.ReadCatalogSnapshotAsync(key, token); }
+        try { return await galleryBrowseReader.ReadCatalogSnapshotAsync(key, cancellationToken); }
         finally { VaultOpenTelemetry.Record(activity, GalleryLoadElapsedMetricName, started); }
     }
 
-    private async Task<GalleryCatalog> CompleteBrowseCatalogAsync(IGalleryStore store, GalleryCatalog snapshot, byte[] key, CancellationToken token)
+    private async Task<GalleryCatalog> CompleteBrowseCatalogAsync(IGalleryStore galleryStore, GalleryCatalog galleryCatalog, byte[] key, CancellationToken cancellationToken)
     {
         // Normal catalogs take only the empty backfill/index checks. Legacy backfills retain the existing behavior.
-        await store.Gate.WaitAsync(token);
+        await galleryStore.Gate.WaitAsync(cancellationToken);
         try
         {
-            if (await store.ReadStorageRevisionAsync(key, token) != snapshot.Revision) return snapshot with { IsCurrent = false };
-            await store.BackfillFingerprintsAsync(key, token);
-            snapshot = await BackfillGenerationAsync(store, snapshot, key, token);
+            if (await galleryStore.ReadStorageRevisionAsync(key, cancellationToken) != galleryCatalog.Revision) return galleryCatalog with { IsCurrent = false };
+            await galleryStore.BackfillFingerprintsAsync(key, cancellationToken);
+            galleryCatalog = await BackfillGenerationAsync(galleryStore, galleryCatalog, key, cancellationToken);
         }
-        finally { store.Gate.Release(); }
-        await mediaStorageIndex.ScheduleAsync(snapshot.Records, key, token);
+        finally { galleryStore.Gate.Release(); }
+        await mediaStorageIndex.ScheduleAsync(galleryCatalog.ImageRecords, key, cancellationToken);
         // Observing a previous drive failure only awaits that run; it is not cancellable work.
-        await driveQueue.StartAfterObservingPreviousFailureAsync();
-        token.ThrowIfCancellationRequested();
-        return snapshot;
+        await galleryDriveQueue.StartAfterObservingPreviousFailureAsync();
+        cancellationToken.ThrowIfCancellationRequested();
+        return galleryCatalog;
     }
 
     /// <summary>Counts catalog entries without reading or decoding media records.</summary>
@@ -131,58 +131,58 @@ internal sealed class GalleryCatalogLoader(
     public async Task<List<ImageRecord>> LoadAsync(CancellationToken cancellationToken = default) =>
         await ReadUnlockedAsync((store, _, key, token) => LoadGalleryWithKeyAsync(store, key, token), cancellationToken);
 
-    private async Task<List<ImageRecord>> LoadGalleryWithKeyAsync(IGalleryStore store, byte[] key, CancellationToken token)
+    private async Task<List<ImageRecord>> LoadGalleryWithKeyAsync(IGalleryStore galleryStore, byte[] key, CancellationToken token)
     {
         using var activity = VaultOpenTelemetry.Source.StartActivity(GalleryLoadActivityName);
         var started = VaultOpenTelemetry.Start(activity);
         List<ImageRecord> records;
         try
         {
-            await store.Gate.WaitAsync(token);
+            await galleryStore.Gate.WaitAsync(token);
             VaultOpenTelemetry.Record(activity, "gallery.load.gate_wait_ms", started);
             try
             {
-                var revision = await store.ReadStorageRevisionAsync(key, token);
-                records = await store.ReadRecordsAsync(key, token);
+                var revision = await galleryStore.ReadStorageRevisionAsync(key, token);
+                records = await galleryStore.ReadRecordsAsync(key, token);
                 token.ThrowIfCancellationRequested();
                 var backfillStarted = VaultOpenTelemetry.Start(activity);
-                await store.BackfillFingerprintsAsync(key, token);
+                await galleryStore.BackfillFingerprintsAsync(key, token);
                 VaultOpenTelemetry.Record(activity, "gallery.load.backfill_fingerprint_ms", backfillStarted);
                 backfillStarted = VaultOpenTelemetry.Start(activity);
-                var snapshot = new GalleryCatalog(records, revision, records.Count, IsComplete: true, IsCurrent: true, CacheHit: false);
-                records = (await BackfillGenerationAsync(store, snapshot, key, token)).Records;
+                var galleryCatalog = new GalleryCatalog(records, revision, records.Count, IsComplete: true, IsCurrent: true, CacheHit: false);
+                records = (await BackfillGenerationAsync(galleryStore, galleryCatalog, key, token)).ImageRecords;
                 VaultOpenTelemetry.Record(activity, "gallery.load.backfill_generation_ms", backfillStarted);
             }
-            finally { store.Gate.Release(); }
+            finally { galleryStore.Gate.Release(); }
             var scheduleStarted = VaultOpenTelemetry.Start(activity);
             await mediaStorageIndex.ScheduleAsync(records, key, token);
             token.ThrowIfCancellationRequested();
             VaultOpenTelemetry.Record(activity, "gallery.load.schedule_media_index_ms", scheduleStarted);
-            driveQueue.Start();
+            galleryDriveQueue.Start();
             return records;
         }
         finally { VaultOpenTelemetry.Record(activity, GalleryLoadElapsedMetricName, started); }
     }
 
     /// <summary>Parses ComfyUI metadata once for records imported before (or with an older) parser.</summary>
-    private static async Task<GalleryCatalog> BackfillGenerationAsync(IGalleryStore store, GalleryCatalog snapshot,
-        byte[] key, CancellationToken token)
+    private static async Task<GalleryCatalog> BackfillGenerationAsync(IGalleryStore galleryStore, GalleryCatalog galleryCatalog,
+        byte[] key, CancellationToken cancellationToken)
     {
-        var staleRecords = SelectStaleRecords(snapshot.Records);
+        var staleRecords = SelectStaleRecords(galleryCatalog.ImageRecords);
         if (Activity.Current is { OperationName: GalleryLoadActivityName } activity)
             activity.SetTag("gallery.load.backfill_generation_count", staleRecords.Count);
-        if (staleRecords.Count == 0) return snapshot;
+        if (staleRecords.Count == 0) return galleryCatalog;
 
-        var records = snapshot.Records.ToList();
-        var refreshed = new List<ImageRecord>(staleRecords.Count);
+        var records = galleryCatalog.ImageRecords.ToList();
+        var refreshedRecords = new List<ImageRecord>(staleRecords.Count);
         foreach (var (record, index) in staleRecords)
         {
-            token.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var imageWithRefreshedGenerationMetadata = RefreshGenerationMetadata(record);
                 records[index] = imageWithRefreshedGenerationMetadata;
-                refreshed.Add(imageWithRefreshedGenerationMetadata);
+                refreshedRecords.Add(imageWithRefreshedGenerationMetadata);
             }
             catch (Exception exception) when (exception is InvalidOperationException or CryptographicException or StoredMetadataFormatException)
             {
@@ -192,35 +192,35 @@ internal sealed class GalleryCatalogLoader(
 
         try
         {
-            var committedRevision = await store.RefreshGenerationMetadataAsync(snapshot, refreshed, key, token);
-            return snapshot with { Records = records, Revision = committedRevision };
+            var committedRevision = await galleryStore.RefreshGenerationMetadataAsync(galleryCatalog, refreshedRecords, key, cancellationToken);
+            return galleryCatalog with { ImageRecords = records, Revision = committedRevision };
         }
         catch (CatalogRevisionConflictException)
         {
-            return snapshot with { IsCurrent = false };
+            return galleryCatalog with { IsCurrent = false };
         }
     }
 
     private static List<(ImageRecord Record, int Index)> SelectStaleRecords(IReadOnlyList<ImageRecord> records) =>
-        records.Select((record, index) => (Record: record, Index: index))
+        records.Select((imageRecord, index) => (Record: imageRecord, Index: index))
             .Where(item => item.Record.MetadataVersion < ComfyMetadata.Version).ToList();
 
-    private static ImageRecord RefreshGenerationMetadata(ImageRecord record) => record with
+    private static ImageRecord RefreshGenerationMetadata(ImageRecord imageRecord) => imageRecord with
     {
-        Generation = ComfyMetadata.Extract(record.Metadata),
+        Generation = ComfyMetadata.Extract(imageRecord.Metadata),
         MetadataVersion = ComfyMetadata.Version
     };
 
-    private static bool CanCompleteBrowseCatalog(GalleryCatalog snapshot) => snapshot.IsComplete && snapshot.IsCurrent;
+    private static bool CanCompleteBrowseCatalog(GalleryCatalog galleryCatalog) => galleryCatalog.IsComplete && galleryCatalog.IsCurrent;
 
-    private static bool IsCanceledStorageFailure(Exception error, CancellationToken cancellationToken) =>
-        cancellationToken.IsCancellationRequested && error is (DbException or CatalogStorageException);
+    private static bool IsCanceledStorageFailure(Exception exception, CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested && exception is (DbException or CatalogStorageException);
 
-    public List<ImageRecord> Filter(IEnumerable<ImageRecord> records, GalleryFilter filter,
+    public List<ImageRecord> Filter(IEnumerable<ImageRecord> records, GalleryFilter galleryFilter,
         IReadOnlySet<string>? awaitingApprovalIds = null)
     {
-        GalleryCatalogValidator.ValidateFilterArguments(records, filter);
-        return GalleryFilterProcessor.Filter(filter, records, awaitingApprovalIds).ToList();
+        GalleryCatalogValidator.ValidateFilterArguments(records, galleryFilter);
+        return GalleryFilterProcessor.Filter(galleryFilter, records, awaitingApprovalIds).ToList();
     }
 
     public List<PromptGroup> GroupByPrompt(IEnumerable<ImageRecord> records)

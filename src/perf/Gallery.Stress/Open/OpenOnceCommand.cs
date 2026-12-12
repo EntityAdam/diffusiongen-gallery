@@ -48,7 +48,7 @@ public static class OpenOnceCommand
         await Step("load", async () =>
         {
             initial = await service.Catalog.LoadInitialPageAsync(pageSize, markedOnly, token);
-            records = initial.Records;
+            records = initial.ImageRecords;
         });
         if (initial!.IsComplete) milestones["catalog_loaded"] = Stopwatch.GetElapsedTime(passphraseSubmitted).TotalMilliseconds;
         string mediaDirectory = vault;

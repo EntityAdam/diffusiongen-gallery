@@ -7,15 +7,15 @@ using Gallery.Core.Models;
 namespace Gallery.Core.Features.Ingestion.Managers;
 
 // The caller holds the catalog gate through deletion and both catalog writes.
-internal sealed class OriginalSourceDeletionRecorder(IGalleryStore store, ImageRecord record,
+internal sealed class OriginalSourceDeletionRecorder(IGalleryStore galleryStore, ImageRecord imageRecord,
     OriginalSourceDeletionMethod method, byte[] key)
 {
-    internal OriginalSourceDeletion? State { get; private set; } = record.OriginalDeletion;
+    internal OriginalSourceDeletion? State { get; private set; } = imageRecord.OriginalDeletion;
     internal bool SourceWasDeleted { get; private set; }
     private bool deletionRequestedByHandle;
 
     internal Task DeletePathAsync() => TrackAsync(() =>
-        ImportSource.DeleteVerifiedPathAsync(record.SourcePath, record.Sha256, ConfirmAsync));
+        ImportSource.DeleteVerifiedPathAsync(imageRecord.SourcePath, imageRecord.Sha256, ConfirmAsync));
 
     internal async Task TrackAsync(Func<Task> delete)
     {
@@ -24,9 +24,9 @@ internal sealed class OriginalSourceDeletionRecorder(IGalleryStore store, ImageR
         {
             await delete();
         }
-        catch (Exception failure) when (!deletionRequestedByHandle && !SourceWasDeleted && File.Exists(record.SourcePath))
+        catch (Exception failure) when (!deletionRequestedByHandle && !SourceWasDeleted && File.Exists(imageRecord.SourcePath))
         {
-            try { await SaveAsync(record.OriginalDeletion); }
+            try { await SaveAsync(imageRecord.OriginalDeletion); }
             catch (Exception rollbackFailure)
             {
                 throw new AggregateException("Original deletion failed and its pending catalog entry could not be cleared.",
@@ -49,9 +49,9 @@ internal sealed class OriginalSourceDeletionRecorder(IGalleryStore store, ImageR
         }
     }
 
-    private async Task SaveAsync(OriginalSourceDeletion? deletion)
+    private async Task SaveAsync(OriginalSourceDeletion? originalSourceDeletion)
     {
-        await store.UpdateAsync(record with { OriginalDeletion = deletion }, key);
-        State = deletion;
+        await galleryStore.UpdateAsync(imageRecord with { OriginalDeletion = originalSourceDeletion }, key);
+        State = originalSourceDeletion;
     }
 }

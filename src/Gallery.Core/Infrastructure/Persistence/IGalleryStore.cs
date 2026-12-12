@@ -26,23 +26,23 @@ internal interface IGalleryStore : IGalleryBrowseReader, IGalleryMediaStoreReade
     Task UpdateAsync(ImageRecord imageRecord, byte[] key);
     Task UpdateRecordsAsync(IReadOnlyList<ImageRecord> imageRecords, byte[] key);
     Task DeleteAsync(string id, byte[] key);
-    Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> records, CollectionCatalog catalog, IReadOnlyList<SavedView>? views, byte[] key);
-    Task CommitCollectionRemovalAsync(CollectionCatalog remainingCatalog, IReadOnlyList<string> removedIds,
+    Task CommitCollectionCatalogAsync(IReadOnlyList<ImageRecord> imageRecords, CollectionCatalog collectionCatalog, IReadOnlyList<SavedView>? views, byte[] key);
+    Task CommitCollectionRemovalAsync(CollectionCatalog collectionCatalog, IReadOnlyList<string> removedIds,
         IReadOnlyList<NewDriveOperation> deletions, byte[] key);
-    Task CommitCollectionImportAsync(CollectionCatalog? catalog, TagCatalog? tagCatalog, CollectionImportReceipt receipt,
+    Task CommitCollectionImportAsync(CollectionCatalog? collectionCatalog, TagCatalog? tagCatalog, CollectionImportReceipt receipt,
         IAsyncEnumerable<ImportCatalogEntry> newMediaCatalogEntries, IAsyncEnumerable<CollectionImportEdit> edits, byte[] key);
-    Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> records, TagCatalog catalog, IReadOnlyList<SavedView>? views, byte[] key);
+    Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> imageRecords, TagCatalog tagCatalog, IReadOnlyList<SavedView>? views, byte[] key);
     Task<VisionAnalysis?> ReadVisionAnalysisAsync(string id, byte[] key);
-    Task CommitVisionApprovalAsync(ImageRecord record, TagCatalog catalog, VisionAnalysis? analysis, VisionCheckpoint? checkpoint, byte[] key);
+    Task CommitVisionApprovalAsync(ImageRecord imageRecord, TagCatalog tagCatalog, VisionAnalysis? visionAnalysis, VisionCheckpoint? visionCheckpoint, byte[] key);
     Task<T?> ReadSettingsAsync<T>(string id, string purpose, byte[] key) where T : class;
     Task SaveSettingsAsync<T>(T value, string id, string purpose, byte[] key);
     Task<List<SavedView>> LoadViewsAsync(byte[] key);
     Task SaveViewAsync(string name, GalleryFilter galleryFilter, byte[] key);
     Task DeleteViewAsync(string name, byte[] key);
     // Returns the committed revision; throws CatalogRevisionConflictException when the source snapshot is stale.
-    Task<long> RefreshGenerationMetadataAsync(GalleryCatalog sourceSnapshot, IReadOnlyList<ImageRecord> refreshedRecords,
-        byte[] key, CancellationToken token);
-    Task EnqueueDriveOperationsAsync(IReadOnlyCollection<NewDriveOperation> operations, byte[] key);
+    Task<long> RefreshGenerationMetadataAsync(GalleryCatalog galleryCatalog, IReadOnlyList<ImageRecord> refreshedImageRecords,
+        byte[] key, CancellationToken cancellationToken);
+    Task EnqueueDriveOperationsAsync(IReadOnlyCollection<NewDriveOperation> newDriveOperations, byte[] key);
     Task DeleteImageAndEnqueueAsync(string id, NewDriveOperation newDriveOperation, byte[] key);
     Task UpdateImageAndEnqueueAsync(ImageRecord imageRecord, byte[] key, NewDriveOperation newDriveOperation, long? supersededSequence = null);
     Task<List<DriveOperation>> ReadDueDriveOperationsAsync(int limit, long now, byte[] key);

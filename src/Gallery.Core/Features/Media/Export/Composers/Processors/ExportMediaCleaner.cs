@@ -97,14 +97,14 @@ internal static class ExportMediaCleaner
 
     private static void WriteUncompressedInternationalText(ReadOnlySpan<byte> internationalTextChunkData, MemoryStream memoryStream)
     {
-        var header = ParseInternationalTextHeader(internationalTextChunkData);
-        var text = header.IsCompressed
-            ? Inflate(internationalTextChunkData[header.TextStart..])
-            : internationalTextChunkData[header.TextStart..].ToArray();
+        var internationalTextHeader = ParseInternationalTextHeader(internationalTextChunkData);
+        var text = internationalTextHeader.IsCompressed
+            ? Inflate(internationalTextChunkData[internationalTextHeader.TextStart..])
+            : internationalTextChunkData[internationalTextHeader.TextStart..].ToArray();
         try
         {
             WriteUncompressedInternationalTextChunk(
-                memoryStream, internationalTextChunkData, header.TextStart, header.KeywordEnd, text);
+                memoryStream, internationalTextChunkData, internationalTextHeader.TextStart, internationalTextHeader.KeywordEnd, text);
         }
         finally { CryptographicOperations.ZeroMemory(text); }
     }
@@ -113,13 +113,13 @@ internal static class ExportMediaCleaner
     {
         var keywordEnd = internationalTextChunkData.IndexOf((byte)0);
         if (keywordEnd <= 0 || keywordEnd + 3 > internationalTextChunkData.Length) throw Malformed(PngFormatName);
-        var isCompressed = internationalTextChunkData[keywordEnd + 1] == 1;
+        var textIsCompressed = internationalTextChunkData[keywordEnd + 1] == 1;
         var languageTagLength = internationalTextChunkData[(keywordEnd + 3)..].IndexOf((byte)0);
         if (languageTagLength < 0) throw Malformed(PngFormatName);
         var translatedStart = keywordEnd + 3 + languageTagLength + 1;
         var translatedKeywordLength = internationalTextChunkData[translatedStart..].IndexOf((byte)0);
         if (translatedKeywordLength < 0) throw Malformed(PngFormatName);
-        return new(translatedStart + translatedKeywordLength + 1, isCompressed, keywordEnd);
+        return new(translatedStart + translatedKeywordLength + 1, textIsCompressed, keywordEnd);
     }
 
     private static void WriteUncompressedInternationalTextChunk(
@@ -160,11 +160,11 @@ internal static class ExportMediaCleaner
         try
         {
             var decompressedTextBytes = new byte[81920];
-            for (int read; (read = zLibStream.Read(decompressedTextBytes)) > 0;)
+            for (int bytesRead; (bytesRead = zLibStream.Read(decompressedTextBytes)) > 0;)
             {
-                if (text.Length + read > MaxDecompressedTextBytes)
+                if (text.Length + bytesRead > MaxDecompressedTextBytes)
                     throw new InvalidOperationException("Embedded PNG text is too large to export.");
-                text.Write(decompressedTextBytes, 0, read);
+                text.Write(decompressedTextBytes, 0, bytesRead);
             }
             return text.ToArray();
         }
@@ -338,16 +338,16 @@ internal static class ExportMediaCleaner
             var crcValues = new uint[256];
             for (uint index = 0; index < crcValues.Length; index++)
             {
-                var value = index;
-                for (var bit = 0; bit < 8; bit++) value = (value & 1) != 0 ? 0xEDB88320u ^ (value >> 1) : value >> 1;
-                crcValues[index] = value;
+                var crcTableEntry = index;
+                for (var bit = 0; bit < 8; bit++) crcTableEntry = (crcTableEntry & 1) != 0 ? 0xEDB88320u ^ (crcTableEntry >> 1) : crcTableEntry >> 1;
+                crcValues[index] = crcTableEntry;
             }
             return crcValues;
         }
 
         public static uint Update(uint crc, ReadOnlySpan<byte> bytes)
         {
-            foreach (var value in bytes) crc = crcValues[(crc ^ value) & 0xFF] ^ (crc >> 8);
+            foreach (var inputByte in bytes) crc = crcValues[(crc ^ inputByte) & 0xFF] ^ (crc >> 8);
             return crc;
         }
     }

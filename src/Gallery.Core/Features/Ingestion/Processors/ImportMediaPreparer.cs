@@ -29,29 +29,29 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
     public bool VideoToolsAvailable => videoTools?.IsAvailable == true;
 
     public static async Task<PreparedImport> PrepareImageAsync(
-        MemoryStream original, string name, string sourceFolder, string sourcePath, string sourceHash, byte[] key,
-        IngestionTimings? timings, string mediaRoot)
+        MemoryStream memoryStream, string name, string sourceFolder, string sourcePath, string sourceHash, byte[] key,
+        IngestionTimings? ingestionTimings, string mediaRoot)
     {
         var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        original.Position = 0;
-        using var image = await DecodeImportImageAsync(original);
+        memoryStream.Position = 0;
+        using var image = await DecodeImportImageAsync(memoryStream);
         ImportMediaValidator.ValidateImageDimensions(image.Width, image.Height);
         var contentType = ImportMediaValidator.RequireSupportedContentType(image.Metadata.DecodedImageFormat);
         ImportMediaValidator.ValidateImageFrames(image.Frames.Count);
         var metadata = SerializeImageMetadata(image);
-        timings?.Record(IngestionStage.Decode, stageStart);
+        ingestionTimings?.Record(IngestionStage.Decode, stageStart);
         stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var thumbnailBytes = await CreateThumbnailAsync(image);
-        timings?.Record(IngestionStage.Thumbnail, stageStart);
-        var record = CreateImageRecord(
-            image, original.Length, name, sourceFolder, sourcePath, sourceHash, contentType, metadata, mediaRoot);
+        ingestionTimings?.Record(IngestionStage.Thumbnail, stageStart);
+        var imageRecord = CreateImageRecord(
+            image, memoryStream.Length, name, sourceFolder, sourcePath, sourceHash, contentType, metadata, mediaRoot);
         try
         {
             stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            var encrypted = StoredMediaProcessor.EncryptImport(record,
-                original.GetBuffer().AsSpan(0, (int)original.Length), thumbnailBytes, key);
-            timings?.Record(IngestionStage.Encrypt, stageStart);
-            return new PreparedImport(record,
+            var encrypted = StoredMediaProcessor.EncryptImport(imageRecord,
+                memoryStream.GetBuffer().AsSpan(0, (int)memoryStream.Length), thumbnailBytes, key);
+            ingestionTimings?.Record(IngestionStage.Encrypt, stageStart);
+            return new PreparedImport(imageRecord,
                 ImmutableCollectionsMarshal.AsImmutableArray(encrypted.EncryptedMedia),
                 ImmutableCollectionsMarshal.AsImmutableArray(encrypted.EncryptedThumbnail));
         }
@@ -70,7 +70,7 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
         Image image, long originalBytes, string name, string sourceFolder, string sourcePath,
         string sourceHash, string contentType, string metadata, string mediaRoot)
     {
-        var record = new ImageRecord
+        var imageRecord = new ImageRecord
         {
             Name = Path.GetFileNameWithoutExtension(name),
             OriginalName = Path.GetFileName(name),
@@ -86,14 +86,14 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
             Generation = ComfyMetadata.Extract(metadata),
             MetadataVersion = ComfyMetadata.Version
         };
-        return record with
+        return imageRecord with
         {
-            StoredPath = Path.Combine(mediaRoot, ImagesStorageDirectoryName, record.Id[..2],
-                record.Id[2..4], record.Id + StoredMediaProcessor.EncryptedPngExtension)
+            StoredPath = Path.Combine(mediaRoot, ImagesStorageDirectoryName, imageRecord.Id[..2],
+                imageRecord.Id[2..4], imageRecord.Id + StoredMediaProcessor.EncryptedPngExtension)
         };
     }
 
-    private static async Task<Image<Rgba32>> DecodeImportImageAsync(Stream original)
+    private static async Task<Image<Rgba32>> DecodeImportImageAsync(Stream stream)
     {
         var configuration = Configuration.Default.Clone();
         configuration.MaxDegreeOfParallelism = 1;
@@ -109,11 +109,11 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
             {
                 Configuration = configuration,
                 MaxFrames = 2
-            }, original);
+            }, stream);
         }
-        catch (InvalidMemoryOperationException exception)
+        catch (InvalidMemoryOperationException invalidMemoryOperationException)
         {
-            throw new InvalidOperationException("Image exceeds the bounded decode memory limit.", exception);
+            throw new InvalidOperationException("Image exceeds the bounded decode memory limit.", invalidMemoryOperationException);
         }
     }
 
@@ -122,21 +122,21 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
     /// that is deleted as soon as the metadata and first frame are read.
     /// </summary>
     public async Task<PreparedImport> PrepareVideoAsync(
-        ReadOnlyMemory<byte> bytes, string name, string sourceFolder, string sourcePath, string sourceHash, byte[] key,
-        IngestionTimings? timings, string mediaRoot)
+        ReadOnlyMemory<byte> sourceVideoBytes, string name, string sourceFolder, string sourcePath, string sourceHash, byte[] key,
+        IngestionTimings? ingestionTimings, string mediaRoot)
     {
-        var tools = RequiredVideoTools();
+        var videoTools = RequiredVideoTools();
         var stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var temporaryDirectory = CreatePrivateTemporaryVideoDirectory();
         var temporaryVideoPath = Path.Combine(temporaryDirectory, "source" + IngestionSourceScanner.Mp4Extension);
         byte[]? videoFrameBytes = null;
-        VideoTools.ProbeResult probe;
+        VideoTools.ProbeResult probeResult;
         try
         {
-            await WriteTemporaryVideoAsync(temporaryVideoPath, bytes);
-            probe = await tools.ProbeAsync(temporaryVideoPath);
-            ImportMediaValidator.ValidateVideo(probe);
-            videoFrameBytes = await tools.FirstFrameAsync(temporaryVideoPath, probe.StreamIndex);
+            await WriteTemporaryVideoAsync(temporaryVideoPath, sourceVideoBytes);
+            probeResult = await videoTools.ProbeAsync(temporaryVideoPath);
+            ImportMediaValidator.ValidateVideo(probeResult);
+            videoFrameBytes = await videoTools.FirstFrameAsync(temporaryVideoPath, probeResult.StreamIndex);
         }
         finally
         {
@@ -151,17 +151,17 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
                 throw;
             }
         }
-        timings?.Record(IngestionStage.VideoProbe, stageStart);
+        ingestionTimings?.Record(IngestionStage.VideoProbe, stageStart);
         stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var thumbnailBytes = await CreateVideoThumbnailAsync(videoFrameBytes!);
-        timings?.Record(IngestionStage.Thumbnail, stageStart);
+        ingestionTimings?.Record(IngestionStage.Thumbnail, stageStart);
         try
         {
-            var record = CreateVideoRecord(probe, bytes.Length, name, sourceFolder, sourcePath, sourceHash, mediaRoot);
+            var imageRecord = CreateVideoRecord(probeResult, sourceVideoBytes.Length, name, sourceFolder, sourcePath, sourceHash, mediaRoot);
             stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            var encrypted = StoredMediaProcessor.EncryptImport(record, bytes.Span, thumbnailBytes, key);
-            timings?.Record(IngestionStage.Encrypt, stageStart);
-            return new PreparedImport(record,
+            var encrypted = StoredMediaProcessor.EncryptImport(imageRecord, sourceVideoBytes.Span, thumbnailBytes, key);
+            ingestionTimings?.Record(IngestionStage.Encrypt, stageStart);
+            return new PreparedImport(imageRecord,
                 ImmutableCollectionsMarshal.AsImmutableArray(encrypted.EncryptedMedia),
                 ImmutableCollectionsMarshal.AsImmutableArray(encrypted.EncryptedThumbnail));
         }
@@ -186,7 +186,7 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
 
     internal static FileStream OpenPrivateTemporaryVideoFile(string path)
     {
-        var options = new FileStreamOptions
+        var fileStreamOptions = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
             Access = FileAccess.Write,
@@ -194,14 +194,14 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
             Options = FileOptions.Asynchronous
         };
         if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(path, options);
+            fileStreamOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, fileStreamOptions);
     }
 
-    private static async Task WriteTemporaryVideoAsync(string path, ReadOnlyMemory<byte> bytes)
+    private static async Task WriteTemporaryVideoAsync(string path, ReadOnlyMemory<byte> videoBytes)
     {
         await using var fileStream = OpenPrivateTemporaryVideoFile(path);
-        await fileStream.WriteAsync(bytes);
+        await fileStream.WriteAsync(videoBytes);
     }
 
     private static void DeleteTemporaryVideoDirectory(string path)
@@ -232,35 +232,35 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
         finally { CryptographicOperations.ZeroMemory(frameBytes); }
     }
 
-    private static ImageRecord CreateVideoRecord(VideoTools.ProbeResult probe, int contentLength,
+    private static ImageRecord CreateVideoRecord(VideoTools.ProbeResult probeResult, int contentLength,
         string name, string sourceFolder, string sourcePath, string sourceHash, string mediaRoot)
     {
         var metadata = JsonSerializer.Serialize(new
         {
-            video = probe.Tags.Select(tag => new { Keyword = tag.Key, Value = tag.Value })
+            video = probeResult.Tags.Select(tag => new { Keyword = tag.Key, Value = tag.Value })
         });
-        var record = new ImageRecord
+        var imageRecord = new ImageRecord
         {
             Name = Path.GetFileNameWithoutExtension(name),
             OriginalName = Path.GetFileName(name),
             SourceFolder = sourceFolder,
             SourcePath = sourcePath,
-            Width = probe.Width, Height = probe.Height,
+            Width = probeResult.Width, Height = probeResult.Height,
             OriginalBytes = contentLength,
             Sha256 = sourceHash,
             ContentSha256 = sourceHash,
             Metadata = metadata,
             MediaType = "video",
             ContentType = "video/mp4",
-            DurationSeconds = probe.DurationSeconds,
+            DurationSeconds = probeResult.DurationSeconds,
             Generation = ComfyMetadata.Extract(metadata),
             MetadataVersion = ComfyMetadata.Version
         };
-        record = record with
+        imageRecord = imageRecord with
         {
-            StoredPath = Path.Combine(mediaRoot, ImagesStorageDirectoryName, record.Id[..2], record.Id[2..4], record.Id + StoredMediaProcessor.EncryptedMp4Extension)
+            StoredPath = Path.Combine(mediaRoot, ImagesStorageDirectoryName, imageRecord.Id[..2], imageRecord.Id[2..4], imageRecord.Id + StoredMediaProcessor.EncryptedMp4Extension)
         };
-        return record;
+        return imageRecord;
     }
 
     private static async Task<byte[]> CreateThumbnailAsync(Image image)

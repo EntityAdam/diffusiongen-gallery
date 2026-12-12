@@ -63,7 +63,7 @@
             <ul class="mt-2 space-y-1">
                 @foreach (var result in results)
                 {
-                    <li class="break-all text-sm">@result.Original.SourcePath — @(result.Error ?? "Deleted")</li>
+                    <li class="break-all text-sm">@result.IngestedOriginal.SourcePath — @(result.Error ?? "Deleted")</li>
                 }
             </ul>
         </details>
@@ -166,7 +166,7 @@
         results = deleted;
         confirmation = [];
         selected.Clear();
-        var updatedById = results.ToDictionary(result => result.Original.Id, result => result.Original);
+        var updatedById = results.ToDictionary(result => result.IngestedOriginal.Id, result => result.IngestedOriginal);
         originals = originals.Select(original => updatedById.GetValueOrDefault(original.Id, original)).ToList();
         foundCount = originals.Count(original => original.Status == IngestedOriginalStatus.Found);
         await CatalogChanged.InvokeAsync();

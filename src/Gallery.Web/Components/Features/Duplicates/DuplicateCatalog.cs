@@ -31,7 +31,7 @@ public sealed class DuplicateCatalog : IDisposable
     public void UpdateGroups(IReadOnlyDictionary<string, ImageRecord> images)
     {
         if (disposed) return;
-        Groups = Scan is null ? [] : Scan.Groups
+        Groups = Scan is null ? [] : Scan.DuplicateGroups
             .Select(group => group with { ImageIds = group.ImageIds.Where(images.ContainsKey).ToImmutableArray() })
             .Where(group => group.ImageIds.Length > 1).ToList();
     }

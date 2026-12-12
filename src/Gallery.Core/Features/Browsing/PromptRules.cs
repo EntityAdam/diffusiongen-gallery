@@ -6,11 +6,11 @@ namespace Gallery.Core.Features.Browsing;
 internal static class PromptRules
 {
     /// <summary>Groups exactly matching prompts (shared groups first, largest first), then unique and missing prompts.</summary>
-    public static List<PromptGroup> GroupByPrompt(IEnumerable<ImageRecord> records)
+    public static List<PromptGroup> GroupByPrompt(IEnumerable<ImageRecord> imageRecords)
     {
         List<(string Prompt, List<ImageRecord> Images)> promptGroups;
         List<ImageRecord> imagesWithoutPrompts;
-        (promptGroups, imagesWithoutPrompts) = CollectPromptGroups(records);
+        (promptGroups, imagesWithoutPrompts) = CollectPromptGroups(imageRecords);
         var sharedPromptGroups = OrderSharedPromptGroups(promptGroups);
         var orderedPromptGroups = new List<PromptGroup>(sharedPromptGroups);
         AppendUniquelyPromptedImages(orderedPromptGroups, promptGroups);

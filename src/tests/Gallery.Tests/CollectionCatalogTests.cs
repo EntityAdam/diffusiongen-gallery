@@ -265,7 +265,7 @@ public sealed class CollectionCatalogTests
         await source.InitializeAsync();
         await destination.InitializeAsync();
         var sourceCollection = await source.Scope.Collections.CreateCollectionAsync("Source");
-        var undo = (await source.Scope.Collections.RenameCollectionAsync(sourceCollection.Id, "Source renamed")).Undo;
+        var undo = (await source.Scope.Collections.RenameCollectionAsync(sourceCollection.Id, "Source renamed")).UndoState;
         var destinationCollection = await destination.Scope.Collections.CreateCollectionAsync("Destination");
         await destination.Scope.Collections.RenameCollectionAsync(destinationCollection.Id, "Destination renamed");
 
@@ -290,10 +290,10 @@ public sealed class CollectionCatalogTests
         var second = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(17, 19)), "second.png", "folder");
         var moved = await fixture.Scope.Collections.MoveMediaToDestinationAsync([first.Id], "New", "Set");
         var reused = await fixture.Scope.Collections.MoveMediaToDestinationAsync([second.Id], " new ", " SET ");
-        Assert.Single(reused.Catalog.Collections);
-        Assert.Single(reused.Catalog.Sets);
-        Assert.Equal(moved.Catalog.Sets[0].Id, reused.Catalog.Sets[0].Id);
-        Assert.All(await fixture.Scope.Catalog.ListAsync(), image => Assert.Equal(moved.Catalog.Sets[0].Id, image.SetId));
+        Assert.Single(reused.UpdatedCatalog.Collections);
+        Assert.Single(reused.UpdatedCatalog.Sets);
+        Assert.Equal(moved.UpdatedCatalog.Sets[0].Id, reused.UpdatedCatalog.Sets[0].Id);
+        Assert.All(await fixture.Scope.Catalog.ListAsync(), image => Assert.Equal(moved.UpdatedCatalog.Sets[0].Id, image.SetId));
     }
 
     [Theory]
@@ -343,10 +343,10 @@ public sealed class CollectionCatalogTests
         var moved = await fixture.Scope.Collections.MoveMediaToSetAsync([image.Id, image.Id], sb.Id);
         var updated = Assert.Single(await fixture.Scope.Catalog.ListAsync());Assert.Equal(sb.Id, updated.SetId);Assert.Equal(new[] { "B" }, updated.Collections.ToArray());
         await fixture.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "later", Rating = 5 });
-        await fixture.Scope.Collections.UndoCollectionChangeAsync(moved.Undo);
+        await fixture.Scope.Collections.UndoCollectionChangeAsync(moved.UndoState);
         updated = Assert.Single(await fixture.Scope.Catalog.ListAsync());Assert.Equal(sa.Id, updated.SetId);Assert.Equal("later", updated.Tags);Assert.Equal(5, updated.Rating);
         Assert.Equal(new[] { "A" }, updated.Collections.ToArray());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Collections.UndoCollectionChangeAsync(moved.Undo));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Collections.UndoCollectionChangeAsync(moved.UndoState));
     }
 
     [Theory]
@@ -360,10 +360,10 @@ public sealed class CollectionCatalogTests
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("Series");var set = await fixture.Scope.Collections.CreateSetAsync(collection.Id, "First");
         await fixture.Scope.Collections.MoveMediaToSetAsync([image.Id], set.Id);
         var deleted = await fixture.Scope.Collections.DeleteContainerAsync(collection.Id, false);
-        Assert.Empty(deleted.Catalog.Collections);Assert.Empty(deleted.Catalog.Sets);
+        Assert.Empty(deleted.UpdatedCatalog.Collections);Assert.Empty(deleted.UpdatedCatalog.Sets);
         var unorganized = Assert.Single(await fixture.Scope.Catalog.ListAsync());Assert.Null(unorganized.SetId);Assert.Empty(unorganized.Collections);Assert.Equal("safe", unorganized.Tags);Assert.Equal(4, unorganized.Rating);Assert.True(unorganized.IsFavorite);
         Assert.True(File.Exists(unorganized.StoredPath));
-        await fixture.Scope.Collections.UndoCollectionChangeAsync(deleted.Undo);
+        await fixture.Scope.Collections.UndoCollectionChangeAsync(deleted.UndoState);
         Assert.Equal(set.Id, Assert.Single(await fixture.Scope.Catalog.ListAsync()).SetId);Assert.Single((await fixture.Scope.Collections.LoadCollectionCatalogAsync()).Collections);
     }
 
@@ -381,7 +381,7 @@ public sealed class CollectionCatalogTests
         var renamed = await fixture.Scope.Collections.RenameCollectionAsync(a.Id, "Renamed");
         Assert.Equal("Renamed", Assert.Single(await fixture.Scope.Catalog.ListAsync()).Collections[0]);        Assert.Equal("Renamed", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync(), view => view.Name == "Saved").GalleryFilter.Collection);
         await fixture.Scope.Settings.SaveViewAsync("Saved", new GalleryFilter { Collection = "Renamed", CommaSeparatedTagNames = "updated", MinRating = 4 });
-        await fixture.Scope.Collections.UndoCollectionChangeAsync(renamed.Undo);
+        await fixture.Scope.Collections.UndoCollectionChangeAsync(renamed.UndoState);
         var views = await fixture.Scope.Settings.LoadViewsAsync();
         Assert.Equal("Old", Assert.Single(views, view => view.Name == "Saved").GalleryFilter.Collection);
         Assert.Equal("updated", Assert.Single(views, view => view.Name == "Saved").GalleryFilter.CommaSeparatedTagNames);
@@ -406,7 +406,7 @@ public sealed class CollectionCatalogTests
         var renamed = await fixture.Scope.Collections.RenameCollectionAsync(collection.Id, "Renamed");
         await fixture.Scope.Settings.SaveViewAsync("Saved", new GalleryFilter { Collection = "Other" });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Collections.UndoCollectionChangeAsync(renamed.Undo));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Scope.Collections.UndoCollectionChangeAsync(renamed.UndoState));
 
         Assert.Equal("Renamed", Assert.Single((await fixture.Scope.Collections.LoadCollectionCatalogAsync()).Collections).Name);
         Assert.Equal("Other", Assert.Single(await fixture.Scope.Settings.LoadViewsAsync()).GalleryFilter.Collection);

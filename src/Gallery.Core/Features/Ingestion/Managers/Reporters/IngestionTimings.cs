@@ -18,7 +18,7 @@ internal sealed record IngestionMeasurementStart(
     long Timestamp, string SourceDriveDescription, string GalleryDriveDescription, string CatalogDriveDescription, int ProcessorCount);
 
 internal sealed record CompletedIngestionMeasurement(
-    IngestionMeasurementStart Start,
+    IngestionMeasurementStart IngestionMeasurementStart,
     long CompletedTimestamp,
     System.Collections.Immutable.ImmutableArray<IngestionTimingObservation> Observations);
 
@@ -56,19 +56,19 @@ internal static class IngestionTimingReports
     internal static IngestionTimingReport CreateReport(CompletedIngestionMeasurement completedIngestionMeasurement)
     {
         var observations = completedIngestionMeasurement.Observations;
-        var discoveryObservation = observations.LastOrDefault(observation => observation.FilesFound.HasValue);
-        var outcome = observations.LastOrDefault(observation => observation.Imported.HasValue);
-        var stageTimings = observations.Where(observation => observation.Stage.HasValue)
-            .GroupBy(observation => observation.Stage!.Value).OrderBy(group => group.Key)
-            .Select(group => CreateStageTiming(group.Key, group.Select(observation => observation.ElapsedMs).Order().ToArray()))
+        var discoveryObservation = observations.LastOrDefault(ingestionTimingObservation => ingestionTimingObservation.FilesFound.HasValue);
+        var outcome = observations.LastOrDefault(ingestionTimingObservation => ingestionTimingObservation.Imported.HasValue);
+        var stageTimings = observations.Where(ingestionTimingObservation => ingestionTimingObservation.Stage.HasValue)
+            .GroupBy(ingestionTimingObservation => ingestionTimingObservation.Stage!.Value).OrderBy(stageObservations => stageObservations.Key)
+            .Select(stageObservations => CreateStageTiming(stageObservations.Key, stageObservations.Select(ingestionTimingObservation => ingestionTimingObservation.ElapsedMs).Order().ToArray()))
             .ToImmutableArray();
-        var start = completedIngestionMeasurement.Start;
-        return new IngestionTimingReport(start.SourceDriveDescription, start.GalleryDriveDescription,
-            discoveryObservation.Workers ?? 0, start.ProcessorCount,
+        var ingestionMeasurementStart = completedIngestionMeasurement.IngestionMeasurementStart;
+        return new IngestionTimingReport(ingestionMeasurementStart.SourceDriveDescription, ingestionMeasurementStart.GalleryDriveDescription,
+            discoveryObservation.Workers ?? 0, ingestionMeasurementStart.ProcessorCount,
             discoveryObservation.FilesFound ?? 0, outcome.Imported ?? 0, outcome.Failed ?? 0,
-            observations.Sum(observation => observation.SourceBytes),
-            Stopwatch.GetElapsedTime(start.Timestamp, completedIngestionMeasurement.CompletedTimestamp).TotalMilliseconds,
-            stageTimings) { CatalogDriveDescription = start.CatalogDriveDescription, Skipped = outcome.Skipped ?? 0 };
+            observations.Sum(ingestionTimingObservation => ingestionTimingObservation.SourceBytes),
+            Stopwatch.GetElapsedTime(ingestionMeasurementStart.Timestamp, completedIngestionMeasurement.CompletedTimestamp).TotalMilliseconds,
+            stageTimings) { CatalogDriveDescription = ingestionMeasurementStart.CatalogDriveDescription, Skipped = outcome.Skipped ?? 0 };
     }
 
     private static IngestionStageTiming CreateStageTiming(IngestionStage stage, double[] sortedSamples) =>

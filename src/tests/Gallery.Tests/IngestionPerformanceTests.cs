@@ -104,7 +104,7 @@ public sealed class IngestionPerformanceTests
         var failure = await Assert.ThrowsAsync<ImportFolderException>(() =>
             fixture.Scope.Ingestion.ImportFolderAsync(folder, FolderSearchScope.SelectedFolder,
                 sourceRetention: SourceRetention.DeleteAfterVerification,
-                options: new() { Workers = 3, CatalogBatchSize = 3 }));
+                ingestionOptions: new() { Workers = 3, CatalogBatchSize = 3 }));
         AsserterExceptionContract.AssertMatches(expectedFailure, failure);
 
         Assert.Equal(3, failure.Failures.InnerExceptions.Count);
@@ -135,7 +135,7 @@ public sealed class IngestionPerformanceTests
         var failure = await Assert.ThrowsAsync<ImportFolderException>(() =>
             fixture.Scope.Ingestion.ImportFolderAsync(folder, FolderSearchScope.SelectedFolder,
                 sourceRetention: SourceRetention.DeleteAfterVerification,
-                options: new() { Workers = 2, CatalogBatchSize = 2 }));
+                ingestionOptions: new() { Workers = 2, CatalogBatchSize = 2 }));
         AsserterExceptionContract.AssertMatches(expectedFailure, failure);
 
         Assert.Equal(2, failure.Failures.InnerExceptions.Count);
@@ -157,8 +157,8 @@ public sealed class IngestionPerformanceTests
             scan.Files.OrderBy(file => file.Path, StringComparer.Ordinal).ToImmutableArray());
 
         var failure = await Assert.ThrowsAsync<ImportFolderException>(() =>
-            fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, scan: orderedScan,
-                options: new() { Workers = 1, CatalogBatchSize = 1 }));
+            fixture.Scope.Ingestion.ImportFolderAsync(folder, scan.SearchScope, ingestionScan: orderedScan,
+                ingestionOptions: new() { Workers = 1, CatalogBatchSize = 1 }));
 
         var fileFailure = Assert.Single(failure.Failures.InnerExceptions);
         Assert.Contains(invalidPath, fileFailure.Message, StringComparison.Ordinal);
@@ -216,7 +216,7 @@ public sealed class IngestionPerformanceTests
             sourceRetention: SourceRetention.DeleteAfterVerification,
             reportProgress: update => { final = update; return Task.CompletedTask; },
             reportTimings: report => timings = report,
-            options: new() { Workers = 2, CatalogBatchSize = 2 });
+            ingestionOptions: new() { Workers = 2, CatalogBatchSize = 2 });
 
         Assert.Equal(new ImportProgress(2, 2, 1, 0, "Ingestion complete.") { Skipped = 1 }, final);
         Assert.NotNull(timings);

@@ -18,12 +18,12 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
     private const string ImageMarkedForDeletionContextKey = "Image.MarkedForDeletion";
     private const string CatalogEntryWasRemovedContextKey = "Gallery.CatalogRemoved";
 
-    public async Task<List<RemovalItem>> PrepareRemovalAsync(IEnumerable<string> ids)
+    public async Task<List<RemovalItem>> PrepareRemovalAsync(IEnumerable<string> imageIds)
     {
-        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(imageIds);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        return await PrepareRemovalItemsAsync(store, ids, keyLease.Bytes);
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        return await PrepareRemovalItemsAsync(galleryStore, imageIds, keyLease.Bytes);
     }
 
     public async Task RemoveAsync(IReadOnlyList<RemovalItem> removalItems,
@@ -33,25 +33,25 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
         if (removalItems.Count == 0) throw new InvalidOperationException("Select marked media items to remove.");
         var distinctRemovalItems = removalItems.DistinctBy(removalItem => removalItem.Id).ToArray();
-        var store = galleryLifetime.Current.GalleryStore;
+        var galleryStore = galleryLifetime.Current.GalleryStore;
         var failures = new List<Exception>();
         var receipts = new List<RemovalResult>(distinctRemovalItems.Length);
-        var queueStartFailure = await RunWithRemovalGateAsync(store, async () =>
+        var queueStartFailure = await RunWithRemovalGateAsync(galleryStore, async () =>
         {
             foreach (var removalItem in distinctRemovalItems)
             {
                 try
                 {
-                    await RemoveOneAsync(store, removalItem.Id, keyLease.Bytes);
+                    await RemoveOneAsync(galleryStore, removalItem.Id, keyLease.Bytes);
                     receipts.Add(new(removalItem.Id, true, null, null));
                 }
-                catch (GalleryRemovalException exception)
+                catch (GalleryRemovalException galleryRemovalException)
                 {
-                    failures.Add(exception);
+                    failures.Add(galleryRemovalException);
                     var catalogEntryWasRemoved =
-                        (bool)exception.ContextualDataByName.ValuesByName[CatalogEntryWasRemovedContextKey];
+                        (bool)galleryRemovalException.ContextualDataByName.ValuesByName[CatalogEntryWasRemovedContextKey];
                     receipts.Add(new(removalItem.Id, catalogEntryWasRemoved, null,
-                        new(removalItem.Id, exception.Message, exception)));
+                        new(removalItem.Id, galleryRemovalException.Message, galleryRemovalException)));
                 }
             }
         });
@@ -61,17 +61,17 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
         ThrowCombinedRemovalFailures(failures, observerFailures, queueStartFailure);
     }
 
-    private static async Task<List<RemovalItem>> PrepareRemovalItemsAsync(IGalleryStore store, IEnumerable<string> ids, byte[] key)
+    private static async Task<List<RemovalItem>> PrepareRemovalItemsAsync(IGalleryStore galleryStore, IEnumerable<string> imageIds, byte[] key)
     {
         var removalItems = new List<RemovalItem>();
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
-            removalItems.Add(await PrepareRemovalItemAsync(store, id, key));
+        foreach (var id in imageIds.Distinct(StringComparer.Ordinal))
+            removalItems.Add(await PrepareRemovalItemAsync(galleryStore, id, key));
         return removalItems;
     }
 
-    private static async Task<RemovalItem> PrepareRemovalItemAsync(IGalleryStore store, string id, byte[] key)
+    private static async Task<RemovalItem> PrepareRemovalItemAsync(IGalleryStore galleryStore, string id, byte[] key)
     {
-        var imageRecord = await store.ReadRecordAsync(id, key);
+        var imageRecord = await galleryStore.ReadRecordAsync(id, key);
         if (!RemovalRules.CanRemove(imageRecord))
             throw new ImageNotMarkedForDeletionException($"'{imageRecord.Name}' (media item '{imageRecord.Id}') must be marked for deletion first.",
                 LogEventGallery.PrepareRemoval, new ContextualData()
@@ -79,17 +79,17 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
         return new(id, imageRecord.Name);
     }
 
-    private async Task<Exception?> RunWithRemovalGateAsync(IGalleryStore store, Func<Task> collectReceipts)
+    private async Task<Exception?> RunWithRemovalGateAsync(IGalleryStore galleryStore, Func<Task> collectReceipts)
     {
         Exception? queueStartFailure = null;
-        await store.Gate.WaitAsync();
+        await galleryStore.Gate.WaitAsync();
         try
         {
             await collectReceipts();
         }
         finally
         {
-            store.Gate.Release();
+            galleryStore.Gate.Release();
             // A prior unobserved queue fault must not hide receipts for removals that already committed.
             try { startDriveQueue(); }
             catch (Exception exception) { queueStartFailure = exception; }
@@ -127,13 +127,13 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
             allFailures);
     }
 
-    private static async Task RemoveOneAsync(IGalleryStore store, string id, byte[] key)
+    private static async Task RemoveOneAsync(IGalleryStore galleryStore, string id, byte[] key)
     {
         try
         {
-            var imageRecord = await store.ReadRecordAsync(id, key);
+            var imageRecord = await galleryStore.ReadRecordAsync(id, key);
             EnsureMarkedForRemoval(imageRecord);
-            await DeleteGalleryRecordAsync(store, imageRecord, key);
+            await DeleteGalleryRecordAsync(galleryStore, imageRecord, key);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or InvalidOperationException or GalleryException or CryptographicException
@@ -154,7 +154,7 @@ internal sealed class RemovalManager(GalleryLifetime galleryLifetime, VaultSessi
     }
 
     // The catalog row and the queued ciphertext delete commit together; the drive queue deletes the file.
-    private static Task DeleteGalleryRecordAsync(IGalleryStore store, ImageRecord imageRecord, byte[] key) =>
-        store.DeleteImageAndEnqueueAsync(imageRecord.Id,
+    private static Task DeleteGalleryRecordAsync(IGalleryStore galleryStore, ImageRecord imageRecord, byte[] key) =>
+        galleryStore.DeleteImageAndEnqueueAsync(imageRecord.Id,
             DriveOperationProcessor.Create(DriveOperationKind.DeleteFile, imageRecord.StoredPath, imageRecord.Id, key), key);
 }

@@ -30,43 +30,43 @@ internal static class BackupArchive
 
     internal static string ManifestName(string archiveName) => archiveName + ".manifest";
 
-    internal static Task<string> ReadSnapshotFingerprintAsync(IGalleryCatalogSnapshots snapshots, string databasePath, byte[] key) =>
-        snapshots.ComputeSnapshotFingerprintAsync(databasePath, StoredBackupSettings.SettingId, key);
+    internal static Task<string> ReadSnapshotFingerprintAsync(IGalleryCatalogSnapshots galleryCatalogSnapshots, string databasePath, byte[] key) =>
+        galleryCatalogSnapshots.ComputeSnapshotFingerprintAsync(databasePath, StoredBackupSettings.SettingId, key);
 
     internal static async Task<long> VerifyArchiveEntryAsync(
-        ZipArchiveEntry entry, string? expectedHash, string? destinationPath = null)
+        ZipArchiveEntry zipArchiveEntry, string? expectedHash, string? destinationPath = null)
     {
-        await using var stream = entry.Open();
-        using var hasher = expectedHash is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        await using var destination = destinationPath is null ? null : File.Create(destinationPath);
-        var buffer = new byte[81920];
+        await using var stream = zipArchiveEntry.Open();
+        using var incrementalHash = expectedHash is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using var fileStream = destinationPath is null ? null : File.Create(destinationPath);
+        var bytes = new byte[81920];
         long length = 0;
         int count;
-        while ((count = await stream.ReadAsync(buffer)) != 0)
+        while ((count = await stream.ReadAsync(bytes)) != 0)
         {
             length += count;
-            if (length > entry.Length)
-                throw new InvalidDataException($"Archive entry '{entry.FullName}' exceeds its declared length.");
-            hasher?.AppendData(buffer, 0, count);
-            if (destination is not null) await destination.WriteAsync(buffer.AsMemory(0, count));
+            if (length > zipArchiveEntry.Length)
+                throw new InvalidDataException($"Archive entry '{zipArchiveEntry.FullName}' exceeds its declared length.");
+            incrementalHash?.AppendData(bytes, 0, count);
+            if (fileStream is not null) await fileStream.WriteAsync(bytes.AsMemory(0, count));
         }
-        if (length != entry.Length || (hasher is not null
-            && !Convert.ToHexString(hasher.GetHashAndReset()).Equals(expectedHash, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException($"Archive entry '{entry.FullName}' failed its integrity check.");
+        if (length != zipArchiveEntry.Length || (incrementalHash is not null
+            && !Convert.ToHexString(incrementalHash.GetHashAndReset()).Equals(expectedHash, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException($"Archive entry '{zipArchiveEntry.FullName}' failed its integrity check.");
         return length;
     }
 
     // Manifests written before hashes were recorded have null hashes and are always treated as changed.
     internal static bool IsUnchangedSince(
-        Manifest previous, IReadOnlyDictionary<string, MediaEntry> mediaEntriesByRecordId,
+        Manifest manifest, IReadOnlyDictionary<string, MediaEntry> mediaEntriesByRecordId,
         string DatabaseFingerprint, string vaultHeaderSha256)
     {
-        if (previous.DatabaseFingerprint != DatabaseFingerprint || previous.VaultHeaderSha256 != vaultHeaderSha256)
+        if (manifest.DatabaseFingerprint != DatabaseFingerprint || manifest.VaultHeaderSha256 != vaultHeaderSha256)
             return false;
-        if (previous.Media.Count != mediaEntriesByRecordId.Count) return false;
+        if (manifest.Media.Count != mediaEntriesByRecordId.Count) return false;
         foreach (var (recordId, entry) in mediaEntriesByRecordId)
         {
-            if (!previous.Media.TryGetValue(recordId, out var previousEntry)
+            if (!manifest.Media.TryGetValue(recordId, out var previousEntry)
                 || !AreMediaEntriesEquivalent(previousEntry, entry))
                 return false;
         }
@@ -78,57 +78,57 @@ internal static class BackupArchive
         && previous.Sha256 == current.Sha256
         && previous.Extension == current.Extension;
 
-    internal static bool IsValidSha256(string? value) =>
-        value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+    internal static bool IsValidSha256(string? sha256Digest) =>
+        sha256Digest is { Length: 64 } && sha256Digest.All(char.IsAsciiHexDigit);
 
     internal static byte[] ReadArchiveManifest(string archivePath)
     {
-        using var archive = ZipFile.OpenRead(archivePath);
-        return ReadArchiveManifest(archive);
+        using var zipArchive = ZipFile.OpenRead(archivePath);
+        return ReadArchiveManifest(zipArchive);
     }
 
-    internal static byte[] ReadArchiveManifest(ZipArchive archive)
+    internal static byte[] ReadArchiveManifest(ZipArchive zipArchive)
     {
-        var entry = archive.GetEntry("manifest.enc")
+        var zipArchiveEntry = zipArchive.GetEntry("manifest.enc")
             ?? throw new InvalidOperationException("The completed backup archive is missing its manifest.");
-        return ReadArchiveManifest(entry);
+        return ReadArchiveManifest(zipArchiveEntry);
     }
 
-    internal static byte[] ReadArchiveManifest(ZipArchiveEntry entry)
+    internal static byte[] ReadArchiveManifest(ZipArchiveEntry zipArchiveEntry)
     {
-        if (entry.Length > MaximumEncryptedManifestBytes)
+        if (zipArchiveEntry.Length > MaximumEncryptedManifestBytes)
             throw new InvalidDataException("The embedded manifest is too large.");
-        using var stream = entry.Open();
-        using var buffer = new MemoryStream((int)entry.Length);
-        var chunk = new byte[81920];
+        using var stream = zipArchiveEntry.Open();
+        using var memoryStream = new MemoryStream((int)zipArchiveEntry.Length);
+        var bytes = new byte[81920];
         int count;
-        while ((count = stream.Read(chunk)) != 0)
+        while ((count = stream.Read(bytes)) != 0)
         {
-            if (buffer.Length + count > MaximumEncryptedManifestBytes
-                || buffer.Length + count > entry.Length)
+            if (memoryStream.Length + count > MaximumEncryptedManifestBytes
+                || memoryStream.Length + count > zipArchiveEntry.Length)
                 throw new InvalidDataException("The embedded manifest exceeds its supported size.");
-            buffer.Write(chunk, 0, count);
+            memoryStream.Write(bytes, 0, count);
         }
-        if (buffer.Length != entry.Length)
+        if (memoryStream.Length != zipArchiveEntry.Length)
             throw new InvalidDataException("The embedded manifest is incomplete.");
-        return buffer.ToArray();
+        return memoryStream.ToArray();
     }
 
     internal static async Task<byte[]> ReadEncryptedManifestFileAsync(string manifestPath)
     {
-        await using var stream = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > MaximumEncryptedManifestBytes)
+        await using var fileStream = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (fileStream.Length > MaximumEncryptedManifestBytes)
             throw new InvalidOperationException("A backup manifest is too large. Create a new full backup.");
-        using var buffer = new MemoryStream((int)stream.Length);
-        var chunk = new byte[81920];
+        using var memoryStream = new MemoryStream((int)fileStream.Length);
+        var bytes = new byte[81920];
         int count;
-        while ((count = await stream.ReadAsync(chunk)) != 0)
+        while ((count = await fileStream.ReadAsync(bytes)) != 0)
         {
-            if (buffer.Length + count > MaximumEncryptedManifestBytes)
+            if (memoryStream.Length + count > MaximumEncryptedManifestBytes)
                 throw new InvalidOperationException("A backup manifest is too large. Create a new full backup.");
-            buffer.Write(chunk, 0, count);
+            memoryStream.Write(bytes, 0, count);
         }
-        return buffer.ToArray();
+        return memoryStream.ToArray();
     }
 
     internal static async Task WriteAsync(
@@ -143,61 +143,61 @@ internal static class BackupArchive
         {
             if (encryptedManifest.Length > MaximumEncryptedManifestBytes)
                 throw new InvalidOperationException("A backup manifest is too large to publish.");
-            await using var archiveStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Create, leaveOpen: true);
-            AddFile(archive, VaultHeaderFileName, headerPath);
-            AddFile(archive, CatalogFileName, Path.Combine(Path.GetDirectoryName(archivePath)!, CatalogFileName));
-            await WriteManifestEntryAsync(archive, encryptedManifest);
-            AddStagedMedia(archive, stagedMediaPathsBySha256);
-            archive.Dispose();
-            await archiveStream.FlushAsync();
+            await using var fileStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            using var zipArchive = new ZipArchive(fileStream, ZipArchiveMode.Create, leaveOpen: true);
+            AddFile(zipArchive, VaultHeaderFileName, headerPath);
+            AddFile(zipArchive, CatalogFileName, Path.Combine(Path.GetDirectoryName(archivePath)!, CatalogFileName));
+            await WriteManifestEntryAsync(zipArchive, encryptedManifest);
+            AddStagedMedia(zipArchive, stagedMediaPathsBySha256);
+            zipArchive.Dispose();
+            await fileStream.FlushAsync();
         }
         finally { CryptographicOperations.ZeroMemory(encryptedManifest); }
     }
 
-    private static async Task WriteManifestEntryAsync(ZipArchive archive, byte[] encryptedManifest)
+    private static async Task WriteManifestEntryAsync(ZipArchive zipArchive, byte[] encryptedManifest)
     {
-        var manifestEntry = archive.CreateEntry("manifest.enc", CompressionLevel.NoCompression);
-        await using var target = manifestEntry.Open();
-        await target.WriteAsync(encryptedManifest);
+        var zipArchiveEntry = zipArchive.CreateEntry("manifest.enc", CompressionLevel.NoCompression);
+        await using var stream = zipArchiveEntry.Open();
+        await stream.WriteAsync(encryptedManifest);
     }
 
-    private static void AddStagedMedia(ZipArchive archive, IReadOnlyDictionary<string, string> stagedMediaPathsBySha256)
+    private static void AddStagedMedia(ZipArchive zipArchive, IReadOnlyDictionary<string, string> stagedMediaPathsBySha256)
     {
         foreach (var (sha256, path) in stagedMediaPathsBySha256)
-            AddFile(archive, MediaBlobEntryName(sha256), path);
+            AddFile(zipArchive, MediaBlobEntryName(sha256), path);
     }
 
-    private static void AddFile(ZipArchive archive, string entryName, string filePath)
+    private static void AddFile(ZipArchive zipArchive, string entryName, string filePath)
     {
-        var entry = archive.CreateEntry(entryName, CompressionLevel.NoCompression);
-        using var source = File.OpenRead(filePath);
-        using var destination = entry.Open();
-        source.CopyTo(destination);
+        var zipArchiveEntry = zipArchive.CreateEntry(entryName, CompressionLevel.NoCompression);
+        using var fileStream = File.OpenRead(filePath);
+        using var stream = zipArchiveEntry.Open();
+        fileStream.CopyTo(stream);
     }
 
     internal static string MediaBlobEntryName(string sha256) => $"media/{sha256}.blob";
 
     // Backups are written without compression, so no genuine entry, nor all entries together, expands beyond the
     // archive itself. Declared sizes are then enforced while each entry is copied.
-    internal static void RequireEntriesWithinArchive(ZipArchive archive, long archiveLength)
+    internal static void RequireEntriesWithinArchive(ZipArchive zipArchive, long archiveLength)
     {
         long declaredBytes = 0;
-        foreach (var entry in archive.Entries)
+        foreach (var zipArchiveEntry in zipArchive.Entries)
         {
-            if (entry.Length < 0 || entry.Length > archiveLength - declaredBytes)
+            if (zipArchiveEntry.Length < 0 || zipArchiveEntry.Length > archiveLength - declaredBytes)
                 throw new InvalidDataException("The backup archive declares more content than it contains.");
-            declaredBytes += entry.Length;
+            declaredBytes += zipArchiveEntry.Length;
         }
     }
 
     internal static async Task ExtractRequiredEntryAsync(
-        ZipArchive archive, string name, string destination, long maximumBytes)
+        ZipArchive zipArchive, string name, string destination, long maximumBytes)
     {
-        var entry = archive.GetEntry(name) ?? throw new InvalidOperationException($"Backup is missing '{name}'.");
-        if (entry.Length > maximumBytes)
+        var zipArchiveEntry = zipArchive.GetEntry(name) ?? throw new InvalidOperationException($"Backup is missing '{name}'.");
+        if (zipArchiveEntry.Length > maximumBytes)
             throw new InvalidDataException($"Backup entry '{name}' exceeds its supported size.");
         if (File.Exists(destination)) throw new IOException($"The restore file '{destination}' already exists.");
-        await VerifyArchiveEntryAsync(entry, expectedHash: null, destination);
+        await VerifyArchiveEntryAsync(zipArchiveEntry, expectedHash: null, destination);
     }
 }
