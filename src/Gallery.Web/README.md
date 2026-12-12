@@ -10,7 +10,7 @@ application, not a remotely accessible gallery service.
 
 ## Getting started
 
-Install the .NET 10 SDK. From the repository root, run:
+Install the .NET 11 SDK. From the repository root, run:
 
 ```powershell
 dotnet run --project .\src\Gallery.Web\Gallery.Web.csproj
@@ -50,7 +50,7 @@ personal gallery is needed. To run it:
 
 ```powershell
 dotnet build .\src\tests\Gallery.BrowserTests
-pwsh .\src\tests\Gallery.BrowserTests\bin\Debug\net10.0\playwright.ps1 install chromium
+pwsh .\src\tests\Gallery.BrowserTests\bin\Debug\net11.0\playwright.ps1 install chromium
 dotnet test .\src\tests\Gallery.BrowserTests --no-build
 ```
 
