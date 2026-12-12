@@ -18,10 +18,10 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
 
     [ThreadStatic] private static DatabaseThreadScheduler? currentThreadOwner;
 
-    private readonly ConcurrentQueue<Task> queue = new();
+    private readonly ConcurrentQueue<Task> scheduledTasks = new();
     private readonly SemaphoreSlim wake = new(0);
     private readonly Lock sync = new();
-    private readonly TaskFactory factory;
+    private readonly TaskFactory taskFactory;
     private readonly int maxThreads;
     private readonly TimeSpan idleTimeout;
     private int threadCount;
@@ -32,7 +32,7 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
         ArgumentOutOfRangeException.ThrowIfLessThan(maxThreads, 1);
         this.maxThreads = maxThreads;
         this.idleTimeout = idleTimeout;
-        factory = new TaskFactory(CancellationToken.None, TaskCreationOptions.DenyChildAttach,
+        taskFactory = new TaskFactory(CancellationToken.None, TaskCreationOptions.DenyChildAttach,
             TaskContinuationOptions.None, this);
     }
 
@@ -47,7 +47,7 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
         cancellationToken.ThrowIfCancellationRequested();
         // Nested catalog calls already run here; queueing them again would only add a hop.
         if (OwnsCurrentThread) return await operation();
-        var task = factory.StartNew(operation, cancellationToken).Unwrap();
+        var task = taskFactory.StartNew(operation, cancellationToken).Unwrap();
         // ForceYielding keeps the caller's continuation off this scheduler's threads.
         return await task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
     }
@@ -60,13 +60,13 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
             await operation();
             return;
         }
-        var task = factory.StartNew(operation, cancellationToken).Unwrap();
+        var task = taskFactory.StartNew(operation, cancellationToken).Unwrap();
         await task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
     }
 
     protected override void QueueTask(Task task)
     {
-        queue.Enqueue(task);
+        scheduledTasks.Enqueue(task);
         lock (sync)
         {
             if (idleCount > 0)
@@ -86,18 +86,18 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
     protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) =>
         OwnsCurrentThread && TryExecuteTask(task);
 
-    protected override IEnumerable<Task> GetScheduledTasks() => queue.ToArray();
+    protected override IEnumerable<Task> GetScheduledTasks() => scheduledTasks.ToArray();
 
     private void Work()
     {
         currentThreadOwner = this;
         while (true)
         {
-            while (queue.TryDequeue(out var task)) TryExecuteTask(task);
+            while (scheduledTasks.TryDequeue(out var task)) TryExecuteTask(task);
             lock (sync)
             {
                 // A task queued after the drain found no idle thread; take it instead of waiting.
-                if (!queue.IsEmpty) continue;
+                if (!scheduledTasks.IsEmpty) continue;
                 idleCount++;
             }
             if (wake.Wait(idleTimeout)) continue;
@@ -106,7 +106,7 @@ internal sealed class DatabaseThreadScheduler : TaskScheduler
                 // QueueTask may have selected this thread between the timeout and this lock.
                 if (wake.Wait(0)) continue;
                 idleCount--;
-                if (!queue.IsEmpty) continue;
+                if (!scheduledTasks.IsEmpty) continue;
                 threadCount--;
                 return;
             }

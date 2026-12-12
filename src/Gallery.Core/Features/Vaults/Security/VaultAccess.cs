@@ -13,7 +13,7 @@ internal sealed class VaultAccess
 {
     private readonly GalleryLifetime galleryLifetime;
     private readonly VaultSession vaultSession;
-    private readonly VaultSessionLockPolicy sessionLockPolicy;
+    private readonly VaultSessionLockPolicy vaultSessionLockPolicy;
 
     public VaultAccess(
         GalleryLifetime galleryLifetime,
@@ -22,7 +22,7 @@ internal sealed class VaultAccess
     {
         this.galleryLifetime = galleryLifetime;
         this.vaultSession = vaultSession;
-        this.sessionLockPolicy = vaultSessionLockPolicy;
+        this.vaultSessionLockPolicy = vaultSessionLockPolicy;
         vaultSession.AutoLocked += ReleaseCheckoutAndPublishAutoLock;
     }
 
@@ -30,7 +30,7 @@ internal sealed class VaultAccess
 
     public void LockVault()
     {
-        var vaultCheckout = sessionLockPolicy.LockAndCaptureCheckout();
+        var vaultCheckout = vaultSessionLockPolicy.LockAndCaptureCheckout();
         _ = ReleaseCheckoutAfterOperationsAsync(vaultCheckout);
     }
 
@@ -48,13 +48,13 @@ internal sealed class VaultAccess
         var started = VaultOpenTelemetry.Start(activity);
         if (credentialKind == VaultCredentialKind.RecoveryPhrase)
             credential = RecoveryPhraseValidator.Normalize(credential);
-        var lockRequestsAtAdmission = sessionLockPolicy.ExplicitLockRequests;
+        var lockRequestsAtAdmission = vaultSessionLockPolicy.ExplicitLockRequests;
         await galleryLifetime.Gate.WaitAsync();
         VaultOpenTelemetry.Record(activity, "vault.unlock.gate_wait_ms", started);
         VaultCheckout? vaultCheckout = null;
         try
         {
-            if (sessionLockPolicy.ExplicitLockRequests != lockRequestsAtAdmission)
+            if (vaultSessionLockPolicy.ExplicitLockRequests != lockRequestsAtAdmission)
                 throw new InvalidOperationException("Vault unlock was superseded by an explicit lock request.");
             var checkoutWasMissing = galleryLifetime.Current.VaultCheckout is null;
             galleryLifetime.EnsureCheckout();
@@ -68,17 +68,17 @@ internal sealed class VaultAccess
                 var historyStarted = VaultOpenTelemetry.Start(activity);
                 galleryLifetime.History?.Save(store.Root);
                 VaultOpenTelemetry.Record(activity, "vault.unlock.history_save_ms", historyStarted);
-                sessionLockPolicy.UnlockIfCurrent(key, lockRequestsAtAdmission);
+                vaultSessionLockPolicy.UnlockIfCurrent(key, lockRequestsAtAdmission);
             }
             finally { CryptographicOperations.ZeroMemory(key); }
         }
         finally
         {
-            bool wasSuperseded;
-            wasSuperseded = sessionLockPolicy.ExplicitLockRequests != lockRequestsAtAdmission;
+            bool vaultUnlockWasSuperseded;
+            vaultUnlockWasSuperseded = vaultSessionLockPolicy.ExplicitLockRequests != lockRequestsAtAdmission;
             galleryLifetime.Gate.Release();
             // A lock during initial acquisition could not capture the unpublished checkout.
-            if (wasSuperseded && vaultCheckout is not null)
+            if (vaultUnlockWasSuperseded && vaultCheckout is not null)
                 _ = ReleaseCheckoutAfterOperationsAsync(vaultCheckout);
             VaultOpenTelemetry.Record(activity, "vault.unlock.elapsed_ms", started);
         }

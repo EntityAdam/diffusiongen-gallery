@@ -26,8 +26,8 @@ internal sealed class PendingImport(int index, string path)
     public ImportSource OpenSource(SourceRetention retention) =>
         OpenedSource = new ImportSource(Path, retention == SourceRetention.DeleteAfterVerification);
 
-    public async Task StageAsync(PreparedImport prepared) =>
-        stagedImport = await StagedImportWriter.WriteAsync(prepared);
+    public async Task StageAsync(PreparedImport preparedImport) =>
+        stagedImport = await StagedImportWriter.WriteAsync(preparedImport);
 
     public void AcceptCommit()
     {
@@ -57,14 +57,14 @@ internal sealed class PendingImport(int index, string path)
             failure = exception;
         }
 
-        if (stagedImport is { } staged)
+        if (this.stagedImport is { } stagedImport)
         {
-            stagedImport = null;
-            try { StagedImportWriter.RemoveUncommitted(staged); }
+            this.stagedImport = null;
+            try { StagedImportWriter.RemoveUncommitted(stagedImport); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 var removeFailure = new IOException("Uncommitted ciphertext could not be removed.", exception);
-                failure = failure is null ? removeFailure : new AggregateException(failure, removeFailure);
+                failure = failure is null ? removeFailure : new global::System.AggregateException(failure, removeFailure);
             }
         }
 

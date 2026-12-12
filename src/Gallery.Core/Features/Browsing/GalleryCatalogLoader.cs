@@ -24,27 +24,27 @@ internal sealed class GalleryCatalogLoader(
     public async Task<GalleryCatalog> LoadInitialPageAsync(int pageSize = 49, bool markedOnly = false, CancellationToken cancellationToken = default)
     {
         GalleryCatalogValidator.ValidatePageSize(pageSize);
-        return await ReadUnlockedAsync(async (store, _, key, token) =>
+        return await ReadUnlockedAsync(async (galleryStore, _, key, token) =>
         {
-            var galleryCatalog = await ReadInitialSnapshotAsync(store, pageSize, markedOnly, key, token);
+            var galleryCatalog = await ReadInitialSnapshotAsync(galleryStore, pageSize, markedOnly, key, token);
             token.ThrowIfCancellationRequested();
-            return CanCompleteBrowseCatalog(galleryCatalog) ? await CompleteBrowseCatalogAsync(store, galleryCatalog, key, token) : galleryCatalog;
+            return CanCompleteBrowseCatalog(galleryCatalog) ? await CompleteBrowseCatalogAsync(galleryStore, galleryCatalog, key, token) : galleryCatalog;
         }, cancellationToken);
     }
 
     public async Task<GalleryCatalog> LoadCatalogAsync(CancellationToken cancellationToken = default) =>
-        await ReadUnlockedAsync(async (store, generation, key, token) =>
+        await ReadUnlockedAsync(async (galleryStore, unlockedVaultSession, key, token) =>
         {
-            var galleryCatalog = await ReadSnapshotAsync(store, key, token);
+            var galleryCatalog = await ReadSnapshotAsync(galleryStore, key, token);
             token.ThrowIfCancellationRequested();
-            if (generation.IsRevoked) throw new OperationCanceledException("The gallery session ended.");
-            return galleryCatalog.IsCurrent ? await CompleteBrowseCatalogAsync(store, galleryCatalog, key, token) : galleryCatalog;
+            if (unlockedVaultSession.IsRevoked) throw new OperationCanceledException("The gallery session ended.");
+            return galleryCatalog.IsCurrent ? await CompleteBrowseCatalogAsync(galleryStore, galleryCatalog, key, token) : galleryCatalog;
         }, cancellationToken);
 
     public async Task<List<ImageRecord>> ReloadRecordsAsync(IEnumerable<string> recordIds, CancellationToken cancellationToken = default)
     {
         var requestedRecordIds = recordIds.ToArray();
-        return await ReadUnlockedAsync((store, _, key, token) => store.ReadBrowseRecordsAsync(requestedRecordIds, key, token),
+        return await ReadUnlockedAsync((galleryStore, _, key, token) => galleryStore.ReadBrowseRecordsAsync(requestedRecordIds, key, token),
             cancellationToken);
     }
 
@@ -61,13 +61,13 @@ internal sealed class GalleryCatalogLoader(
     {
         var generation = vaultSession.AcquireUnlockedSession();
         using var lease = generation.Borrow();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generation.RevocationToken);
-        var token = linked.Token;
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, generation.RevocationToken);
+        var token = cancellationTokenSource.Token;
         try
         {
-            var store = galleryLifetime.Current.GalleryStore;
+            var galleryStore = galleryLifetime.Current.GalleryStore;
             return await DatabaseThreadScheduler.Shared.RunAsync(
-                () => read(store, generation, lease.Bytes, token), token);
+                () => read(galleryStore, generation, lease.Bytes, token), token);
         }
         catch (Exception exception) when (IsCanceledStorageFailure(exception, token))
         {
@@ -113,23 +113,23 @@ internal sealed class GalleryCatalogLoader(
 
     /// <summary>Counts catalog entries without reading or decoding media records.</summary>
     public async Task<long> CountRecordsAsync(CancellationToken cancellationToken = default) =>
-        await ReadUnlockedAsync(async (store, _, key, token) =>
+        await ReadUnlockedAsync(async (galleryStore, _, key, token) =>
         {
-            var count = await store.CountRecordsAsync(key, token);
+            var count = await galleryStore.CountRecordsAsync(key, token);
             token.ThrowIfCancellationRequested();
             return count;
         }, cancellationToken);
 
     public async Task<List<ImageRecord>> ListAsync(CancellationToken cancellationToken = default) =>
-        await ReadUnlockedAsync(async (store, _, key, token) =>
+        await ReadUnlockedAsync(async (galleryStore, _, key, token) =>
         {
-            var records = await store.ReadRecordsAsync(key, token);
+            var records = await galleryStore.ReadRecordsAsync(key, token);
             token.ThrowIfCancellationRequested();
             return records;
         }, cancellationToken);
 
     public async Task<List<ImageRecord>> LoadAsync(CancellationToken cancellationToken = default) =>
-        await ReadUnlockedAsync((store, _, key, token) => LoadGalleryWithKeyAsync(store, key, token), cancellationToken);
+        await ReadUnlockedAsync((galleryStore, _, key, token) => LoadGalleryWithKeyAsync(galleryStore, key, token), cancellationToken);
 
     private async Task<List<ImageRecord>> LoadGalleryWithKeyAsync(IGalleryStore galleryStore, byte[] key, CancellationToken token)
     {
@@ -168,14 +168,14 @@ internal sealed class GalleryCatalogLoader(
     private static async Task<GalleryCatalog> BackfillGenerationAsync(IGalleryStore galleryStore, GalleryCatalog galleryCatalog,
         byte[] key, CancellationToken cancellationToken)
     {
-        var staleRecords = SelectStaleRecords(galleryCatalog.ImageRecords);
+        var indexedStaleRecords = SelectStaleRecords(galleryCatalog.ImageRecords);
         if (Activity.Current is { OperationName: GalleryLoadActivityName } activity)
-            activity.SetTag("gallery.load.backfill_generation_count", staleRecords.Count);
-        if (staleRecords.Count == 0) return galleryCatalog;
+            activity.SetTag("gallery.load.backfill_generation_count", indexedStaleRecords.Count);
+        if (indexedStaleRecords.Count == 0) return galleryCatalog;
 
         var records = galleryCatalog.ImageRecords.ToList();
-        var refreshedRecords = new List<ImageRecord>(staleRecords.Count);
-        foreach (var (record, index) in staleRecords)
+        var refreshedRecords = new List<ImageRecord>(indexedStaleRecords.Count);
+        foreach (var (record, index) in indexedStaleRecords)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try

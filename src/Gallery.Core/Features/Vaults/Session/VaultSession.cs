@@ -83,11 +83,11 @@ internal sealed class VaultSession : IDisposable
                 return vaultLeaseState.UnlockedVaultSession;
             }
 
-            var hasSessionTimedOut = vaultLeaseState.UnlockedVaultSession?.HasTimedOut == true;
-            throw new VaultLockedException(hasSessionTimedOut
+            var sessionHasTimedOut = vaultLeaseState.UnlockedVaultSession?.HasTimedOut == true;
+            throw new VaultLockedException(sessionHasTimedOut
                     ? "The gallery locked automatically due to inactivity."
                     : UnlockRequiredMessage, LogEventGallery.AcquireVaultKey,
-                new ContextualData().Add("Vault.State", hasSessionTimedOut ? "timed_out" : "locked"));
+                new ContextualData().Add("Vault.State", sessionHasTimedOut ? "timed_out" : "locked"));
         }
     }
 
@@ -99,7 +99,7 @@ internal sealed class VaultSession : IDisposable
             lock (vaultLeaseState.SyncRoot)
             {
                 var unlockedVaultSession = vaultLeaseState.UnlockedVaultSession;
-                if (unlockedVaultSession is null) throw CreateLockedException(hasSessionTimedOut: false);
+                if (unlockedVaultSession is null) throw CreateLockedException(sessionHasTimedOut: false);
                 return unlockedVaultSession.Borrow(leaseActivityPolicy);
             }
         }
@@ -110,11 +110,11 @@ internal sealed class VaultSession : IDisposable
         }
     }
 
-    private static VaultLockedException CreateLockedException(bool hasSessionTimedOut) =>
-        new(hasSessionTimedOut
+    private static VaultLockedException CreateLockedException(bool sessionHasTimedOut) =>
+        new(sessionHasTimedOut
                 ? "The gallery locked automatically due to inactivity."
                 : UnlockRequiredMessage, LogEventGallery.AcquireVaultKey,
-            new ContextualData().Add("Vault.State", hasSessionTimedOut ? "timed_out" : "locked"));
+            new ContextualData().Add("Vault.State", sessionHasTimedOut ? "timed_out" : "locked"));
 
     public void Unlock(byte[] suppliedKeyBytes)
     {
@@ -129,7 +129,7 @@ internal sealed class VaultSession : IDisposable
         ArgumentNullException.ThrowIfNull(publish);
         Monitor.Enter(vaultLeaseState.SyncRoot);
         UnlockedVaultSession? preparedSession = null;
-        var isUnlockCommitted = false;
+        var unlockIsCommitted = false;
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -138,13 +138,13 @@ internal sealed class VaultSession : IDisposable
             vaultLeaseState.UnlockedVaultSession?.Revoke();
             vaultLeaseState.UnlockedVaultSession = preparedSession;
             vaultLeaseState.RecordActivity();
-            isUnlockCommitted = true;
+            unlockIsCommitted = true;
         }
         finally
         {
             try
             {
-                if (!isUnlockCommitted) preparedSession?.Revoke();
+                if (!unlockIsCommitted) preparedSession?.Revoke();
             }
             finally { Monitor.Exit(vaultLeaseState.SyncRoot); }
         }

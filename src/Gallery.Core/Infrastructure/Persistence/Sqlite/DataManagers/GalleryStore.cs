@@ -29,17 +29,17 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         await using var sqliteConnection = await OpenAsync();
     }
 
-    public Task DeleteSettingsAsync(byte[] key, params string[] ids) => DeleteSettingsAsync(ids);
+    public Task DeleteSettingsAsync(byte[] key, params string[] settingIds) => DeleteSettingsAsync(settingIds);
 
-    public async Task DeleteSettingsAsync(params string[] ids)
+    public async Task DeleteSettingsAsync(params string[] settingIds)
     {
         await using var sqliteConnection = await OpenAsync();
-        await DeleteSettingsAsync(sqliteConnection, ids);
+        await DeleteSettingsAsync(sqliteConnection, settingIds);
     }
 
-    private static async Task DeleteSettingsAsync(SqliteConnection sqliteConnection, IEnumerable<string> ids)
+    private static async Task DeleteSettingsAsync(SqliteConnection sqliteConnection, IEnumerable<string> settingIds)
     {
-        foreach (var id in ids)
+        foreach (var id in settingIds)
         {
             using var sqliteCommand = GalleryStoreCommandFactory.CreateDeleteSettings(sqliteConnection, id);
             await sqliteCommand.ExecuteNonQueryAsync();
@@ -158,13 +158,13 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         return Convert.ToInt64(await sqliteCommand.ExecuteScalarAsync(cancellationToken));
     }
 
-    public async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default)
+    public async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken cancellationToken = default)
     {
         var galleryLoadActivity = Activity.Current is { OperationName: GalleryLoadOperationName, IsAllDataRequested: true } activity ? activity : null;
         var openStarted = VaultOpenTelemetry.Start((Activity?)galleryLoadActivity);
         await using var sqliteConnection = await OpenAsync();
         VaultOpenTelemetry.Record((Activity?)galleryLoadActivity, "gallery.load.connection_open_ms", openStarted);
-        return await ReadImageRecordsAsync(sqliteConnection, key, galleryLoadActivity, token);
+        return await ReadImageRecordsAsync(sqliteConnection, key, galleryLoadActivity, cancellationToken);
     }
 
     private static async Task<List<ImageRecord>> ReadImageRecordsAsync(SqliteConnection sqliteConnection, byte[] key, Activity? activity,
@@ -393,26 +393,26 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
     public Task BackfillFingerprintsAsync(byte[] key, CancellationToken cancellationToken = default) =>
         BackfillInTransactionAsync(key, cancellationToken);
 
-    private async Task BackfillInTransactionAsync(byte[] key, CancellationToken token)
+    private async Task BackfillInTransactionAsync(byte[] key, CancellationToken cancellationToken)
     {
         await using var sqliteConnection = await OpenAsync();
         using var sqliteTransaction = sqliteConnection.BeginTransaction();
-        var recordsMissingFingerprints = await ReadRecordsMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, token);
+        var recordsMissingFingerprints = await ReadRecordsMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, cancellationToken);
         if (Activity.Current is { OperationName: GalleryLoadOperationName } activity)
             activity.SetTag("gallery.load.backfill_fingerprint_count", recordsMissingFingerprints.Count);
-        await UpdateMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, recordsMissingFingerprints, key, token);
+        await UpdateMissingFingerprintsAsync(sqliteConnection, sqliteTransaction, recordsMissingFingerprints, key, cancellationToken);
         sqliteTransaction.Commit();
     }
 
     private static async Task<List<(string Id, byte[] Record)>> ReadRecordsMissingFingerprintsAsync(
         SqliteConnection sqliteConnection,
         SqliteTransaction sqliteTransaction,
-        CancellationToken token)
+        CancellationToken cancellationToken)
     {
         using var sqliteCommand = GalleryStoreCommandFactory.CreateReadRecordsMissingFingerprints(sqliteConnection, sqliteTransaction);
-        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync(token);
+        await using var sqliteDataReader = await sqliteCommand.ExecuteReaderAsync(cancellationToken);
         var recordsMissingFingerprints = new List<(string Id, byte[] Record)>();
-        while (await sqliteDataReader.ReadAsync(token))
+        while (await sqliteDataReader.ReadAsync(cancellationToken))
             recordsMissingFingerprints.Add(MapImageRecord(sqliteDataReader));
         return recordsMissingFingerprints;
     }
@@ -422,7 +422,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         SqliteTransaction sqliteTransaction,
         List<(string Id, byte[] Record)> recordsMissingFingerprints,
         byte[] key,
-        CancellationToken token)
+        CancellationToken cancellationToken)
     {
         string id;
         byte[] encryptedRecord;
@@ -432,7 +432,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
             encryptedRecord = imageRecordRow.Record;
             using var sqliteCommand = GalleryStoreCommandFactory.CreateUpdateFingerprint(
                 sqliteConnection, sqliteTransaction, id, EncodeContentFingerprint(key, DecodeRecord(id, encryptedRecord, key).Sha256));
-            await sqliteCommand.ExecuteNonQueryAsync(token);
+            await sqliteCommand.ExecuteNonQueryAsync(cancellationToken);
         }
     }
 
@@ -573,10 +573,10 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
     private static byte[] EncodeRecord(ImageRecord imageRecord, byte[] key) =>
         EncodeSetting(imageRecord, $"record:{imageRecord.Id}", key);
 
-    private static T? DecodeSetting<T>(byte[] encryptedSettings, string purpose, byte[] key)
+    private static T? DecodeSetting<T>(byte[] encryptedPayload, string purpose, byte[] key)
     {
-        VaultEnvelopeValidator.Validate(encryptedSettings, $"stored value '{purpose}'");
-        var plain = VaultCrypto.Decrypt(encryptedSettings, key, purpose);
+        VaultEnvelopeValidator.Validate(encryptedPayload, $"stored value '{purpose}'");
+        var plain = VaultCrypto.Decrypt(encryptedPayload, key, purpose);
         try { return JsonSerializer.Deserialize<T>(plain); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }

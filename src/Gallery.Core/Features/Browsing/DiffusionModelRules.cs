@@ -24,12 +24,12 @@ internal static class DiffusionModelRules
         var orderedModels = new List<string>();
         var imagesWithoutModel = new List<ImageRecord>();
 
-        foreach (var image in orderedImages)
+        foreach (var imageRecord in orderedImages)
         {
-            var model = image.Generation?.Model.Trim() ?? "";
+            var model = imageRecord.Generation?.Model.Trim() ?? "";
             if (model.Length == 0)
             {
-                imagesWithoutModel.Add(image);
+                imagesWithoutModel.Add(imageRecord);
                 continue;
             }
 
@@ -39,7 +39,7 @@ internal static class DiffusionModelRules
                 imagesByModel.Add(model, modelImages);
                 orderedModels.Add(model);
             }
-            modelImages.Add(image);
+            modelImages.Add(imageRecord);
         }
         return (imagesByModel, orderedModels, imagesWithoutModel);
     }

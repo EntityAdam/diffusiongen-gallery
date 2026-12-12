@@ -13,9 +13,9 @@ internal static class CollectionSourceFingerprint
 
     // These are the original receipt fingerprint's JSON fields and order.
     // Changing them would prevent existing receipts from resuming.
-    private static void ApplyV1Contract(JsonTypeInfo type)
+    private static void ApplyV1Contract(JsonTypeInfo jsonTypeInfo)
     {
-        string[]? names = type.Type switch
+        string[]? propertyNames = jsonTypeInfo.Type switch
         {
             var value when value == typeof(CollectionDefinition) => ["Id", "Name", "UpdatedAt"],
             var value when value == typeof(MediaSet) => ["Id", "CollectionId", "Name", "Order"],
@@ -36,11 +36,11 @@ internal static class CollectionSourceFingerprint
                 ["Prompt", "NegativePrompt", "Cfg", "Steps", "Model", "ModelKind", "Sampler", "Scheduler", "HasWorkflow", "HasApiPrompt"],
             _ => null
         };
-        if (names is null) return;
+        if (propertyNames is null) return;
 
-        var propertiesByName = type.Properties.ToDictionary(property => property.Name);
-        type.Properties.Clear();
-        foreach (var name in names)
-            type.Properties.Add(propertiesByName[name]);
+        var propertiesByName = jsonTypeInfo.Properties.ToDictionary(property => property.Name);
+        jsonTypeInfo.Properties.Clear();
+        foreach (var name in propertyNames)
+            jsonTypeInfo.Properties.Add(propertiesByName[name]);
     }
 }

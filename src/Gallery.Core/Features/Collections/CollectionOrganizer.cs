@@ -64,12 +64,12 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         return new(new(collections, sets, 1), migratedImageRecords);
     }
 
-    private static T RequireExactlyOne<T>(IEnumerable<T> source, Func<T, bool> predicate, string selection)
+    private static T RequireExactlyOne<T>(IEnumerable<T> source, Func<T, bool> predicate, string selectionDescription)
     {
         var matches = source.Where(predicate).Take(2).ToArray();
         if (matches.Length != 1)
             throw new InvalidOperationException(
-                $"{selection} expected exactly one match, but found {(matches.Length == 0 ? "no matches" : "multiple matches")}.");
+                $"{selectionDescription} expected exactly one match, but found {(matches.Length == 0 ? "no matches" : "multiple matches")}.");
         return matches[0];
     }
 
@@ -108,15 +108,15 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
             var catalogToRestore = await ReadCollectionsAsync(galleryStore, key.Bytes);
             var originalImageRecords = await galleryStore.ReadRecordsAsync(key.Bytes);
             CollectionCatalog catalogToCommit;
-            ImageRecord[] changedRecords;
-            (catalogToCommit, changedRecords) = change(catalogToRestore, originalImageRecords);
+            ImageRecord[] changedImageRecords;
+            (catalogToCommit, changedImageRecords) = change(catalogToRestore, originalImageRecords);
             var committedCatalog = catalogToCommit with { Revision = checked(catalogToRestore.Revision + 1) };
             var savedViewRename = renamedCollectionId is null ? null
                 : await PrepareRenamedViewsAsync(galleryStore, catalogToRestore, committedCatalog, renamedCollectionId, key.Bytes, recordedViewChanges);
-            await galleryStore.CommitCollectionCatalogAsync(changedRecords, committedCatalog, savedViewRename?.Views, key.Bytes);
-            var undo = BuildUndo(galleryStore, catalogToRestore, committedCatalog, originalImageRecords, changedRecords, renamedCollectionId,
+            await galleryStore.CommitCollectionCatalogAsync(changedImageRecords, committedCatalog, savedViewRename?.Views, key.Bytes);
+            var undo = BuildUndo(galleryStore, catalogToRestore, committedCatalog, originalImageRecords, changedImageRecords, renamedCollectionId,
                 savedViewRename?.SavedViewCollectionChanges ?? []);
-            return new(committedCatalog, undo) { ChangedRecords = [.. changedRecords] };
+            return new(committedCatalog, undo) { ChangedRecords = [.. changedImageRecords] };
         }
         finally { galleryStore.Gate.Release(); }
     }
@@ -132,10 +132,10 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         var newName = RequireCollection(nextCatalog, collectionId).Name;
         var changedViews = savedViews.Where(view => view.GalleryFilter.Collection.Equals(oldName, StringComparison.OrdinalIgnoreCase)).ToArray();
         var viewChanges = changedViews.Select(view => new SavedViewCollectionChange(view.Name, view.GalleryFilter.Collection, newName)).ToImmutableArray();
-        var renamedViews = savedViews.Select(view => view.GalleryFilter.Collection.Equals(oldName, StringComparison.OrdinalIgnoreCase)
+        var savedViewsWithUpdatedCollectionFilters = savedViews.Select(view => view.GalleryFilter.Collection.Equals(oldName, StringComparison.OrdinalIgnoreCase)
             ? view with { GalleryFilter = view.GalleryFilter with { Collection = newName } }
             : view).ToArray();
-        return new(renamedViews, viewChanges);
+        return new(savedViewsWithUpdatedCollectionFilters, viewChanges);
     }
 
     private static IReadOnlyList<SavedView> RestoreRenamedViews(IReadOnlyList<SavedView> savedViews,
@@ -159,9 +159,9 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         IReadOnlyList<ImageRecord> imageRecords, ImageRecord[] changedImageRecords, string? renamedCollectionId,
         ImmutableArray<SavedViewCollectionChange> renamedViewChanges)
     {
-        var changedIds = changedImageRecords.Select(image => image.Id).ToHashSet();
+        var changedImageRecordIds = changedImageRecords.Select(image => image.Id).ToHashSet();
         return new CollectionUndo(catalogToRestore, committedCatalog.Revision,
-            imageRecords.Where(image => changedIds.Contains(image.Id)).Select(Placement).ToImmutableArray(),
+            imageRecords.Where(image => changedImageRecordIds.Contains(image.Id)).Select(Placement).ToImmutableArray(),
             changedImageRecords.Select(Placement).ToImmutableArray(), renamedCollectionId)
         {
             ResourceIdentity = galleryStore,
@@ -268,12 +268,12 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         return (CatalogToCommit: collection is null ? catalog : Touch(catalog, collection.Id), ChangedRecords: changedImageRecords);
     }
 
-    public Task<CollectionMutation> DeleteContainerAsync(string id, bool isSet) => MutateCollectionsAsync((catalog, imageRecords) =>
+    public Task<CollectionMutation> DeleteContainerAsync(string id, bool containerIsMediaSet) => MutateCollectionsAsync((catalog, imageRecords) =>
     {
-        if (isSet) RequireSet(catalog, id); else RequireCollection(catalog, id);
-        var affectedSetIds = catalog.Sets.Where(set => isSet ? set.Id == id : set.CollectionId == id).Select(set => set.Id).ToHashSet();
+        if (containerIsMediaSet) RequireSet(catalog, id); else RequireCollection(catalog, id);
+        var affectedSetIds = catalog.Sets.Where(set => containerIsMediaSet ? set.Id == id : set.CollectionId == id).Select(set => set.Id).ToHashSet();
         return (catalog with { Sets = catalog.Sets.Where(set => !affectedSetIds.Contains(set.Id)).ToImmutableArray(),
-            Collections = isSet ? catalog.Collections : catalog.Collections.Where(collection => collection.Id != id).ToImmutableArray() },
+            Collections = containerIsMediaSet ? catalog.Collections : catalog.Collections.Where(collection => collection.Id != id).ToImmutableArray() },
             imageRecords.Where(image => image.SetId is not null && affectedSetIds.Contains(image.SetId)).Select(image => image with { SetId = null, SetOrder = 0, Collections = [] }).ToArray());
     });
 
@@ -318,8 +318,8 @@ internal sealed class CollectionOrganizer(GalleryLifetime galleryLifetime, Vault
         return await MutateCollectionsAsync((catalog, imageRecords) =>
         {
             if (catalog.Revision != undo.ExpectedRevision) throw new InvalidOperationException("Organization changed since this action. Refresh before making another move.");
-            var placementsToRestoreByMediaId = undo.BeforeMediaPlacements.ToDictionary(image => image.Id);
-            var expectedPlacementsByMediaId = undo.AfterMediaPlacements.ToDictionary(image => image.Id);
+            var placementsToRestoreByMediaId = undo.BeforeMediaPlacements.ToDictionary(mediaPlacement => mediaPlacement.Id);
+            var expectedPlacementsByMediaId = undo.AfterMediaPlacements.ToDictionary(mediaPlacement => mediaPlacement.Id);
             var affectedImageRecords = imageRecords.Where(image => placementsToRestoreByMediaId.ContainsKey(image.Id)).ToArray();
             if (affectedImageRecords.Length != placementsToRestoreByMediaId.Count || affectedImageRecords.Any(image =>
                     image.SetId != expectedPlacementsByMediaId[image.Id].SetId || image.SetOrder != expectedPlacementsByMediaId[image.Id].Order))

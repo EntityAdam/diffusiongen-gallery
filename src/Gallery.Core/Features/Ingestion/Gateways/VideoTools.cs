@@ -141,9 +141,9 @@ internal sealed class VideoTools
 
     private static bool IsAttachedPicture(JsonElement stream) =>
         stream.TryGetProperty("disposition", out JsonElement disposition)
-        && disposition.TryGetProperty("attached_pic", out JsonElement attachedPicture)
-        && attachedPicture.ValueKind == JsonValueKind.Number
-        && attachedPicture.GetInt32() == 1;
+        && disposition.TryGetProperty("attached_pic", out JsonElement attachedPictureIndicator)
+        && attachedPictureIndicator.ValueKind == JsonValueKind.Number
+        && attachedPictureIndicator.GetInt32() == 1;
 
     private static FormatMetadata ReadFormatMetadata(JsonElement root)
     {
@@ -371,12 +371,12 @@ internal sealed class VideoTools
     {
         using var memoryStream = new MemoryStream();
         var chunkBytes = new byte[81920];
-        int read;
-        while ((read = await stream.ReadAsync(chunkBytes, cancellationToken)) > 0)
+        int bytesRead;
+        while ((bytesRead = await stream.ReadAsync(chunkBytes, cancellationToken)) > 0)
         {
-            if (read > MaxStandardOutputBytes - memoryStream.Length)
+            if (bytesRead > MaxStandardOutputBytes - memoryStream.Length)
                 throw new InvalidOperationException("ffmpeg output exceeded the size limit.");
-            memoryStream.Write(chunkBytes, 0, read);
+            memoryStream.Write(chunkBytes, 0, bytesRead);
         }
         return memoryStream.ToArray();
     }
@@ -384,20 +384,20 @@ internal sealed class VideoTools
     internal static async Task<string> ReadBoundedStandardErrorAsync(TextReader textReader, CancellationToken cancellationToken)
     {
         var stringBuilder = new StringBuilder(MaxStandardErrorCharacters);
-        var @for = new char[4096];
-        int read;
-        while ((read = await textReader.ReadAsync(@for, cancellationToken)) > 0)
+        var chunkCharacters = new char[4096];
+        int charactersRead;
+        while ((charactersRead = await textReader.ReadAsync(chunkCharacters, cancellationToken)) > 0)
         {
-            if (read >= MaxStandardErrorCharacters)
+            if (charactersRead >= MaxStandardErrorCharacters)
             {
                 stringBuilder.Clear();
-                stringBuilder.Append(@for, read - MaxStandardErrorCharacters, MaxStandardErrorCharacters);
+                stringBuilder.Append(chunkCharacters, charactersRead - MaxStandardErrorCharacters, MaxStandardErrorCharacters);
             }
             else
             {
-                int excess = stringBuilder.Length + read - MaxStandardErrorCharacters;
+                int excess = stringBuilder.Length + charactersRead - MaxStandardErrorCharacters;
                 if (excess > 0) stringBuilder.Remove(0, excess);
-                stringBuilder.Append(@for, 0, read);
+                stringBuilder.Append(chunkCharacters, 0, charactersRead);
             }
         }
         return stringBuilder.ToString();

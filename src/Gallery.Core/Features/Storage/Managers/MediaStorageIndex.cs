@@ -108,16 +108,16 @@ internal sealed class MediaStorageIndex(
     private static (long DatabaseBytes, int FileCount, long Bytes) MeasureVaultFiles(string vaultRoot)
     {
         var databasePath = Path.Combine(vaultRoot, GalleryStoreFactory.CatalogFileName);
-        string[] databaseFiles = [databasePath, databasePath + "-wal", databasePath + "-shm"];
+        string[] databaseFilePaths = [databasePath, databasePath + "-wal", databasePath + "-shm"];
         long databaseBytes = 0, vaultBytes = 0;
         var vaultFileCount = 0;
-        foreach (var path in databaseFiles.Append(Path.Combine(vaultRoot, VaultStore.HeaderFileName)))
+        foreach (var path in databaseFilePaths.Append(Path.Combine(vaultRoot, VaultStore.HeaderFileName)))
         {
             var length = StorageFileSystem.FileLength(path);
             if (length is null) continue;
             vaultFileCount++;
             vaultBytes += length.Value;
-            if (databaseFiles.Contains(path)) databaseBytes += length.Value;
+            if (databaseFilePaths.Contains(path)) databaseBytes += length.Value;
         }
 
         return (databaseBytes, vaultFileCount, vaultBytes);

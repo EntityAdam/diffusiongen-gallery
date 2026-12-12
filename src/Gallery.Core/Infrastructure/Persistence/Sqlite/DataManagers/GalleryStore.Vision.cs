@@ -33,9 +33,9 @@ internal sealed partial class GalleryStore
     }
 
     private static async Task SaveVisionAnalysisAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction,
-        string id, byte[] payload)
+        string id, byte[] encodedVisionAnalysisBytes)
     {
-        using var command = GalleryStoreCommandFactory.CreateSaveVisionAnalysis(sqliteConnection, sqliteTransaction, id, payload);
+        using var command = GalleryStoreCommandFactory.CreateSaveVisionAnalysis(sqliteConnection, sqliteTransaction, id, encodedVisionAnalysisBytes);
         await command.ExecuteNonQueryAsync();
     }
 }

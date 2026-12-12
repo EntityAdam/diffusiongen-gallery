@@ -67,7 +67,7 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
         });
 
     private static ImageRecord CreateImageRecord(
-        Image image, long originalBytes, string name, string sourceFolder, string sourcePath,
+        Image image, long originalByteCount, string name, string sourceFolder, string sourcePath,
         string sourceHash, string contentType, string metadata, string mediaRoot)
     {
         var imageRecord = new ImageRecord
@@ -78,7 +78,7 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
             SourcePath = sourcePath,
             Width = image.Width,
             Height = image.Height,
-            OriginalBytes = originalBytes,
+            OriginalBytes = originalByteCount,
             Sha256 = sourceHash,
             ContentSha256 = sourceHash,
             ContentType = contentType,

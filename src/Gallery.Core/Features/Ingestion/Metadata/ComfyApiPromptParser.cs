@@ -38,10 +38,10 @@ internal static class ComfyApiPromptParser
             return JsonNode.Parse(apiPrompt) as JsonObject
                 ?? throw new StoredMetadataFormatException("The API prompt must be a JSON object.", LogEventGallery.ParseMetadata);
         }
-        catch (JsonException exception)
+        catch (JsonException jsonException)
         {
             throw new StoredMetadataFormatException("The API prompt is not valid JSON.",
-                LogEventGallery.ParseMetadata, jsonException: exception);
+                LogEventGallery.ParseMetadata, jsonException: jsonException);
         }
     }
 
@@ -133,14 +133,14 @@ internal static class ComfyApiPromptParser
             || node.InputValuesByName.ContainsKey("guider") || node.ClassType.Contains("Sampler", StringComparison.OrdinalIgnoreCase)
                 && node.InputValuesByName.ContainsKey("model");
 
-        private static Node? SelectPreferredSampler(IReadOnlyList<Node> samplers)
+        private static Node? SelectPreferredSampler(IReadOnlyList<Node> samplerCandidates)
         {
-            return samplers.FirstOrDefault(node => node.ClassType is "KSampler" or "KSamplerAdvanced")
-                ?? samplers.FirstOrDefault(node => node.InputValuesByName.TryGetValue("guider", out var guiderInput)
+            return samplerCandidates.FirstOrDefault(node => node.ClassType is "KSampler" or "KSamplerAdvanced")
+                ?? samplerCandidates.FirstOrDefault(node => node.InputValuesByName.TryGetValue("guider", out var guiderInput)
                     && guiderInput.ValueKind == JsonValueKind.Array)
-                ?? samplers.FirstOrDefault(node => node.InputValuesByName.ContainsKey("positive") && node.InputValuesByName.ContainsKey("steps"))
-                ?? samplers.FirstOrDefault(node => node.InputValuesByName.ContainsKey("positive"))
-                ?? samplers.FirstOrDefault();
+                ?? samplerCandidates.FirstOrDefault(node => node.InputValuesByName.ContainsKey("positive") && node.InputValuesByName.ContainsKey("steps"))
+                ?? samplerCandidates.FirstOrDefault(node => node.InputValuesByName.ContainsKey("positive"))
+                ?? samplerCandidates.FirstOrDefault();
         }
 
         public static string? ResolveText(JsonObject nodesById, JsonNode? jsonNode, string role)
@@ -164,8 +164,8 @@ internal static class ComfyApiPromptParser
             if (depth > MaxDepth || jsonNode is null) return new(null, true);
             if (work >= MaxTextTraversalWork) return new(null, false);
             work++;
-            if (jsonNode is JsonValue scalar)
-                return new(scalar.TryGetValue<string>(out var text) ? text : null, true);
+            if (jsonNode is JsonValue jsonValue)
+                return new(jsonValue.TryGetValue<string>(out var text) ? text : null, true);
             var node = Linked(nodesById, jsonNode);
             if (node is null) return new(null, true);
             var depthKey = (node.Id, depth);
@@ -236,7 +236,7 @@ internal static class ComfyApiPromptParser
             if (depth > MaxDepth || jsonNode is null) return new(null, true);
             if (work >= MaxNumericTraversalWork) return new(null, false);
             work++;
-            if (jsonNode is JsonValue scalar) return new(ParseScalarNumber(scalar), true);
+            if (jsonNode is JsonValue jsonValue) return new(ParseScalarNumber(jsonValue), true);
             var node = Linked(nodesById, jsonNode);
             if (node is null) return new(null, true);
             var nodeKey = $"{node.Id}\0{key}";
@@ -263,12 +263,12 @@ internal static class ComfyApiPromptParser
         }
 
         // Non-finite values (NaN, Infinity, out-of-range literals) are treated as absent so they never reach the catalog.
-        private static double? ParseScalarNumber(JsonValue scalar)
+        private static double? ParseScalarNumber(JsonValue jsonValue)
         {
             double parsed = double.NaN;
-            var numberWasParsed = scalar.GetValueKind() == JsonValueKind.Number
-                ? scalar.TryGetValue(out parsed)
-                : scalar.TryGetValue<string>(out var text) && double.TryParse(text, System.Globalization.NumberStyles.Float,
+            var numberWasParsed = jsonValue.GetValueKind() == JsonValueKind.Number
+                ? jsonValue.TryGetValue(out parsed)
+                : jsonValue.TryGetValue<string>(out var text) && double.TryParse(text, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out parsed);
             return numberWasParsed && double.IsFinite(parsed) ? parsed : null;
         }

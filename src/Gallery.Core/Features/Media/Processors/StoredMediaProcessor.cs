@@ -20,29 +20,29 @@ internal static class StoredMediaProcessor
             imageRecord.Id + (imageRecord.IsVideo ? EncryptedMp4Extension : EncryptedPngExtension));
     }
 
-    private static bool IsValidStorageIdentifier(string imageId) =>
-        imageId.Length >= 4 && imageId.All(char.IsAsciiHexDigit);
+    private static bool IsValidStorageIdentifier(string mediaId) =>
+        mediaId.Length >= 4 && mediaId.All(char.IsAsciiHexDigit);
 
     public static Task<byte[]> ReadAsync(ImageRecord imageRecord, byte[] key) =>
         ReadAsync(imageRecord.StoredPath, imageRecord.Id, key,
             (imageRecord.IsVideo ? MediaSizeLimits.MaxVideoBytes : MediaSizeLimits.MaxImageBytes)
             + VaultCrypto.EnvelopeHeaderSizeBytes);
 
-    public static Task<byte[]> ReadAsync(string path, string imageId, byte[] key) =>
-        ReadAsync(path, imageId, key, MaximumUnclassifiedEnvelopeBytes);
+    public static Task<byte[]> ReadAsync(string path, string mediaId, byte[] key) =>
+        ReadAsync(path, mediaId, key, MaximumUnclassifiedEnvelopeBytes);
 
-    private static Task<byte[]> ReadAsync(string path, string imageId, byte[] key, long maximumEnvelopeBytes) =>
-        EncryptedFile.ReadAndDecryptAsync(path, key, $"image:{imageId}", maximumEnvelopeBytes,
-            $"stored media '{imageId}'", $"Stored media '{imageId}' exceeds the supported size.");
+    private static Task<byte[]> ReadAsync(string path, string mediaId, byte[] key, long maximumEnvelopeBytes) =>
+        EncryptedFile.ReadAndDecryptAsync(path, key, $"image:{mediaId}", maximumEnvelopeBytes,
+            $"stored media '{mediaId}'", $"Stored media '{mediaId}' exceeds the supported size.");
 
     public static (byte[] EncryptedMedia, byte[] EncryptedThumbnail) EncryptImport(
         ImageRecord imageRecord, ReadOnlySpan<byte> content, ReadOnlySpan<byte> thumbnail, byte[] key) =>
         (VaultCrypto.Encrypt(content, key, $"image:{imageRecord.Id}"),
             VaultCrypto.Encrypt(thumbnail, key, $"thumbnail:{imageRecord.Id}"));
 
-    internal static async Task VerifyCiphertextAsync(string path, string imageId, byte[] key)
+    internal static async Task VerifyCiphertextAsync(string path, string mediaId, byte[] key)
     {
-        var plaintextMediaBytes = await ReadAsync(path, imageId, key);
+        var plaintextMediaBytes = await ReadAsync(path, mediaId, key);
         CryptographicOperations.ZeroMemory(plaintextMediaBytes);
     }
 

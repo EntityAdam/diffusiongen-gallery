@@ -37,19 +37,19 @@ internal sealed class VaultLocationCoordinator(
         {
             var roots = (history?.ReadGalleries() ?? []).Prepend(VaultRoot)
                 .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            var galleries = new List<GalleryLocation>();
+            var galleryLocations = new List<GalleryLocation>();
             foreach (var root in roots)
             {
                 try
                 {
                     var vaultStore = new VaultStore(root);
                     if (vaultStore.Exists && File.Exists(Path.Combine(root, CatalogFileName)))
-                        galleries.Add(new(root, vaultStore.Name));
+                        galleryLocations.Add(new(root, vaultStore.Name));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                     or System.Text.Json.JsonException or InvalidOperationException or ArgumentException) { }
             }
-            return galleries;
+            return galleryLocations;
         }
     }
 
@@ -199,7 +199,7 @@ internal sealed class VaultLocationCoordinator(
         CatalogDirectoryRules.RequireLocalCatalogDirectory(destination);
         await galleryLifetime.Gate.WaitAsync();
         byte[]? key = null;
-        StagedLocation? nullable = null;
+        StagedLocation? stagedLocation = null;
         string? stagingDirectory = null;
         var shouldPreserveStagingDirectory = false;
         var lockRequestsAtStart = 0L;
@@ -207,7 +207,7 @@ internal sealed class VaultLocationCoordinator(
         try
         {
             galleryLifetime.EnsureCheckout();
-            nullable = AcquireStagedLocation(destination);
+            stagedLocation = AcquireStagedLocation(destination);
             lockRequestsAtStart = vaultSessionLockPolicy.ExplicitLockRequests;
             key = vaultSession.Key;
             await StopDriveAndDrainSessionAsync();
@@ -216,12 +216,12 @@ internal sealed class VaultLocationCoordinator(
             string staging;
             Action cleanSource;
             (galleryStore, staging, cleanSource) =
-                await prepare(nullable.Value, key, path => stagingDirectory = path);
+                await prepare(stagedLocation.Value, key, path => stagingDirectory = path);
             EnsureActive();
             await PublishStagedFilesAsync(staging, destination, galleryStore, key);
-            nullable = nullable.Value with { FilesPublished = true };
-            var (activatedLocation, retiredCheckout) = ActivatePublishedLocation(nullable.Value);
-            nullable = activatedLocation;
+            stagedLocation = stagedLocation.Value with { FilesPublished = true };
+            var (activatedLocation, retiredCheckout) = ActivatePublishedLocation(stagedLocation.Value);
+            stagedLocation = activatedLocation;
             using var retiredSourceCheckout = retiredCheckout;
             locationWasActivated = true;
             history?.Save(destination);
@@ -232,12 +232,12 @@ internal sealed class VaultLocationCoordinator(
             shouldPreserveStagingDirectory = exception is StagedFilePublicationException;
             if (locationWasActivated)
                 throw new IOException(publishedFailureMessage(destination), exception);
-            if (nullable?.FilesPublished == true)
+            if (stagedLocation?.FilesPublished == true)
                 throw new IOException($"The verified gallery files were published to '{destination}', but the destination could not be activated. The source was not removed.", exception);
             vaultSessionLockPolicy.RestoreUnlockedSessionAfterFailure(key, lockRequestsAtStart);
             throw;
         }
-        finally { FinishStagedLocation(nullable, stagingDirectory, key, shouldPreserveStagingDirectory); }
+        finally { FinishStagedLocation(stagedLocation, stagingDirectory, key, shouldPreserveStagingDirectory); }
     }
 
     internal static bool CatalogRecordsMatch(List<ImageRecord> copiedImageRecords, List<ImageRecord> sourceImageRecords)

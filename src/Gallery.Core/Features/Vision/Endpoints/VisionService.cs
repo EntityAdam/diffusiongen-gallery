@@ -10,14 +10,14 @@ namespace Gallery.Core.Features.Vision.Endpoints;
 internal sealed partial class VisionService
 {
     private readonly HttpClient httpClient;
-    private readonly VisionSettings settings;
+    private readonly VisionSettings visionSettings;
 
     public VisionService(HttpClient httpClient, VisionSettings visionSettings)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(visionSettings);
         this.httpClient = httpClient;
-        this.settings = visionSettings;
+        this.visionSettings = visionSettings;
     }
 
     private const string EndpointPolicy =
@@ -102,9 +102,9 @@ internal sealed partial class VisionService
 
     private Uri ValidateRequest(string model, int requestTimeoutSeconds)
     {
-        var uri = ValidateEndpoint(settings.Endpoint, settings.ApiKey);
+        var uri = ValidateEndpoint(visionSettings.Endpoint, visionSettings.ApiKey);
         ValidateTimeout(requestTimeoutSeconds);
-        ValidateGenerationSettings(settings);
+        ValidateGenerationSettings(visionSettings);
         ValidateModel(model);
         return uri;
     }
@@ -112,10 +112,10 @@ internal sealed partial class VisionService
     private static bool IsLocalAddress(IPAddress ipAddress)
     {
         if (IPAddress.IsLoopback(ipAddress)) return true;
-        var bytes = ipAddress.GetAddressBytes();
-        return bytes.Length == 4 && (bytes[0] == 10
-            || bytes[0] == 172 && bytes[1] is >= 16 and <= 31
-            || bytes[0] == 192 && bytes[1] == 168);
+        var addressBytes = ipAddress.GetAddressBytes();
+        return addressBytes.Length == 4 && (addressBytes[0] == 10
+            || addressBytes[0] == 172 && addressBytes[1] is >= 16 and <= 31
+            || addressBytes[0] == 192 && addressBytes[1] == 168);
     }
 
     public async Task<IReadOnlyList<string>> GetModelsAsync(int requestTimeoutSeconds)
@@ -125,7 +125,7 @@ internal sealed partial class VisionService
     }
 
     private HttpRequestMessage CreateModelsRequest() =>
-        new(HttpMethod.Get, new Uri(ValidateEndpoint(settings.Endpoint, settings.ApiKey), "models"));
+        new(HttpMethod.Get, new Uri(ValidateEndpoint(visionSettings.Endpoint, visionSettings.ApiKey), "models"));
 
     private static async Task<IReadOnlyList<string>> ReadModelsAsync(HttpResponseMessage httpResponseMessage, CancellationToken cancellationToken)
     {
@@ -154,8 +154,8 @@ internal sealed partial class VisionService
 
     private void ApplyAuthentication(HttpRequestMessage httpRequestMessage)
     {
-        if (!string.IsNullOrWhiteSpace(settings.ApiKey))
-            httpRequestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
+        if (!string.IsNullOrWhiteSpace(visionSettings.ApiKey))
+            httpRequestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", visionSettings.ApiKey);
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage httpRequestMessage, CancellationToken cancellationToken)
@@ -225,11 +225,11 @@ internal sealed partial class VisionService
         IReadOnlyList<string>? existingTags, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ValidateSystemPrompt(settings.SystemPrompt);
+        ValidateSystemPrompt(visionSettings.SystemPrompt);
         using var httpRequestMessage = CreateAnalysisRequest(model, requestTimeoutSeconds, imageData, existingTags);
         using var jsonDocument = await SendAndReadCompletionAsync(httpRequestMessage, requestTimeoutSeconds, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!settings.StructuredAnalysis)
+        if (!visionSettings.StructuredAnalysis)
         {
             var legacy = ParseAnalysis(jsonDocument);
             return new(legacy.Description, legacy.Tags);
@@ -244,13 +244,13 @@ internal sealed partial class VisionService
         var analysis = visionAnalysisResult.VisionAnalysis! with
         {
             Model = model,
-            Endpoint = settings.Endpoint,
+            Endpoint = visionSettings.Endpoint,
             EffectiveSystemPrompt = CreateAnalysisPrompt(existingTags).System,
-            MaxTokens = settings.StructuredAnalysisMaxTokens,
+            MaxTokens = visionSettings.StructuredAnalysisMaxTokens,
             RequestTimeoutSeconds = requestTimeoutSeconds,
-            Temperature = settings.AnalysisTemperature,
-            UseExistingTags = settings.UseExistingTags,
-            SuggestNewTags = settings.SuggestNewTags
+            Temperature = visionSettings.AnalysisTemperature,
+            UseExistingTags = visionSettings.UseExistingTags,
+            SuggestNewTags = visionSettings.SuggestNewTags
         };
         return visionAnalysisResult with { VisionAnalysis = analysis };
     }
@@ -258,50 +258,50 @@ internal sealed partial class VisionService
     private HttpRequestMessage CreateAnalysisRequest(
         string model, int requestTimeoutSeconds, string imageData, IReadOnlyList<string>? existingTags)
     {
-        string system;
+        string systemPrompt;
         string prompt;
-        (system, prompt) = CreateAnalysisPrompt(existingTags);
+        (systemPrompt, prompt) = CreateAnalysisPrompt(existingTags);
         var uri = new Uri(ValidateRequest(model, requestTimeoutSeconds), "chat/completions");
-        return CreateAnalysisHttpRequest(uri, model, imageData, system, prompt);
+        return CreateAnalysisHttpRequest(uri, model, imageData, systemPrompt, prompt);
     }
 
     private (string System, string Prompt) CreateAnalysisPrompt(
         IReadOnlyList<string>? existingTags)
     {
-        var system = settings.BuildImageAnalysisSystemPrompt(existingTags?.Count > 0);
-        var includeExistingTags = ShouldIncludeExistingTags(existingTags);
+        var systemPrompt = visionSettings.BuildImageAnalysisSystemPrompt(existingTags?.Count > 0);
+        var shouldIncludeExistingTags = ShouldIncludeExistingTags(existingTags);
         var prompt = "Describe and tag this image.";
-        if (settings.StructuredAnalysis)
+        if (visionSettings.StructuredAnalysis)
         {
             prompt += " In this first response, include top-level tags and suggested_tags arrays alongside scene and entities."
                 + " Keep scene.booru_tags as descriptive metadata only; gallery assignments belong in the top-level arrays.";
-            prompt += includeExistingTags
+            prompt += shouldIncludeExistingTags
                 ? " For tags, select only relevant exact names from Existing tags."
                 : " Return tags: []; no existing gallery tags are supplied.";
-            prompt += settings.SuggestNewTags
+            prompt += visionSettings.SuggestNewTags
                 ? " For suggested_tags, propose useful new gallery tags; exclude names in Existing tags when supplied."
                 : " Return suggested_tags: []; new gallery tag suggestions are disabled.";
         }
-        if (includeExistingTags) prompt += " Existing tags: " + JsonSerializer.Serialize(existingTags);
-        return (system, prompt);
+        if (shouldIncludeExistingTags) prompt += " Existing tags: " + JsonSerializer.Serialize(existingTags);
+        return (systemPrompt, prompt);
     }
 
     private bool ShouldIncludeExistingTags(IReadOnlyList<string>? existingTags) =>
-        settings.UseExistingTags && existingTags?.Count > 0;
+        visionSettings.UseExistingTags && existingTags?.Count > 0;
 
     private HttpRequestMessage CreateAnalysisHttpRequest(
-        Uri uri, string model, string imageData, string system, string prompt)
+        Uri uri, string model, string imageData, string systemPrompt, string prompt)
     {
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uri);
         httpRequestMessage.Content = JsonContent.Create(new
         {
             model,
-            temperature = settings.AnalysisTemperature,
-            max_tokens = settings.StructuredAnalysis ? settings.StructuredAnalysisMaxTokens
-                : settings.AnalysisMaxTokens,
+            temperature = visionSettings.AnalysisTemperature,
+            max_tokens = visionSettings.StructuredAnalysis ? visionSettings.StructuredAnalysisMaxTokens
+                : visionSettings.AnalysisMaxTokens,
             messages = new object[]
             {
-                new { role = "system", content = system },
+                new { role = "system", content = systemPrompt },
                 new { role = "user", content = new object[]
                 {
                     new { type = "text", text = prompt },
@@ -397,16 +397,16 @@ internal sealed partial class VisionService
         try
         {
             await using var stream = await httpContent.ReadAsStreamAsync(cancellationToken);
-            var bytes = new byte[ResponseReadBufferSize];
+            var responseChunkBytes = new byte[ResponseReadBufferSize];
             while (true)
             {
                 var remaining = maximumBytes + 1L - memoryStream.Length;
-                var readSize = (int)Math.Min(bytes.Length, remaining);
-                var bytesRead = await stream.ReadAsync(bytes.AsMemory(0, readSize), cancellationToken);
+                var readSize = (int)Math.Min(responseChunkBytes.Length, remaining);
+                var bytesRead = await stream.ReadAsync(responseChunkBytes.AsMemory(0, readSize), cancellationToken);
                 if (bytesRead == 0) break;
                 if (memoryStream.Length + bytesRead > maximumBytes)
                     throw new InvalidOperationException("The LLM response exceeds the response size limit.");
-                await memoryStream.WriteAsync(bytes.AsMemory(0, bytesRead), cancellationToken);
+                await memoryStream.WriteAsync(responseChunkBytes.AsMemory(0, bytesRead), cancellationToken);
             }
             memoryStream.Position = 0;
             return memoryStream;

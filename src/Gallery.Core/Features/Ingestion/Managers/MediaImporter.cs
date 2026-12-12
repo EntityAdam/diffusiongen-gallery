@@ -314,29 +314,29 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         SourceRetention sourceRetention, byte[] key, string mediaRoot, IngestionTimings? ingestionTimings,
         Func<string, ProgressReportMode, string?, Task> reportFolderProgress)
     {
-        await Parallel.ForEachAsync(pendingImports, parallelOptions, async (item, _) =>
+        await Parallel.ForEachAsync(pendingImports, parallelOptions, async (pendingImport, _) =>
         {
             try
             {
-                await reportFolderProgress($"Importing {item.Name}...", ProgressReportMode.Throttled, item.Name);
+                await reportFolderProgress($"Importing {pendingImport.Name}...", ProgressReportMode.Throttled, pendingImport.Name);
                 var start = Stopwatch.GetTimestamp();
-                var source = item.OpenSource(sourceRetention);
+                var source = pendingImport.OpenSource(sourceRetention);
                 ingestionTimings?.Record(IngestionStage.OpenSource, start);
-                ValidateImportName(item.Name);
-                var preparedImport = await PrepareImportAsync(source.Stream, item.Name, Path.GetDirectoryName(item.Path)!,
-                    item.Path, key, ingestionTimings, mediaRoot);
+                ValidateImportName(pendingImport.Name);
+                var preparedImport = await PrepareImportAsync(source.Stream, pendingImport.Name, Path.GetDirectoryName(pendingImport.Path)!,
+                    pendingImport.Path, key, ingestionTimings, mediaRoot);
                 if (preparedImport is null)
                 {
-                    item.WasSkipped = true;
+                    pendingImport.WasSkipped = true;
                     return;
                 }
                 start = Stopwatch.GetTimestamp();
-                await item.StageAsync(preparedImport);
+                await pendingImport.StageAsync(preparedImport);
                 ingestionTimings?.Record(IngestionStage.WriteMedia, start);
             }
             catch (Exception exception) when (IsImportFailure(exception))
             {
-                item.RecordFailure(exception);
+                pendingImport.RecordFailure(exception);
             }
         });
     }
@@ -345,32 +345,32 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         SourceRetention sourceRetention, byte[] key, IngestionTimings? ingestionTimings,
         Func<PendingImport, Task> recordCompletion,
         Func<string, ProgressReportMode, string?, Task> reportFolderProgress, Exception?[] failuresByPathIndex) =>
-        await Parallel.ForEachAsync(pendingImports, parallelOptions, async (item, _) =>
+        await Parallel.ForEachAsync(pendingImports, parallelOptions, async (pendingImport, _) =>
         {
             try
             {
-                if (item.CommittedRecord is { } record && sourceRetention == SourceRetention.DeleteAfterVerification)
-                    await DeleteVerifiedSourceAsync(item, record.Id, key, ingestionTimings);
+                if (pendingImport.CommittedRecord is { } record && sourceRetention == SourceRetention.DeleteAfterVerification)
+                    await DeleteVerifiedSourceAsync(pendingImport, record.Id, key, ingestionTimings);
             }
             catch (Exception exception) when (IsImportFailure(exception))
             {
-                item.RecordFailure(exception);
+                pendingImport.RecordFailure(exception);
             }
 
-            await item.CleanupAsync(ingestionTimings);
-            if (item.Failure is { } failure)
-                failuresByPathIndex[item.Index] = new IOException($"Failed to import '{item.Path}'.", failure);
-            await recordCompletion(item);
-            await reportFolderProgress($"Processed {item.Name}",
-                item.Failure is not null ? ProgressReportMode.Immediate : ProgressReportMode.Throttled, null);
-            ingestionTimings?.Record(IngestionStage.File, item.Started);
+            await pendingImport.CleanupAsync(ingestionTimings);
+            if (pendingImport.Failure is { } failure)
+                failuresByPathIndex[pendingImport.Index] = new IOException($"Failed to import '{pendingImport.Path}'.", failure);
+            await recordCompletion(pendingImport);
+            await reportFolderProgress($"Processed {pendingImport.Name}",
+                pendingImport.Failure is not null ? ProgressReportMode.Immediate : ProgressReportMode.Throttled, null);
+            ingestionTimings?.Record(IngestionStage.File, pendingImport.Started);
         });
 
-    private async Task DeleteVerifiedSourceAsync(PendingImport item, string id, byte[] key, IngestionTimings? timings)
+    private async Task DeleteVerifiedSourceAsync(PendingImport pendingImport, string id, byte[] key, IngestionTimings? ingestionTimings)
     {
         var start = Stopwatch.GetTimestamp();
         await VerifyImportedAsync(id, key);
-        timings?.Record(IngestionStage.Verify, start);
+        ingestionTimings?.Record(IngestionStage.Verify, start);
 
         start = Stopwatch.GetTimestamp();
         await catalogGate.WaitAsync();
@@ -378,44 +378,44 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         {
             var latest = await galleryStore.ReadRecordAsync(id, key);
             var originalSourceDeletionRecorder = new OriginalSourceDeletionRecorder(galleryStore, latest, OriginalSourceDeletionMethod.Ingestion, key);
-            if (item.OpenedSource is { CanDeleteByHandle: true } source)
+            if (pendingImport.OpenedSource is { CanDeleteByHandle: true } source)
             {
                 await originalSourceDeletionRecorder.TrackAsync(async () =>
                 {
                     source.DeleteVerified();
                     originalSourceDeletionRecorder.MarkDeletionRequestedByHandle();
-                    await item.CloseSourceAsync(timings);
+                    await pendingImport.CloseSourceAsync(ingestionTimings);
                     await originalSourceDeletionRecorder.ConfirmAsync();
                 });
             }
             else
             {
-                await item.CloseSourceAsync(timings);
+                await pendingImport.CloseSourceAsync(ingestionTimings);
                 await originalSourceDeletionRecorder.DeletePathAsync();
             }
         }
         finally { catalogGate.Release(); }
-        timings?.Record(IngestionStage.DeleteSource, start);
+        ingestionTimings?.Record(IngestionStage.DeleteSource, start);
     }
 
     private async Task CommitBatchAsync(PendingImport[] pendingImports, byte[] key, IngestionTimings? ingestionTimings)
     {
-        var commitCandidates = pendingImports.Where(item => item.Failure is null && item.StagedEntry is not null).ToArray();
+        var commitCandidates = pendingImports.Where(pendingImport => pendingImport.Failure is null && pendingImport.StagedEntry is not null).ToArray();
         if (commitCandidates.Length == 0) return;
 
         var start = Stopwatch.GetTimestamp();
         try
         {
-            var result = await galleryStore.CommitImportsAsync(commitCandidates.Select(item => item.StagedEntry!).ToArray(), key);
+            var result = await galleryStore.CommitImportsAsync(commitCandidates.Select(pendingImport => pendingImport.StagedEntry!).ToArray(), key);
             ingestionTimings?.Record(IngestionStage.CatalogCommit, start);
-            foreach (var item in commitCandidates)
+            foreach (var pendingImport in commitCandidates)
             {
-                if (result.DuplicateIds.Contains(item.StagedEntry!.ImageRecord.Id))
-                    item.WasSkipped = true;
+                if (result.DuplicateIds.Contains(pendingImport.StagedEntry!.ImageRecord.Id))
+                    pendingImport.WasSkipped = true;
                 else
-                    item.AcceptCommit();
+                    pendingImport.AcceptCommit();
             }
-            if (commitCandidates.Any(item => item.CommittedRecord is not null))
+            if (commitCandidates.Any(pendingImport => pendingImport.CommittedRecord is not null))
                 ingestionTimings?.Record(IngestionStage.CatalogInsert, start);
         }
         catch (Exception exception) when (IsImportFailure(exception))
@@ -429,8 +429,8 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         PendingImport[] pendingImports, IngestionTimings? ingestionTimings, Exception? interruption)
     {
         var failures = new List<Exception>();
-        foreach (var item in pendingImports)
-            if (await item.CleanupAsync(ingestionTimings) is { } failure)
+        foreach (var pendingImport in pendingImports)
+            if (await pendingImport.CleanupAsync(ingestionTimings) is { } failure)
                 failures.Add(failure);
 
         if (failures.Count == 0) return;

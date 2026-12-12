@@ -100,11 +100,11 @@ internal sealed partial class TursoGalleryStore
         using (var command = Command(dbConnection, SelectRecordSql + suffix, dbTransaction, parameters))
         {
             using var cancellation = cancellationToken.Register(command.Cancel);
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+            await using var dbDataReader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await dbDataReader.ReadAsync(cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                recordRows.Add(MapRecord(reader));
+                recordRows.Add(MapRecord(dbDataReader));
             }
         }
         // Keep collection membership relational, without one query per item or unbounded IN lists.
@@ -119,10 +119,10 @@ internal sealed partial class TursoGalleryStore
             using var command = Command(dbConnection, "SELECT media_id,name FROM media_collections WHERE media_id IN (" +
                 string.Join(',', batchedMediaRecordRows.Select((_, i) => "$id" + i)) + ") ORDER BY ordinal", dbTransaction,
                 batchedMediaRecordRows.Select((mediaRecordRow, index) => ("$id" + index, (object?)mediaRecordRow.Id)).ToArray());
-            using var cancellation = cancellationToken.Register(command.Cancel);
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-                memberships[batchIndicesByRecordId[reader.GetString(0)]].Add(reader.GetString(1));
+            using var cancellationTokenRegistration = cancellationToken.Register(command.Cancel);
+            await using var dbDataReader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await dbDataReader.ReadAsync(cancellationToken))
+                memberships[batchIndicesByRecordId[dbDataReader.GetString(0)]].Add(dbDataReader.GetString(1));
             for (var index = 0; index < batchedMediaRecordRows.Length; index++)
                 records.Add(ComposeRecord(batchedMediaRecordRows[index], memberships[index].ToImmutable()));
         }
@@ -222,19 +222,19 @@ internal sealed partial class TursoGalleryStore
     };
 
     private static async Task WriteRecordAsync(DbConnection dbConnection, DbTransaction dbTransaction,
-        ImageRecord imageRecord, RecordWriteMode writeMode)
+        ImageRecord imageRecord, RecordWriteMode recordWriteMode)
     {
-        await WriteMediaRowAsync(dbConnection, dbTransaction, imageRecord, writeMode);
+        await WriteMediaRowAsync(dbConnection, dbTransaction, imageRecord, recordWriteMode);
         await UpsertMediaMetadataAsync(dbConnection, dbTransaction, imageRecord);
         await ReplaceCollectionsAsync(dbConnection, dbTransaction, imageRecord);
         await ReplaceGenerationAsync(dbConnection, dbTransaction, imageRecord);
     }
 
     private static async Task WriteMediaRowAsync(DbConnection dbConnection, DbTransaction dbTransaction,
-        ImageRecord imageRecord, RecordWriteMode writeMode)
+        ImageRecord imageRecord, RecordWriteMode recordWriteMode)
     {
         var parameters = MediaColumns.Select(mediaColumn => ("$" + mediaColumn.Name, mediaColumn.Value(imageRecord))).Prepend(("$id", (object?)imageRecord.Id)).ToArray();
-        var sql = writeMode == RecordWriteMode.Insert
+        var sql = recordWriteMode == RecordWriteMode.Insert
             ? "INSERT INTO media(id," + string.Join(',', MediaColumns.Select(mediaColumn => mediaColumn.Name)) + ") VALUES($id," +
                 string.Join(',', MediaColumns.Select(mediaColumn => "$" + mediaColumn.Name)) + ")"
             : "UPDATE media SET " + string.Join(',', MediaColumns.Select(mediaColumn => mediaColumn.Name + "=$" + mediaColumn.Name)) + " WHERE id=$id";
@@ -259,19 +259,19 @@ internal sealed partial class TursoGalleryStore
     private static async Task ReplaceGenerationAsync(DbConnection dbConnection, DbTransaction dbTransaction, ImageRecord imageRecord)
     {
         await NonQueryAsync(dbConnection, "DELETE FROM media_generation WHERE media_id=$id", dbTransaction, ("$id", imageRecord.Id));
-        if (imageRecord.Generation is not { } generation) return;
+        if (imageRecord.Generation is not { } generationInfo) return;
         await NonQueryAsync(dbConnection,
             "INSERT INTO media_generation(media_id,prompt,negative_prompt,cfg,steps,model,model_kind,sampler,scheduler,has_workflow,has_api_prompt) VALUES($id,$prompt,$negative_prompt,$cfg,$steps,$model,$model_kind,$sampler,$scheduler,$has_workflow,$has_api_prompt)",
             dbTransaction, ("$id", imageRecord.Id),
-            ("$prompt", generation.Prompt),
-            ("$negative_prompt", generation.NegativePrompt),
-            ("$cfg", generation.Cfg),
-            ("$steps", generation.Steps),
-            ("$model", generation.Model),
-            ("$model_kind", generation.ModelKind),
-            ("$sampler", generation.Sampler),
-            ("$scheduler", generation.Scheduler),
-            ("$has_workflow", generation.HasWorkflow ? 1L : 0L),
-            ("$has_api_prompt", generation.HasApiPrompt ? 1L : 0L));
+            ("$prompt", generationInfo.Prompt),
+            ("$negative_prompt", generationInfo.NegativePrompt),
+            ("$cfg", generationInfo.Cfg),
+            ("$steps", generationInfo.Steps),
+            ("$model", generationInfo.Model),
+            ("$model_kind", generationInfo.ModelKind),
+            ("$sampler", generationInfo.Sampler),
+            ("$scheduler", generationInfo.Scheduler),
+            ("$has_workflow", generationInfo.HasWorkflow ? 1L : 0L),
+            ("$has_api_prompt", generationInfo.HasApiPrompt ? 1L : 0L));
     }
 }

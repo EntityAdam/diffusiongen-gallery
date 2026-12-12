@@ -26,8 +26,8 @@ internal sealed partial class GalleryStore
     {
         await using var sqliteConnection = await OpenAsync();
         using var sqliteTransaction = sqliteConnection.BeginTransaction();
-        foreach (var id in removedImageIds)
-            await DeleteImageAsync(sqliteConnection, sqliteTransaction, id);
+        foreach (var removedImageId in removedImageIds)
+            await DeleteImageAsync(sqliteConnection, sqliteTransaction, removedImageId);
         await EnqueueAsync(sqliteConnection, sqliteTransaction, deletions);
         await SaveCatalogSettingAsync(sqliteConnection, sqliteTransaction, CollectionCatalog.SettingId,
             EncodeSetting(collectionCatalog, CollectionCatalog.SettingPurpose, key));
@@ -76,9 +76,9 @@ internal sealed partial class GalleryStore
         }
     }
 
-    private static async Task SaveCatalogSettingAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction, string id, byte[] payload)
+    private static async Task SaveCatalogSettingAsync(SqliteConnection sqliteConnection, SqliteTransaction sqliteTransaction, string settingId, byte[] payload)
     {
-        using var command = GalleryStoreCommandFactory.CreateSaveSettings(sqliteConnection, id, payload);
+        using var command = GalleryStoreCommandFactory.CreateSaveSettings(sqliteConnection, settingId, payload);
         command.Transaction = sqliteTransaction;
         await command.ExecuteNonQueryAsync();
     }

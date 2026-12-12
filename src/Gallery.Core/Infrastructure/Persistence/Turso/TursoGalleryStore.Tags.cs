@@ -8,7 +8,7 @@ internal sealed partial class TursoGalleryStore
 {
     public Task CommitTagCatalogAsync(IReadOnlyList<ImageRecord> imageRecords, TagCatalog tagCatalog,
         IReadOnlyList<SavedView>? views, byte[] key) =>
-        ExecuteAsync(key, connection => CommitTagCatalogAsync(connection, imageRecords, tagCatalog, views));
+        ExecuteAsync(key, dbConnection => CommitTagCatalogAsync(dbConnection, imageRecords, tagCatalog, views));
 
     private static async Task CommitTagCatalogAsync(DbConnection dbConnection, IReadOnlyList<ImageRecord> imageRecords,
         TagCatalog tagCatalog, IReadOnlyList<SavedView>? views)

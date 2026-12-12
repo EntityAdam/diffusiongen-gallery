@@ -59,13 +59,13 @@ internal sealed class GalleryVisionWorkflow(
         var cancellationToken = unlockedVaultSession.RevocationToken;
         var suggestionInputs = await LoadSetSuggestionInputsAsync(unlockedVaultSession, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var collection = RequireSuggestionCollection(suggestionInputs.Catalog, collectionId);
+        var collectionDefinition = RequireSuggestionCollection(suggestionInputs.Catalog, collectionId);
         var sets = FindSuggestionSets(suggestionInputs.Catalog, collectionId);
         var images = SelectSuggestionImages(suggestionInputs.Records, mediaIds);
         EnsureSuggestionInputsAreUsable(images, sets);
         var visionSettings = suggestionInputs.Settings;
         var suggestedId = await RequiredVisionManager().SuggestSetAsync(visionSettings.ForLane(visionSettings.GetLanes()[0]),
-            collection.Name, sets, images, cancellationToken);
+            collectionDefinition.Name, sets, images, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return FindSuggestedSet(sets, suggestedId);
     }
@@ -103,8 +103,8 @@ internal sealed class GalleryVisionWorkflow(
             cancellationToken.ThrowIfCancellationRequested();
             var records = await galleryStore.ReadRecordsAsync(keyLease.Bytes);
             cancellationToken.ThrowIfCancellationRequested();
-            var settings = await galleryStore.ReadSettingsAsync<VisionSettings>(VisionSettingsId, VisionSettingsId, keyLease.Bytes) ?? new();
-            return (collectionCatalog, records, settings);
+            var visionSettings = await galleryStore.ReadSettingsAsync<VisionSettings>(VisionSettingsId, VisionSettingsId, keyLease.Bytes) ?? new();
+            return (collectionCatalog, records, visionSettings);
         }
         finally { galleryStore.Gate.Release(); }
     }
@@ -133,69 +133,69 @@ internal sealed class GalleryVisionWorkflow(
         {
             if (ReferenceEquals(checkpointGeneration, generation) && checkpointSession is not null) return checkpointSession;
             var galleryStore = this.galleryStore;
-            var state = await ReadVisionCheckpointAsync(generation, galleryStore);
+            var visionCheckpoint = await ReadVisionCheckpointAsync(generation, galleryStore);
             generation.RevocationToken.ThrowIfCancellationRequested();
             checkpointGeneration = generation;
-            checkpointSession = CreateVisionCheckpointSession(generation, galleryStore, state);
+            checkpointSession = CreateVisionCheckpointSession(generation, galleryStore, visionCheckpoint);
             return checkpointSession;
         }
         finally { checkpointSessionGate.Release(); }
     }
 
-    private async Task<VisionCheckpoint> ReadVisionCheckpointAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore store)
+    private async Task<VisionCheckpoint> ReadVisionCheckpointAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore galleryStore)
     {
-        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
+        await galleryStore.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
             using var keyLease = unlockedVaultSession.Borrow();
-            return await store.ReadSettingsAsync<VisionCheckpoint>(VisionCheckpoint.SettingId, VisionCheckpoint.SettingPurpose, keyLease.Bytes) ?? new();
+            return await galleryStore.ReadSettingsAsync<VisionCheckpoint>(VisionCheckpoint.SettingId, VisionCheckpoint.SettingPurpose, keyLease.Bytes) ?? new();
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
-    private VisionCheckpointSession CreateVisionCheckpointSession(UnlockedVaultSession unlockedVaultSession, IGalleryStore store, VisionCheckpoint visionCheckpoint) =>
+    private VisionCheckpointSession CreateVisionCheckpointSession(UnlockedVaultSession unlockedVaultSession, IGalleryStore galleryStore, VisionCheckpoint visionCheckpoint) =>
         new(visionCheckpoint, unlockedVaultSession.RevocationToken,
-            visionCheckpoint => SaveVisionCheckpointAsync(unlockedVaultSession, store, visionCheckpoint),
-            (draft, visionCheckpoint) => ApproveVisionAsync(unlockedVaultSession, store, draft.Id, draft.Description, draft.Tags, draft.Model, draft.Analysis,
+            visionCheckpoint => SaveVisionCheckpointAsync(unlockedVaultSession, galleryStore, visionCheckpoint),
+            (draft, visionCheckpoint) => ApproveVisionAsync(unlockedVaultSession, galleryStore, draft.Id, draft.Description, draft.Tags, draft.Model, draft.Analysis,
                 draft.TagsOnly ? VisionApprovalMode.TagsOnly : VisionApprovalMode.Full,
                 TagSources(draft.UseExistingTags, draft.SuggestNewTags), visionCheckpoint));
 
-    private static async Task SaveVisionCheckpointAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore store, VisionCheckpoint visionCheckpoint)
+    private static async Task SaveVisionCheckpointAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore galleryStore, VisionCheckpoint visionCheckpoint)
     {
-        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
+        await galleryStore.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
             using var keyLease = unlockedVaultSession.Borrow();
-            await store.SaveSettingsAsync(visionCheckpoint, VisionCheckpoint.SettingId, VisionCheckpoint.SettingPurpose, keyLease.Bytes);
+            await galleryStore.SaveSettingsAsync(visionCheckpoint, VisionCheckpoint.SettingId, VisionCheckpoint.SettingPurpose, keyLease.Bytes);
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
-    public async Task<VisionAnalysisResult> AnalyzeForDraftAsync(string id, VisionSettings visionSettings, CancellationToken token = default)
+    public async Task<VisionAnalysisResult> AnalyzeForDraftAsync(string id, VisionSettings visionSettings, CancellationToken cancellationToken = default)
     {
         var unlockedVaultSession = vaultSession.AcquireUnlockedSession();
         var galleryStore = this.galleryStore;
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, unlockedVaultSession.RevocationToken);
+        using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, unlockedVaultSession.RevocationToken);
         using var keyLease = unlockedVaultSession.Borrow();
-        var (imageRecord, existingTagNames) = await LoadDraftAnalysisInputsAsync(id, galleryStore, keyLease.Bytes, cancellation.Token);
-        cancellation.Token.ThrowIfCancellationRequested();
+        var (imageRecord, existingTagNames) = await LoadDraftAnalysisInputsAsync(id, galleryStore, keyLease.Bytes, cancellationTokenSource.Token);
+        cancellationTokenSource.Token.ThrowIfCancellationRequested();
         var preview = await GalleryMediaReader.ReadPreviewAsync(galleryStore, imageRecord, keyLease.Bytes, ImageResolution.Fit);
-        cancellation.Token.ThrowIfCancellationRequested();
-        var visionAnalysisResult = await RequiredVisionManager().AnalyzeResultAsync(visionSettings, preview, existingTagNames, cancellation.Token);
-        cancellation.Token.ThrowIfCancellationRequested();
+        cancellationTokenSource.Token.ThrowIfCancellationRequested();
+        var visionAnalysisResult = await RequiredVisionManager().AnalyzeResultAsync(visionSettings, preview, existingTagNames, cancellationTokenSource.Token);
+        cancellationTokenSource.Token.ThrowIfCancellationRequested();
         return EnrichDraftAnalysis(visionAnalysisResult, imageRecord, existingTagNames, visionSettings);
     }
 
     private static async Task<(ImageRecord Source, IReadOnlyList<string> Names)> LoadDraftAnalysisInputsAsync(
-        string id, IGalleryStore store, byte[] key, CancellationToken cancellationToken)
+        string id, IGalleryStore galleryStore, byte[] key, CancellationToken cancellationToken)
     {
-        var source = await store.ReadRecordAsync(id, key);
-        await store.Gate.WaitAsync(cancellationToken);
-        try { return (source, (await TagCatalogStore.ReadAsync(store, key)).Names); }
-        finally { store.Gate.Release(); }
+        var imageRecord = await galleryStore.ReadRecordAsync(id, key);
+        await galleryStore.Gate.WaitAsync(cancellationToken);
+        try { return (imageRecord, (await TagCatalogStore.ReadAsync(galleryStore, key)).Names); }
+        finally { galleryStore.Gate.Release(); }
     }
 
-    private static VisionAnalysisResult EnrichDraftAnalysis(VisionAnalysisResult visionAnalysisResult, ImageRecord source,
+    private static VisionAnalysisResult EnrichDraftAnalysis(VisionAnalysisResult visionAnalysisResult, ImageRecord imageRecord,
         IReadOnlyList<string> existingTagNames, VisionSettings visionSettings)
     {
         var tags = FilterVisionTags(visionAnalysisResult.Tags, existingTagNames, TagSources(visionSettings.UseExistingTags, visionSettings.SuggestNewTags));
@@ -205,11 +205,11 @@ internal sealed class GalleryVisionWorkflow(
         var analysis = visionAnalysisResult.VisionAnalysis is null ? null : visionAnalysisResult.VisionAnalysis with
         {
             ExistingTagCandidates = visionSettings.UseExistingTags ? existingTagNames.ToImmutableArray() : [],
-            ImageInput = source.IsVideo ? "video-thumbnail" : "fit-preview",
-            SourceContentHash = source.ContentSha256,
-            SourceDescription = source.Description,
-            PreviousRunId = source.VisionFacts?.RunId ?? "",
-            Facts = visionAnalysisResult.VisionAnalysis.Facts with { SourceContentHash = source.ContentSha256 }
+            ImageInput = imageRecord.IsVideo ? "video-thumbnail" : "fit-preview",
+            SourceContentHash = imageRecord.ContentSha256,
+            SourceDescription = imageRecord.Description,
+            PreviousRunId = imageRecord.VisionFacts?.RunId ?? "",
+            Facts = visionAnalysisResult.VisionAnalysis.Facts with { SourceContentHash = imageRecord.ContentSha256 }
         };
         return visionAnalysisResult with { Tags = tags, Warning = warning, VisionAnalysis = analysis };
     }
@@ -241,26 +241,26 @@ internal sealed class GalleryVisionWorkflow(
             tagsOnly ? VisionApprovalMode.TagsOnly : VisionApprovalMode.Full, TagSources(shouldUseExistingTags, shouldSuggestNewTags), null);
     }
 
-    private static async Task<ImageRecord> ApproveVisionAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore store,
+    private static async Task<ImageRecord> ApproveVisionAsync(UnlockedVaultSession unlockedVaultSession, IGalleryStore galleryStore,
         string id, string description, string tags, string model, VisionAnalysis? visionAnalysis,
         VisionApprovalMode approvalMode, VisionTagSources tagSources, VisionCheckpoint? visionCheckpoint)
     {
         using var keyLease = unlockedVaultSession.Borrow();
-        await store.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
+        await galleryStore.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
-            var record = await store.ReadRecordAsync(id, keyLease.Bytes);
-            var catalog = await TagCatalogStore.ReadAsync(store, keyLease.Bytes);
+            var record = await galleryStore.ReadRecordAsync(id, keyLease.Bytes);
+            var catalog = await TagCatalogStore.ReadAsync(galleryStore, keyLease.Bytes);
             if (approvalMode == VisionApprovalMode.Full && visionAnalysis is not null && IsStaleAnalysis(record, visionAnalysis))
                 throw new InvalidOperationException("This analysis is stale. The image, vision notes or accepted analysis changed. Analyze again before approval.");
             var approvedImageRecord = BuildApprovedRecord(record, description, tags, model, visionAnalysis, approvalMode, tagSources, catalog.Names);
             var approvedTagCatalog = BuildApprovedTagCatalog(catalog, approvedImageRecord);
             unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
-            await store.CommitVisionApprovalAsync(approvedImageRecord, approvedTagCatalog,
+            await galleryStore.CommitVisionApprovalAsync(approvedImageRecord, approvedTagCatalog,
                 approvalMode == VisionApprovalMode.Full ? visionAnalysis : null, visionCheckpoint, keyLease.Bytes);
             return approvedImageRecord;
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
     private static bool IsStaleAnalysis(ImageRecord imageRecord, VisionAnalysis visionAnalysis) =>
@@ -293,10 +293,10 @@ internal sealed class GalleryVisionWorkflow(
         await galleryStore.Gate.WaitAsync(unlockedVaultSession.RevocationToken);
         try
         {
-            var record = await galleryStore.ReadRecordAsync(id, keyLease.Bytes);
-            var analysis = await galleryStore.ReadVisionAnalysisAsync(id, keyLease.Bytes);
+            var imageRecord = await galleryStore.ReadRecordAsync(id, keyLease.Bytes);
+            var visionAnalysis = await galleryStore.ReadVisionAnalysisAsync(id, keyLease.Bytes);
             unlockedVaultSession.RevocationToken.ThrowIfCancellationRequested();
-            return analysis is not null && MatchesAcceptedAnalysis(record, analysis) ? analysis : null;
+            return visionAnalysis is not null && MatchesAcceptedAnalysis(imageRecord, visionAnalysis) ? visionAnalysis : null;
         }
         finally { galleryStore.Gate.Release(); }
     }

@@ -11,15 +11,15 @@ namespace Gallery.Core.Features.Curation;
 internal sealed class GalleryRecordEditor(
     GalleryLifetime galleryLifetime, VaultSession vaultSession, IGalleryRecordTagCommitter galleryRecordTagCommitter) : IGalleryRecordEditor
 {
-    public ImageRecordEdit ApplyReviewDecision(ImageRecordEdit imageRecordEdit, ReviewAction action, int rating = 0)
+    public ImageRecordEdit ApplyReviewDecision(ImageRecordEdit imageRecordEdit, ReviewAction reviewAction, int rating = 0)
     {
         ArgumentNullException.ThrowIfNull(imageRecordEdit);
-        if (!Enum.IsDefined(action))
+        if (!Enum.IsDefined(reviewAction))
             throw new InvalidOperationException(
-                $"Review action value {(int)action} is invalid; choose Keep, Favorite, MarkDeletion, or Rate.");
-        if (HasInvalidReviewRating(action, rating))
+                $"Review action value {(int)reviewAction} is invalid; choose Keep, Favorite, MarkDeletion, or Rate.");
+        if (HasInvalidReviewRating(reviewAction, rating))
             throw new InvalidOperationException($"Rating {rating} must be between 1 and 5.");
-        return ReviewDecision.Apply(imageRecordEdit, action, rating);
+        return ReviewDecision.Apply(imageRecordEdit, reviewAction, rating);
     }
 
     public ReviewState CaptureReviewState(ImageRecord imageRecord)
@@ -39,29 +39,29 @@ internal sealed class GalleryRecordEditor(
         ArgumentNullException.ThrowIfNull(reviewState);
         ImageRecordEditValidator.ValidateRating(reviewState.Rating);
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        await store.Gate.WaitAsync();
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        await galleryStore.Gate.WaitAsync();
         try
         {
-            var image = await store.ReadRecordAsync(id, key.Bytes);
+            var image = await galleryStore.ReadRecordAsync(id, key.Bytes);
             var restored = ReviewDecision.Restore(image, reviewState);
-            await store.UpdateAsync(restored, key.Bytes);
+            await galleryStore.UpdateAsync(restored, key.Bytes);
             return restored;
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
-    public ImageRecordEdit SetCuration(ImageRecordEdit imageRecordEdit, int? rating, bool? reviewed)
+    public ImageRecordEdit SetCuration(ImageRecordEdit imageRecordEdit, int? rating, bool? imageIsReviewed)
     {
         ArgumentNullException.ThrowIfNull(imageRecordEdit);
         ImageRecordEditValidator.ValidateRating(rating);
-        return LibraryRules.SetCuration(imageRecordEdit, rating, reviewed);
+        return LibraryRules.SetCuration(imageRecordEdit, rating, imageIsReviewed);
     }
 
-    public ImageRecordEdit SetDeletionMark(ImageRecordEdit imageRecordEdit, bool markedForDeletion)
+    public ImageRecordEdit SetDeletionMark(ImageRecordEdit imageRecordEdit, bool imageIsMarkedForDeletion)
     {
         ArgumentNullException.ThrowIfNull(imageRecordEdit);
-        return LibraryRules.SetDeletionMark(imageRecordEdit, markedForDeletion);
+        return LibraryRules.SetDeletionMark(imageRecordEdit, imageIsMarkedForDeletion);
     }
 
     public ImageRecord ApplyEdit(ImageRecord imageRecord, Func<ImageRecordEdit, ImageRecordEdit> update)
@@ -77,10 +77,10 @@ internal sealed class GalleryRecordEditor(
     {
         ArgumentNullException.ThrowIfNull(update);
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        await store.Gate.WaitAsync();
-        try { return await UpdateRecordAsync(store, id, update, key.Bytes); }
-        finally { store.Gate.Release(); }
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        await galleryStore.Gate.WaitAsync();
+        try { return await UpdateRecordAsync(galleryStore, id, update, key.Bytes); }
+        finally { galleryStore.Gate.Release(); }
     }
 
     public async Task<List<ImageRecord>> UpdateManyAsync(IEnumerable<string> imageIds, Func<ImageRecordEdit, ImageRecordEdit> update)
@@ -90,10 +90,10 @@ internal sealed class GalleryRecordEditor(
         // Callbacks can mutate the caller's ID collection; capture the batch before invoking them.
         var uniqueImageIds = imageIds.Distinct(StringComparer.Ordinal).ToList();
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        await store.Gate.WaitAsync();
-        try { return await UpdateBatchAsync(uniqueImageIds, id => UpdateRecordAsync(store, id, update, key.Bytes)); }
-        finally { store.Gate.Release(); }
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        await galleryStore.Gate.WaitAsync();
+        try { return await UpdateBatchAsync(uniqueImageIds, id => UpdateRecordAsync(galleryStore, id, update, key.Bytes)); }
+        finally { galleryStore.Gate.Release(); }
     }
 
     private async Task<ImageRecord> UpdateRecordAsync(IGalleryStore galleryStore, string imageId, Func<ImageRecordEdit, ImageRecordEdit> update, byte[] key)
@@ -120,15 +120,15 @@ internal sealed class GalleryRecordEditor(
         var validatedKeeperImageIds = ValidateDuplicateKeepers(capturedGroupImageIds, keeperImageIds);
         var uniqueGroupImageIds = capturedGroupImageIds.Distinct(StringComparer.Ordinal).ToArray();
         using var key = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        await store.Gate.WaitAsync();
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        await galleryStore.Gate.WaitAsync();
         try
         {
             var groupRecords = new List<ImageRecord>(uniqueGroupImageIds.Length);
             var failures = new List<Exception>();
             foreach (var imageId in uniqueGroupImageIds)
             {
-                try { groupRecords.Add(await store.ReadRecordAsync(imageId, key.Bytes)); }
+                try { groupRecords.Add(await galleryStore.ReadRecordAsync(imageId, key.Bytes)); }
                 catch (Exception exception) when (exception is GalleryException or InvalidOperationException
                     or CryptographicException or IOException)
                 {
@@ -140,10 +140,10 @@ internal sealed class GalleryRecordEditor(
             var updatedRecords = groupRecords.Select(imageRecord =>
                 ApplyEdit(imageRecord, imageRecordEdit => SetDeletionMark(imageRecordEdit, !validatedKeeperImageIds.Contains(imageRecord.Id)))).ToList();
             var changedRecords = updatedRecords.Where((imageRecord, index) => imageRecord != groupRecords[index]).ToArray();
-            if (changedRecords.Length > 0) await store.UpdateRecordsAsync(changedRecords, key.Bytes);
+            if (changedRecords.Length > 0) await galleryStore.UpdateRecordsAsync(changedRecords, key.Bytes);
             return updatedRecords;
         }
-        finally { store.Gate.Release(); }
+        finally { galleryStore.Gate.Release(); }
     }
 
     private static HashSet<string> ValidateDuplicateKeepers(string[] groupImageIds, IReadOnlySet<string> keeperImageIds)
@@ -157,8 +157,8 @@ internal sealed class GalleryRecordEditor(
         return keeperImageIds.ToHashSet(StringComparer.Ordinal);
     }
 
-    private static bool HasInvalidReviewRating(ReviewAction action, int rating) =>
-        action == ReviewAction.Rate && rating is < 1 or > 5;
+    private static bool HasInvalidReviewRating(ReviewAction reviewAction, int rating) =>
+        reviewAction == ReviewAction.Rate && rating is < 1 or > 5;
 
     private static async Task<List<ImageRecord>> UpdateBatchAsync(
         IReadOnlyList<string> imageIds, Func<string, Task<ImageRecord>> update)

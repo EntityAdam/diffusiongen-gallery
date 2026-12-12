@@ -23,8 +23,8 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
     public async Task<BackupOptions> LoadBackupOptionsAsync()
     {
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        var storedBackupSettings = await store.ReadSettingsAsync<StoredBackupSettings>(
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(
             StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
         return BackupSettingsProcessor.ToOptions(storedBackupSettings);
     }
@@ -35,23 +35,23 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
     {
         var normalized = BackupSettingsProcessor.Normalize(destinationType, localDirectory, azureContainer, azurePrefix);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
-        var store = galleryLifetime.Current.GalleryStore;
-        await store.BackupGate.WaitAsync();
+        var galleryStore = galleryLifetime.Current.GalleryStore;
+        await galleryStore.BackupGate.WaitAsync();
         try
         {
-            var storedBackupSettings = await store.ReadSettingsAsync<StoredBackupSettings>(
+            var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(
                 StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
             var requestedBackupSettings = BackupSettingsProcessor.Prepare(
                 normalized.Type, normalized.LocalDirectory, normalized.AzureContainer, normalized.AzurePrefix, azureConnectionString, storedBackupSettings);
             var backupSettingsToSave = storedBackupSettings is not null && BackupSettingsProcessor.SameDestination(storedBackupSettings, requestedBackupSettings)
                 ? requestedBackupSettings with { LastBackupName = storedBackupSettings.LastBackupName, LastBackupType = storedBackupSettings.LastBackupType }
                 : requestedBackupSettings;
-            await store.SaveSettingsAsync(backupSettingsToSave, StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
+            await galleryStore.SaveSettingsAsync(backupSettingsToSave, StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes);
             return BackupSettingsProcessor.ToOptions(backupSettingsToSave);
         }
         finally
         {
-            store.BackupGate.Release();
+            galleryStore.BackupGate.Release();
         }
     }
 
@@ -61,23 +61,23 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
 
     private async Task<BackupRunResult> CreateBackupAsync(BackupMode mode)
     {
-        var isIncremental = mode == BackupMode.Incremental;
-        using var activity = BackupArchive.ActivitySource.StartActivity(isIncremental ? "backup.incremental" : "backup.full");
+        var backupIsIncremental = mode == BackupMode.Incremental;
+        using var activity = BackupArchive.ActivitySource.StartActivity(backupIsIncremental ? "backup.incremental" : "backup.full");
         activity?.SetTag("backup.type",
-            isIncremental ? IncrementalBackupType : FullBackupType);
+            backupIsIncremental ? IncrementalBackupType : FullBackupType);
         using var keyLease = vaultSession.AcquireUnlockedSession().Borrow();
         var location = galleryLifetime.Current;
-        var store = location.GalleryStore;
-        await store.BackupGate.WaitAsync();
+        var galleryStore = location.GalleryStore;
+        await galleryStore.BackupGate.WaitAsync();
         string? stagingDirectory = null;
         try
         {
-            var storedBackupSettings = await store.ReadSettingsAsync<StoredBackupSettings>(
+            var storedBackupSettings = await galleryStore.ReadSettingsAsync<StoredBackupSettings>(
                 StoredBackupSettings.SettingId, StoredBackupSettings.SettingPurpose, keyLease.Bytes)
                 ?? throw new InvalidOperationException("Configure a backup destination before starting a backup.");
             var vaultStore = location.VaultStore;
             var backupTarget = CreateBackupTarget(storedBackupSettings, vaultStore.Root);
-            var previousName = isIncremental
+            var previousName = backupIsIncremental
                 ? storedBackupSettings.LastBackupName ?? throw new InvalidOperationException("Create a full backup before creating an incremental backup.")
                 : null;
             var (createdAt, backupId, backupType, archiveName) = PrepareArchiveName(mode);
@@ -93,24 +93,24 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
                 previousChainLength = previousChain.Length;
             }
 
-            var capturedSnapshot = await CaptureSnapshotAsync(store, vaultStore, stagingDirectory,
+            var capturedSnapshot = await CaptureSnapshotAsync(galleryStore, vaultStore, stagingDirectory,
                 keyLease.Bytes, mode, parentManifest, activity);
             var mediaEntriesByRecordId = capturedSnapshot.MediaEntriesByRecordId;
             var databaseFingerprint = capturedSnapshot.DatabaseFingerprint;
             var vaultHeaderSha256 = capturedSnapshot.VaultHeaderSha256;
 
-            if (isIncremental && parentManifest is not null
+            if (backupIsIncremental && parentManifest is not null
                 && BackupArchive.IsUnchangedSince(parentManifest, mediaEntriesByRecordId, databaseFingerprint, vaultHeaderSha256))
             {
                 activity?.SetTag("backup.skipped", true);
                 return new(backupType, previousName!, 0, mediaEntriesByRecordId.Count, 0, createdAt, WasSkipped: true);
             }
-            if (isIncremental && !BackupChain.CanAppendIncremental(previousChainLength))
+            if (backupIsIncremental && !BackupChain.CanAppendIncremental(previousChainLength))
                 throw new InvalidOperationException("The backup chain is at its maximum length. Create a new full backup.");
 
             var manifest = new BackupArchive.Manifest(1, backupId, backupType, previousName, createdAt,
                 mediaEntriesByRecordId.ToImmutableDictionary(StringComparer.Ordinal), databaseFingerprint, vaultHeaderSha256);
-            return await PublishArchiveAsync(store, backupTarget, storedBackupSettings, archiveName, archivePath, manifestPath,
+            return await PublishArchiveAsync(galleryStore, backupTarget, storedBackupSettings, archiveName, archivePath, manifestPath,
                 manifest, capturedSnapshot, keyLease.Bytes, activity);
         }
         finally
@@ -123,7 +123,7 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
             {
                 Trace.TraceError("Backup staging cleanup failed for '{0}': {1}", stagingDirectory, exception);
             }
-            finally { store.BackupGate.Release(); }
+            finally { galleryStore.BackupGate.Release(); }
         }
     }
 
@@ -209,10 +209,10 @@ internal sealed class GalleryBackupWriter(GalleryLifetime galleryLifetime, Vault
                 var mediaEntry = new BackupArchive.MediaEntry(sourcePath, sha256, extension);
                 mediaEntriesByRecordId.Add(record.Id, mediaEntry);
 
-                var isMediaEntryUnchanged = previousManifest is not null
+                var mediaEntryIsUnchanged = previousManifest is not null
                     && previousManifest.Media.TryGetValue(record.Id, out var parentManifestEntry)
                     && BackupArchive.AreMediaEntriesEquivalent(parentManifestEntry, mediaEntry);
-                if (mode == BackupMode.Incremental && isMediaEntryUnchanged) continue;
+                if (mode == BackupMode.Incremental && mediaEntryIsUnchanged) continue;
 
                 if (!stagedMediaPathsBySha256.TryGetValue(sha256, out var stagedPath))
                 {

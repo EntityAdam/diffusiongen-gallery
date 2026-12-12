@@ -26,14 +26,14 @@ internal static class TagCsvProcessor
         }
     }
 
-    public static string[] ReadAndClear(MemoryStream content)
+    public static string[] ReadAndClear(MemoryStream memoryStream)
     {
         try
         {
-            content.Position = 0;
-            return Read(content).ToArray();
+            memoryStream.Position = 0;
+            return Read(memoryStream).ToArray();
         }
-        finally { CryptographicOperations.ZeroMemory(content.GetBuffer()); }
+        finally { CryptographicOperations.ZeroMemory(memoryStream.GetBuffer()); }
     }
 
     public static string[] ValidateRows(IReadOnlyList<string> csvTagNames, IReadOnlyCollection<string> existingNames) =>

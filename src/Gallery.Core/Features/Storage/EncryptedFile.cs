@@ -41,8 +41,8 @@ internal static class EncryptedFile
     internal static async Task WriteNewAsync(string path, ReadOnlyMemory<byte> encryptedEnvelope)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await file.WriteAsync(encryptedEnvelope);
-        file.Flush(flushToDisk: true);
+        await using var fileStream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await fileStream.WriteAsync(encryptedEnvelope);
+        fileStream.Flush(flushToDisk: true);
     }
 }

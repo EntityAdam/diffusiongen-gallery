@@ -45,9 +45,9 @@ internal sealed partial class TursoGalleryStore
         return new GalleryCatalog(imageRecords, revision, imageRecords.Count, true, true, false);
     }, cancellationToken: cancellationToken);
 
-    public Task<List<ImageRecord>> ReadBrowseRecordsAsync(IEnumerable<string> ids, byte[] key, CancellationToken cancellationToken)
+    public Task<List<ImageRecord>> ReadBrowseRecordsAsync(IEnumerable<string> imageRecordIds, byte[] key, CancellationToken cancellationToken)
     {
-        var distinctRecordIds = ids.Distinct(StringComparer.Ordinal).ToArray();
+        var distinctRecordIds = imageRecordIds.Distinct(StringComparer.Ordinal).ToArray();
         return ExecuteAsync(key, dbConnection => ReadBrowseRecordsAsync(dbConnection, distinctRecordIds, cancellationToken),
             cancellationToken: cancellationToken);
     }
@@ -59,30 +59,30 @@ internal sealed partial class TursoGalleryStore
             cancellationToken: cancellationToken);
 
     private static async Task<List<ImageRecord>> ReadBrowseRecordsAsync(DbConnection dbConnection,
-        IReadOnlyList<string> requestedIds, CancellationToken cancellationToken)
+        IReadOnlyList<string> requestedImageRecordIds, CancellationToken cancellationToken)
     {
         using var dbTransaction = dbConnection.BeginTransaction();
-        var imageRecords = await ReadBrowseRecordsAsync(dbConnection, dbTransaction, requestedIds, cancellationToken);
+        var imageRecords = await ReadBrowseRecordsAsync(dbConnection, dbTransaction, requestedImageRecordIds, cancellationToken);
         dbTransaction.Commit();
         return imageRecords;
     }
 
     private static async Task<List<ImageRecord>> ReadBrowseRecordsAsync(DbConnection dbConnection, DbTransaction dbTransaction,
-        IReadOnlyList<string> requestedIds, CancellationToken cancellationToken)
+        IReadOnlyList<string> requestedImageRecordIds, CancellationToken cancellationToken)
     {
         var recordsById = new Dictionary<string, ImageRecord>(StringComparer.Ordinal);
-        for (var offset = 0; offset < requestedIds.Count; offset += CollectionMembershipBatchSize)
+        for (var offset = 0; offset < requestedImageRecordIds.Count; offset += CollectionMembershipBatchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var batchIds = requestedIds.Skip(offset).Take(CollectionMembershipBatchSize).ToArray();
-            var parameters = batchIds.Select((id, index) => ("$id" + index, (object?)id)).ToArray();
-            var parameterNames = string.Join(',', batchIds.Select((_, index) => "$id" + index));
+            var imageRecordIdsInBatch = requestedImageRecordIds.Skip(offset).Take(CollectionMembershipBatchSize).ToArray();
+            var parameters = imageRecordIdsInBatch.Select((id, index) => ("$id" + index, (object?)id)).ToArray();
+            var parameterNames = string.Join(',', imageRecordIdsInBatch.Select((_, index) => "$id" + index));
             var imageRecords = await ReadRecordsAsync(dbConnection, $"WHERE m.id IN ({parameterNames})",
                 cancellationToken, dbTransaction, parameters);
             foreach (var imageRecord in imageRecords) recordsById.Add(imageRecord.Id, imageRecord);
         }
 
-        return requestedIds.Where(recordsById.ContainsKey).Select(id => recordsById[id]).ToList();
+        return requestedImageRecordIds.Where(recordsById.ContainsKey).Select(id => recordsById[id]).ToList();
     }
 
     private static async Task<long> RefreshGenerationMetadataAsync(DbConnection dbConnection, GalleryCatalog galleryCatalog,

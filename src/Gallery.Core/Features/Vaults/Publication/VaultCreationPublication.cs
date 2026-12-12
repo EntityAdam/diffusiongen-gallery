@@ -25,14 +25,14 @@ internal static class VaultCreationPublication
         var creationPublication = new CreationPublication(Path.GetFileName(staging),
             FileHash(Path.Combine(staging, GalleryStoreFactory.CatalogFileName)),
             FileHash(Path.Combine(staging, VaultStore.HeaderFileName)));
-        var stagedMarker = Path.Combine(staging, CreationMarkerFileName);
-        using (var fileStream = new FileStream(stagedMarker, FileMode.CreateNew, FileAccess.Write,
+        var stagedMarkerPath = Path.Combine(staging, CreationMarkerFileName);
+        using (var fileStream = new FileStream(stagedMarkerPath, FileMode.CreateNew, FileAccess.Write,
             FileShare.None, 4096, FileOptions.WriteThrough))
         {
             JsonSerializer.Serialize(fileStream, creationPublication);
             fileStream.Flush(flushToDisk: true);
         }
-        File.Move(stagedMarker, Path.Combine(vaultRoot, CreationMarkerFileName), overwrite: false);
+        File.Move(stagedMarkerPath, Path.Combine(vaultRoot, CreationMarkerFileName), overwrite: false);
     }
 
     // Caller holds the destination checkout. A durable receipt identifies only this creation's files.
@@ -61,14 +61,14 @@ internal static class VaultCreationPublication
         }
         else if (File.Exists(catalogPath))
         {
-            var stagedCatalog = Path.Combine(staging, GalleryStoreFactory.CatalogFileName);
-            var stagedHeader = Path.Combine(staging, VaultStore.HeaderFileName);
-            if (File.Exists(stagedCatalog) || !File.Exists(stagedHeader)
-                || FileHash(stagedHeader) != creationPublication.HeaderSha256
+            var stagedCatalogPath = Path.Combine(staging, GalleryStoreFactory.CatalogFileName);
+            var stagedHeaderPath = Path.Combine(staging, VaultStore.HeaderFileName);
+            if (File.Exists(stagedCatalogPath) || !File.Exists(stagedHeaderPath)
+                || FileHash(stagedHeaderPath) != creationPublication.HeaderSha256
                 || FileHash(catalogPath) != creationPublication.CatalogSha256
                 || File.Exists(catalogPath + "-wal") || File.Exists(catalogPath + "-shm"))
                 throw new IOException("The catalog cannot be identified as an interrupted creation; existing files were preserved.");
-            File.Move(catalogPath, stagedCatalog, overwrite: false);
+            File.Move(catalogPath, stagedCatalogPath, overwrite: false);
         }
         if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         File.Delete(markerPath);

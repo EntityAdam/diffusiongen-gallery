@@ -98,7 +98,7 @@ internal static class ExportMediaCleaner
     private static void WriteUncompressedInternationalText(ReadOnlySpan<byte> internationalTextChunkData, MemoryStream memoryStream)
     {
         var internationalTextHeader = ParseInternationalTextHeader(internationalTextChunkData);
-        var text = internationalTextHeader.IsCompressed
+        var text = internationalTextHeader.TextIsCompressed
             ? Inflate(internationalTextChunkData[internationalTextHeader.TextStart..])
             : internationalTextChunkData[internationalTextHeader.TextStart..].ToArray();
         try
@@ -327,7 +327,7 @@ internal static class ExportMediaCleaner
         new($"The stored {format} file is malformed and could not be cleaned for export.");
 
     private readonly record struct PngChunk(string Type, int TotalLength, int DataLength);
-    private readonly record struct InternationalTextHeader(int TextStart, bool IsCompressed, int KeywordEnd);
+    private readonly record struct InternationalTextHeader(int TextStart, bool TextIsCompressed, int KeywordEnd);
 
     private static class Crc32
     {

@@ -35,7 +35,7 @@ internal sealed class CollectionSplitter(GalleryLifetime galleryLifetime, VaultS
             var sets = catalog.Sets.Where(set => set.CollectionId == collectionId).ToArray();
             var setIds = sets.Select(set => set.Id).ToHashSet();
             var imageRecords = (await galleryStore.ReadRecordsAsync(key.Bytes))
-                .Where(record => record.SetId is { } setId && setIds.Contains(setId)).ToArray();
+                .Where(imageRecord => imageRecord.SetId is { } setId && setIds.Contains(setId)).ToArray();
             var remainingCatalog = new CollectionCatalog(catalog.Collections.Remove(collection),
                 catalog.Sets.RemoveRange(sets), checked(catalog.Revision + 1));
             var imageRecordIds = imageRecords.Select(imageRecord => imageRecord.Id).ToArray();

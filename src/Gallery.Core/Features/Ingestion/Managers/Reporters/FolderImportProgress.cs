@@ -39,14 +39,14 @@ internal static class FolderImportProgress
     public static async Task ReportAsync(
         SemaphoreSlim semaphoreSlim, StrongBox<FolderImportProgressSnapshot> strongBox,
         Action<string>? reportFile, Func<ImportProgress, Task>? reportProgress,
-        string status, ProgressReportMode reportMode, string? name, string vaultRoot, IngestionTimings? ingestionTimings)
+        string status, ProgressReportMode progressReportMode, string? name, string vaultRoot, IngestionTimings? ingestionTimings)
     {
         var stageStart = Stopwatch.GetTimestamp();
         await semaphoreSlim.WaitAsync();
         try
         {
             strongBox.Value = await ReportSnapshotAsync(
-                CurrentSnapshot(strongBox), reportFile, reportProgress, status, reportMode, name, vaultRoot);
+                CurrentSnapshot(strongBox), reportFile, reportProgress, status, progressReportMode, name, vaultRoot);
         }
         finally
         {
@@ -73,13 +73,13 @@ internal static class FolderImportProgress
 
     private static async Task<FolderImportProgressSnapshot> ReportSnapshotAsync(
         FolderImportProgressSnapshot folderImportProgressSnapshot, Action<string>? reportFile,
-        Func<ImportProgress, Task>? reportProgress, string status, ProgressReportMode reportMode, string? name,
+        Func<ImportProgress, Task>? reportProgress, string status, ProgressReportMode progressReportMode, string? name,
         string vaultRoot)
     {
         if (name is not null)
             IngestionProgressCallbackGuard.Run(vaultRoot, () => reportFile?.Invoke(name));
         var now = Stopwatch.GetTimestamp();
-        if (reportProgress is null || !ShouldEmitProgress(reportMode, folderImportProgressSnapshot.LastReportTimestamp, now))
+        if (reportProgress is null || !ShouldEmitProgress(progressReportMode, folderImportProgressSnapshot.LastReportTimestamp, now))
             return folderImportProgressSnapshot;
 
         await IngestionProgressCallbackGuard.RunAsync(vaultRoot, () =>
@@ -91,7 +91,7 @@ internal static class FolderImportProgress
     }
 
     private static bool ShouldEmitProgress(
-        ProgressReportMode reportMode, long lastReportTimestamp, long nowTimestamp) =>
-        reportMode == ProgressReportMode.Immediate
+        ProgressReportMode progressReportMode, long lastReportTimestamp, long nowTimestamp) =>
+        progressReportMode == ProgressReportMode.Immediate
         || Stopwatch.GetElapsedTime(lastReportTimestamp, nowTimestamp).TotalMilliseconds >= 100;
 }

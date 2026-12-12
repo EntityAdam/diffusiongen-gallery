@@ -28,11 +28,11 @@ internal static class LibraryRules
         imageRecordEdit with { Rating = rating ?? imageRecordEdit.Rating,
             IsReviewed = (rating is > 0) || (imageIsReviewed ?? imageRecordEdit.IsReviewed) };
 
-    public static ImageRecordEdit SetDeletionMark(ImageRecordEdit imageRecordEdit, bool markedForDeletion) =>
+    public static ImageRecordEdit SetDeletionMark(ImageRecordEdit imageRecordEdit, bool imageIsMarkedForDeletion) =>
         imageRecordEdit with
         {
-            IsMarkedForDeletion = markedForDeletion,
-            IsReviewed = markedForDeletion || imageRecordEdit.IsReviewed
+            IsMarkedForDeletion = imageIsMarkedForDeletion,
+            IsReviewed = imageIsMarkedForDeletion || imageRecordEdit.IsReviewed
         };
     private static ImageRecord ApplyFields(ImageRecord imageRecord, ImageRecordEdit imageRecordEdit) => imageRecord with
     {
