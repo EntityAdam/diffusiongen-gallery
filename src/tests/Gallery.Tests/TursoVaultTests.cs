@@ -185,6 +185,32 @@ public sealed class TursoVaultTests
     }
 
     [Fact]
+    public async Task Cancellation_cancels_a_dispatched_full_record_read_while_waiting_for_the_database_gate()
+    {
+        using var fixture = new StoreFixture();
+        await fixture.Store.InitializeAsync(fixture.Key);
+        var databaseGate = (SemaphoreSlim)typeof(TursoGalleryStore)
+            .GetField("databaseGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Store)!;
+        await databaseGate.WaitAsync();
+        using var cancellation = new CancellationTokenSource();
+        var scheduler = new DatabaseThreadScheduler(1, TimeSpan.FromSeconds(5));
+        var store = new DedicatedThreadGalleryStore(fixture.Store, scheduler);
+        try
+        {
+            var read = store.ReadRecordsAsync(fixture.Key, cancellation.Token);
+            await scheduler.RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(read.IsCompleted);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            databaseGate.Release();
+        }
+    }
+
+    [Fact]
     public async Task Missing_media_and_thumbnail_failures_include_query_shape_context()
     {
         using var fixture = new StoreFixture();

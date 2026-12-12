@@ -158,13 +158,13 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         return Convert.ToInt64(await command.ExecuteScalarAsync(token));
     }
 
-    public async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key)
+    public async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default)
     {
         var activity = Activity.Current is { OperationName: GalleryLoadOperationName, IsAllDataRequested: true } load ? load : null;
         var openStarted = VaultOpenTelemetry.Start(activity);
         await using var sqliteConnection = await OpenAsync();
         VaultOpenTelemetry.Record(activity, "gallery.load.connection_open_ms", openStarted);
-        return await ReadImageRecordsAsync(sqliteConnection, key, activity);
+        return await ReadImageRecordsAsync(sqliteConnection, key, activity, token);
     }
 
     private static async Task<List<ImageRecord>> ReadImageRecordsAsync(SqliteConnection sqliteConnection, byte[] key, Activity? activity,

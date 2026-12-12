@@ -19,6 +19,19 @@ public sealed class CatalogAdapterTests
     [Theory]
     [InlineData(CatalogBackend.Sqlite)]
     [InlineData(CatalogBackend.Turso)]
+    public async Task Full_record_read_observes_cancellation_in_each_adapter(CatalogBackend backend)
+    {
+        using var fixture = new AdapterFixture(backend);
+        await fixture.Store.InitializeAsync(fixture.Key);
+        var adapter = Assert.IsType<DedicatedThreadGalleryStore>(fixture.Store).Inner;
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.ReadRecordsAsync(fixture.Key, cancellation.Token));
+    }
+
+    [Theory]
+    [InlineData(CatalogBackend.Sqlite)]
+    [InlineData(CatalogBackend.Turso)]
     public async Task Catalog_roundtrips_all_fields_and_commits_file_work_atomically(CatalogBackend backend)
     {
         using var fixture = new AdapterFixture(backend);

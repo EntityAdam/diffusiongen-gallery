@@ -105,6 +105,40 @@ public sealed class FirstPageBrowsingTests
         Assert.False(fixture.Scope.Vault.IsUnlocked);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Full_record_reads_observe_cancellation_and_revocation(bool load, bool revoke)
+    {
+        using var fixture = new TestVault();
+        await fixture.InitializeAsync();
+        var proxy = DispatchProxy.Create<IGalleryStore, BlockingRecordsProxy>();
+        var blocking = (BlockingRecordsProxy)(object)proxy;
+        blocking.Inner = fixture.Store;
+        var lifetime = (GalleryLifetime)typeof(GalleryScope)
+            .GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Scope)!;
+        var location = lifetime.Current;
+        lifetime.PublishLocation(proxy, location.VaultStore, location.Checkout);
+        using var cancellation = new CancellationTokenSource();
+        var read = load ? fixture.Scope.Catalog.LoadAsync(cancellation.Token) : fixture.Scope.Catalog.ListAsync(cancellation.Token);
+        try
+        {
+            await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (revoke) fixture.Scope.Vault.LockVault();
+            else cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(5)));
+            if (revoke) await fixture.Session.WhenDrainedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            blocking.Release.TrySetResult();
+            try { await read.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
     [Fact]
     public async Task Legacy_metadata_backfill_rebuilds_a_current_index_and_small_catalogs_are_complete()
     {
@@ -343,6 +377,25 @@ public sealed class FirstPageBrowsingTests
         var entries = rows.Select(row => new ImportCatalogEntry(row, VaultCrypto.Encrypt(png, key.Bytes, $"thumbnail:{row.Id}"))).ToArray();
         await fixture.Store.CommitImportsAsync(entries, key.Bytes);
         return rows;
+    }
+
+    public class BlockingRecordsProxy : DispatchProxy
+    {
+        internal IGalleryStore Inner { get; set; } = null!;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == nameof(IGalleryStore.ReadRecordsAsync)
+                ? ReadRecordsAsync((CancellationToken)args![1]!)
+                : targetMethod!.Invoke(Inner, args);
+
+        private async Task<List<ImageRecord>> ReadRecordsAsync(CancellationToken token)
+        {
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(token);
+            return [];
+        }
     }
 
     public class MetadataRefreshConflictProxy : DispatchProxy

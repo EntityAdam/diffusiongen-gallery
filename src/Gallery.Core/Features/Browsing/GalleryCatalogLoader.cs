@@ -123,7 +123,7 @@ internal sealed class GalleryCatalogLoader(
     public async Task<List<ImageRecord>> ListAsync(CancellationToken cancellationToken = default) =>
         await ReadUnlockedAsync(async (store, _, key, token) =>
         {
-            var records = await store.ReadRecordsAsync(key);
+            var records = await store.ReadRecordsAsync(key, token);
             token.ThrowIfCancellationRequested();
             return records;
         }, cancellationToken);
@@ -143,7 +143,7 @@ internal sealed class GalleryCatalogLoader(
             try
             {
                 var revision = await store.ReadStorageRevisionAsync(key, token);
-                records = await store.ReadRecordsAsync(key);
+                records = await store.ReadRecordsAsync(key, token);
                 token.ThrowIfCancellationRequested();
                 var backfillStarted = VaultOpenTelemetry.Start(activity);
                 await store.BackfillFingerprintsAsync(key, token);

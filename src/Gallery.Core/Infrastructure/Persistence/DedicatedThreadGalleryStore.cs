@@ -103,7 +103,8 @@ internal sealed class DedicatedThreadGalleryStore(IGalleryStore inner, DatabaseT
 
     public Task<long> CountRecordsAsync(byte[] key, CancellationToken token = default) =>
         scheduler.RunAsync(() => inner.CountRecordsAsync(key, token), token);
-    public Task<List<ImageRecord>> ReadRecordsAsync(byte[] key) => scheduler.RunAsync(() => inner.ReadRecordsAsync(key));
+    public Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default) =>
+        scheduler.RunAsync(() => inner.ReadRecordsAsync(key, token), token);
     public Task<GalleryCatalog?> ReadInitialPageAsync(int pageSize, InitialPageMode mode, byte[] key, CancellationToken token) =>
         scheduler.RunAsync(() => inner.ReadInitialPageAsync(pageSize, mode, key, token), token);
     public Task<GalleryCatalog> ReadCatalogSnapshotAsync(byte[] key, CancellationToken token) =>

@@ -270,8 +270,8 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         return Convert.ToInt64(await command.ExecuteScalarAsync(token));
     }, cancellationToken: token);
 
-    public Task<List<ImageRecord>> ReadRecordsAsync(byte[] key) =>
-        ExecuteAsync(key, connection => ReadRecordsAsync(connection, "ORDER BY m.rowid", default));
+    public Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken token = default) =>
+        ExecuteAsync(key, connection => ReadRecordsAsync(connection, "ORDER BY m.rowid", token), cancellationToken: token);
 
     public Task<List<CatalogImportSource>> ReadImportSourcesAsync(byte[] key) =>
         ExecuteAsync(key, connection => ReadImportSourcesAsync(connection));
