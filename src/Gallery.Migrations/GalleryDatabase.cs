@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using DbUp;
 using DbUp.Engine;
 using DbUp.Sqlite.Helpers;
+using Gallery.Migrations.Scripts;
 using Microsoft.Data.Sqlite;
 
 namespace Gallery.Migrations;
@@ -22,9 +23,10 @@ public static class GalleryDatabase
     {
         var builder = DeployChanges.To
             .SqliteDatabase(new SharedConnection(connection))
-            .WithScriptsAndCodeEmbeddedInAssembly(typeof(GalleryDatabase).Assembly,
-                name => name.StartsWith("Gallery.Migrations.Scripts.", StringComparison.Ordinal),
-                name => name.StartsWith("Gallery.Migrations.Scripts.", StringComparison.Ordinal));
+            // These names are durable keys in existing SchemaVersions journals.
+            .WithScript("Gallery.Migrations.Scripts.M0001_Baseline.sql", MigrationSql.M0001_Baseline)
+            .WithScript("Gallery.Migrations.Scripts.M0002_Fingerprint.cs", new M0002_Fingerprint())
+            .WithScript("Gallery.Migrations.Scripts.M0003_VisionAnalysis.sql", MigrationSql.M0003_VisionAnalysis);
         if (transactional)
             builder.WithTransaction();
         return builder.Build();

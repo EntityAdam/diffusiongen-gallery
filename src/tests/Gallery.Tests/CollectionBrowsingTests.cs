@@ -1,5 +1,6 @@
 using System.Collections;
-using System.Reflection;
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using Gallery.Core.Models;
 using Gallery.Web.Components.Features.Collections;
 using Gallery.Web.Components.Features.Media;
@@ -12,7 +13,6 @@ namespace Gallery.Tests;
 [Trait("Category", "class_test")]
 public sealed class CollectionBrowsingTests
 {
-    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static readonly CollectionCatalog Catalog = new(
         [new("a", "First", DateTimeOffset.UtcNow), new("b", "Second", DateTimeOffset.UtcNow)],
         [new("s1", "a", "One", 1), new("s2", "a", "Two", 0), new("s3", "b", "Three", 0)]);
@@ -47,44 +47,27 @@ public sealed class CollectionBrowsingTests
             new() { Id = "trash", SetId = "s1", Name = "deleted", IsMarkedForDeletion = true },
             new() { Id = "inbox", Name = "unorganized" }
         ]);
-        var workspace = new CollectionsWorkspace();
-        Parameter(workspace, nameof(CollectionsWorkspace.Catalog), Catalog);
-        Parameter(workspace, nameof(CollectionsWorkspace.Images), source);
-        Parameter(workspace, nameof(CollectionsWorkspace.Location), new CollectionLocation("a", "s1"));
-        GalleryCapabilityTestSetup.InjectGalleryCapabilities(workspace, vault.Scope);
-        Set(workspace, "sort", "sequence");
-        var initial = Media(workspace);
+        var projection = new CollectionMediaProjection(vault.Scope.Catalog);
+        var set = new CollectionLocation("a", "s1");
+        var initial = projection.GetMedia(Catalog, source, set);
         Assert.Equal(new[] { "two", "one" }, initial.Select(image => image.Id));
-        Assert.Same(initial, Media(workspace));
-        Set(workspace, "page", 1);
-        Assert.Same(initial, Media(workspace));
+        Assert.Same(initial, projection.GetMedia(Catalog, source, set));
         Assert.Equal(1, source.Enumerations);
 
-        Set(workspace, "favoritesOnly", true);
-        Assert.Equal("one", Assert.Single(Media(workspace)).Id);
-        Set(workspace, "favoritesOnly", false);
-        Set(workspace, "minRating", 5);
-        Assert.Equal("one", Assert.Single(Media(workspace)).Id);
-        Set(workspace, "minRating", 0);
-        Set(workspace, "query", "second");
-        Assert.Equal("two", Assert.Single(Media(workspace)).Id);
-        Set(workspace, "query", "");
-        Set(workspace, "includeTrash", true);
-        Assert.Equal(3, Media(workspace).Count);
-        Parameter(workspace, nameof(CollectionsWorkspace.Location), new CollectionLocation(Unorganized: true));
-        Assert.Equal("inbox", Assert.Single(Media(workspace)).Id);
-        Set(workspace, "choosingMedia", true);
-        Assert.Equal(4, Media(workspace).Count);
-        Set(workspace, "choosingMedia", false);
-        Parameter(workspace, nameof(CollectionsWorkspace.Location), new CollectionLocation("a"));
-        Assert.Empty(Media(workspace)); // Sets view has counts, but no media page to prepare.
-        Parameter(workspace, nameof(CollectionsWorkspace.Location), new CollectionLocation("a", AllMedia: true));
-        Assert.Equal(3, Media(workspace).Count);
-        Parameter(workspace, nameof(CollectionsWorkspace.Catalog), Catalog with { Sets = [new("s1", "b", "Moved", 0)] });
-        Assert.Empty(Media(workspace));
-        Parameter(workspace, nameof(CollectionsWorkspace.Images), new[] { new ImageRecord { Id = "new", SetId = null } });
-        Parameter(workspace, nameof(CollectionsWorkspace.Location), new CollectionLocation(Unorganized: true));
-        Assert.Equal("new", Assert.Single(Media(workspace)).Id);
+        Assert.Equal("one", Assert.Single(projection.GetMedia(Catalog, source, set, favoritesOnly: true)).Id);
+        Assert.Equal("one", Assert.Single(projection.GetMedia(Catalog, source, set, minRating: 5)).Id);
+        Assert.Equal("two", Assert.Single(projection.GetMedia(Catalog, source, set, query: "second")).Id);
+        Assert.Equal(1, source.Enumerations);
+        Assert.Equal(3, projection.GetMedia(Catalog, source, set, includeTrash: true).Count);
+        var inbox = new CollectionLocation(Unorganized: true);
+        Assert.Equal("inbox", Assert.Single(projection.GetMedia(Catalog, source, inbox, includeTrash: true)).Id);
+        Assert.Equal(4, projection.GetMedia(Catalog, source, inbox, choosingMedia: true, includeTrash: true).Count);
+        Assert.Empty(projection.GetMedia(Catalog, source, new("a"), includeTrash: true));
+        var all = new CollectionLocation("a", AllMedia: true);
+        Assert.Equal(3, projection.GetMedia(Catalog, source, all, includeTrash: true).Count);
+        var moved = Catalog with { Sets = [new("s1", "b", "Moved", 0)] };
+        Assert.Empty(projection.GetMedia(moved, source, all, includeTrash: true));
+        Assert.Equal("new", Assert.Single(projection.GetMedia(moved, [new ImageRecord { Id = "new" }], inbox)).Id);
     }
 
     [Fact]
@@ -95,28 +78,21 @@ public sealed class CollectionBrowsingTests
         var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
         var reloads = 0;
         ImageRecord? changed = null;
-        CollectionsWorkspace? workspace = null;
-        await using var fixture = ComponentRenderFixture.Create(vault.Scope);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await fixture.HtmlRenderer.RenderComponentAsync<WorkspaceHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
+        var root = ui.Render<WorkspaceHost>(p => p.Add(c => c.Images, [image])
+            .Add(c => c.Changed, value => changed = value)
+            .Add(c => c.Reload, () =>
             {
-                [nameof(WorkspaceHost.Images)] = new[] { image },
-                [nameof(WorkspaceHost.Capture)] = (Action<CollectionsWorkspace>)(value => workspace = value),
-                [nameof(WorkspaceHost.Changed)] = (Action<ImageRecord>)(value => changed = value),
-                [nameof(WorkspaceHost.Reload)] = (Func<Task<(CollectionCatalog, IReadOnlyList<ImageRecord>)>>)(() =>
-                {
-                    reloads++;
-                    return Task.FromResult<(CollectionCatalog, IReadOnlyList<ImageRecord>)>((Catalog, []));
-                })
+                reloads++;
+                return Task.FromResult<(CollectionCatalog, IReadOnlyList<ImageRecord>)>((Catalog, []));
             }));
-            await Invoke(workspace!, "RateAsync", image, 5);
-        });
+        var workspace = root.FindComponent<CollectionsWorkspace>().Instance;
+        await root.Find("button[aria-label='Rate 5 out of 5 stars']").ClickAsync();
         Assert.Equal(0, reloads);
         Assert.Equal(5, changed!.Rating);
-        Assert.Equal(5, Assert.Single(workspace!.Images).Rating);
+        Assert.Equal(5, Assert.Single(workspace.Images).Rating);
         Assert.Equal(5, Assert.Single(await vault.Scope.Catalog.ListAsync()).Rating);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => Invoke(workspace, "RefreshParentAsync"));
+        await root.FindAll("button").Single(button => button.TextContent.Trim() == "Refresh").ClickAsync();
         Assert.Equal(1, reloads);
         Assert.Same(Catalog, workspace.Catalog);
         Assert.Empty(workspace.Images); // Must use the callback snapshot, rather than reread the nonempty vault.
@@ -125,19 +101,23 @@ public sealed class CollectionBrowsingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void OpeningTheViewerHandsOffTheImagePreviewBeforeClosingDetails(bool isVideo)
+    public async Task OpeningTheViewerHandsOffTheImagePreviewBeforeClosingDetails(bool isVideo)
     {
-        using var presentation = new MediaPresentationState(null!, null!, null!, null!);
-        var image = new ImageRecord { Id = "image", MediaType = isVideo ? "video" : "image" };
-        ComponentTestAccess.Set(presentation, "Selected", image);
-        ComponentTestAccess.Set(presentation, "Preview", "detail-preview");
-        ComponentTestAccess.Set(presentation, "DetailViewerImages", new[] { image });
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        var imported = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "image.png", "folder");
+        var image = imported with { MediaType = isVideo ? "video" : "image" };
+        using var presentation = new MediaPresentationState(vault.Scope.Vault, vault.Scope.Media,
+            new ComponentRenderFixture.NoOpJsRuntime(), new(new(), (_, run) => run(), () => { }));
+        await presentation.OpenAsync(image, [image]);
+        var preview = presentation.Preview;
+        Assert.NotEmpty(preview);
 
         presentation.OpenViewer([], image.Id);
 
         Assert.Null(presentation.Selected);
         Assert.Equal("", presentation.Preview);
-        Assert.Equal(isVideo ? "" : "detail-preview", presentation.ViewerInitialPreview);
+        Assert.Equal(isVideo ? "" : preview, presentation.ViewerInitialPreview);
     }
 
     [Fact]
@@ -146,23 +126,14 @@ public sealed class CollectionBrowsingTests
         // No unlocked vault: loading the original would fail. The supplied preview should suffice.
         using var vault = new TestVault();
         var js = new PreviewJsRuntime();
-        FullscreenViewer? viewer = null;
-        await using var fixture = ComponentRenderFixture.Create(vault.Scope, js);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await fixture.HtmlRenderer.RenderComponentAsync<ViewerHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(ViewerHost.Capture)] = (Action<FullscreenViewer>)(value => viewer = value)
-            }));
-            await (Task)typeof(FullscreenViewer).GetMethod("OnAfterRenderAsync", Private)!.Invoke(viewer, [true])!;
-        });
-        Assert.Equal("blob:detail-preview", typeof(FullscreenViewer).GetField("imageData", Private)!.GetValue(viewer));
-        Assert.Equal("", typeof(FullscreenViewer).GetField("error", Private)!.GetValue(viewer));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await viewer!.HandleKey("escape");
-            await viewer.DisposeAsync();
-        });
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
+        ui.Services.AddSingleton<IJSRuntime>(js);
+        var viewer = ui.Render<FullscreenViewer>(p => p.Add(c => c.Images, [new ImageRecord { Id = "image" }])
+            .Add(c => c.InitialId, "image").Add(c => c.InitialPreview, "data:image/png;base64,aW1hZ2U="));
+        Assert.Single(viewer.FindAll("img[src='blob:detail-preview']"));
+        Assert.Empty(viewer.FindAll("[role=alert]"));
+        await viewer.InvokeAsync(() => viewer.Instance.HandleKey("escape"));
+        await ui.DisposeComponentsAsync();
         Assert.Equal("blob:detail-preview", Assert.Single(js.Released));
     }
 
@@ -192,15 +163,6 @@ public sealed class CollectionBrowsingTests
         Assert.Equal("", await cache.LoadAsync(image, full: false));
     }
 
-    private static IReadOnlyList<ImageRecord> Media(CollectionsWorkspace workspace) =>
-        (IReadOnlyList<ImageRecord>)typeof(CollectionsWorkspace).GetProperty("Media", Private)!.GetValue(workspace)!;
-    private static void Parameter(CollectionsWorkspace workspace, string name, object value) =>
-        ParameterView.FromDictionary(new Dictionary<string, object?> { [name] = value }).SetParameterProperties(workspace);
-    private static void Set(CollectionsWorkspace workspace, string name, object value) =>
-        typeof(CollectionsWorkspace).GetField(name, Private)!.SetValue(workspace, value);
-    private static Task Invoke(CollectionsWorkspace workspace, string name, params object[] args) =>
-        (Task)typeof(CollectionsWorkspace).GetMethod(name, Private)!.Invoke(workspace, args)!;
-
     private sealed class CountingImages(ImageRecord[] images) : IReadOnlyList<ImageRecord>
     {
         public int Enumerations { get; private set; }
@@ -213,7 +175,6 @@ public sealed class CollectionBrowsingTests
     private sealed class WorkspaceHost : ComponentBase
     {
         [Parameter] public IReadOnlyList<ImageRecord> Images { get; set; } = [];
-        [Parameter] public Action<CollectionsWorkspace>? Capture { get; set; }
         [Parameter] public Action<ImageRecord>? Changed { get; set; }
         [Parameter] public Func<Task<(CollectionCatalog, IReadOnlyList<ImageRecord>)>> Reload { get; set; } = null!;
         protected override void BuildRenderTree(RenderTreeBuilder builder)
@@ -227,21 +188,6 @@ public sealed class CollectionBrowsingTests
                 Images = Images.Select(image => image.Id == value.Id ? value : image).ToArray();
                 Changed?.Invoke(value);
             }));
-            builder.AddComponentReferenceCapture(5, instance => Capture?.Invoke((CollectionsWorkspace)instance));
-            builder.CloseComponent();
-        }
-    }
-
-    private sealed class ViewerHost : ComponentBase
-    {
-        [Parameter] public Action<FullscreenViewer>? Capture { get; set; }
-        protected override void BuildRenderTree(RenderTreeBuilder builder)
-        {
-            builder.OpenComponent<FullscreenViewer>(0);
-            builder.AddAttribute(1, nameof(FullscreenViewer.Images), new[] { new ImageRecord { Id = "image" } });
-            builder.AddAttribute(2, nameof(FullscreenViewer.InitialId), "image");
-            builder.AddAttribute(3, nameof(FullscreenViewer.InitialPreview), "data:image/png;base64,aW1hZ2U=");
-            builder.AddComponentReferenceCapture(4, instance => Capture?.Invoke((FullscreenViewer)instance));
             builder.CloseComponent();
         }
     }

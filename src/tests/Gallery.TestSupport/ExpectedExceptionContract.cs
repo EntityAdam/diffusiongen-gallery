@@ -20,16 +20,16 @@ internal sealed record ExpectedExceptionContract(
         IReadOnlyDictionary<string, object?>? context = null)
     {
         var expectedContext = context?.ToImmutableDictionary(pair => pair.Key,
-                pair => JsonSerializer.SerializeToElement(pair.Value), StringComparer.Ordinal)
+                pair => AssertionJson.Element(pair.Value), StringComparer.Ordinal)
             ?? ImmutableDictionary<string, JsonElement>.Empty;
         expectedContext = expectedContext
-            .SetItem("ApplicationName", JsonSerializer.SerializeToElement("Gallery"))
-            .SetItem("ExceptionType", JsonSerializer.SerializeToElement(exceptionType.Name))
-            .SetItem("Reason", JsonSerializer.SerializeToElement(reason))
-            .SetItem("Severity", JsonSerializer.SerializeToElement(severity.ToString()))
-            .SetItem("HttpStatusCode", JsonSerializer.SerializeToElement(httpStatusCode));
+            .SetItem("ApplicationName", AssertionJson.Element("Gallery"))
+            .SetItem("ExceptionType", AssertionJson.Element(exceptionType.Name))
+            .SetItem("Reason", AssertionJson.Element(reason))
+            .SetItem("Severity", AssertionJson.Element(severity.ToString()))
+            .SetItem("HttpStatusCode", AssertionJson.Element(httpStatusCode));
         if (logEvent is not null)
-            expectedContext = expectedContext.SetItem("LogEvent", JsonSerializer.SerializeToElement(logEvent));
+            expectedContext = expectedContext.SetItem("LogEvent", AssertionJson.Element(logEvent));
         return new(exceptionType, [.. messagePhrases], httpStatusCode, severity, reason, logEvent, expectedContext);
     }
 }
@@ -46,7 +46,7 @@ internal sealed record ExpectedExceptionDiagnostics(
         if (stackTrace is not null) entries = entries.SetItem("StackTrace", stackTrace);
         if (causeType is not null) entries = entries.SetItem("CausedBy", causeType);
         return new(entries.ToImmutableDictionary(pair => pair.Key,
-                pair => JsonSerializer.SerializeToElement(pair.Value), StringComparer.Ordinal),
+                pair => AssertionJson.Element(pair.Value), StringComparer.Ordinal),
             entries.ToImmutableDictionary(pair => pair.Key, pair => $"{pair.Value}", StringComparer.Ordinal),
             stackTrace, causeType);
     }

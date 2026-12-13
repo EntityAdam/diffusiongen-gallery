@@ -51,13 +51,10 @@ public sealed class LibraryVisionTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
-            var content = JsonSerializer.Serialize(new
-            {
-                description = "A sunlit landscape.", tags = new[] { "sunlit", "landscape" }
-            });
+            const string content = """{"description":"A sunlit landscape.","tags":["sunlit","landscape"]}""";
             return new(HttpStatusCode.OK)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } }))
+                Content = new StringContent(CompletionFixture.Create(content))
             };
         }
     }

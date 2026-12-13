@@ -26,12 +26,9 @@ internal sealed partial class VisionService
     }
 
     private static string BuildSetSuggestionPayload(string collection, IReadOnlyList<MediaSet> sets, IReadOnlyList<ImageRecord> images) =>
-        JsonSerializer.Serialize(new
-        {
-            collection,
-            sets = sets.Select(set => new { set.Id, set.Name }),
-            media = images.Select(image => new { image.Description, image.Tags })
-        });
+        JsonSerializer.Serialize(new SetSuggestionInput(collection,
+            sets.Select(set => new SuggestedSet(set.Id, set.Name)),
+            images.Select(image => new SuggestionMedia(image.Description, image.Tags))), VisionJson.Default.SetSuggestionInput);
 
     private static bool IsSuggestionOutsideCollection(string suggestedSetId, IReadOnlyList<MediaSet> sets) =>
         suggestedSetId.Length > 0 && !sets.Any(set => set.Id == suggestedSetId);
@@ -46,11 +43,8 @@ internal sealed partial class VisionService
     private HttpRequestMessage CreateTextCompletionRequest(string model, int requestTimeoutSeconds, string systemPrompt, string prompt)
     {
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, new Uri(ValidateRequest(model, requestTimeoutSeconds), "chat/completions"));
-        httpRequestMessage.Content = JsonContent.Create(new
-        {
-            model, temperature = visionSettings.TextTemperature, max_tokens = visionSettings.TextMaxTokens,
-            messages = new[] { new { role = "system", content = systemPrompt }, new { role = "user", content = prompt } }
-        });
+        httpRequestMessage.Content = CompletionContent(model, visionSettings.TextTemperature,
+            visionSettings.TextMaxTokens, systemPrompt, prompt);
         return httpRequestMessage;
     }
 }

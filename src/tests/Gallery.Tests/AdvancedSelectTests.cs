@@ -1,10 +1,9 @@
 using System.Net;
-using System.Reflection;
+using Bunit;
 using Gallery.Core.Models;
 using Gallery.Web.Components.Features.Tags;
 using Gallery.Web.Components.Shared;
 using Microsoft.AspNetCore.Components.Rendering;
-using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.AspNetCore.Components;
 
 namespace Gallery.Tests;
@@ -17,39 +16,35 @@ public sealed class AdvancedSelectTests
     [InlineData(true)]
     public async Task TogglingMenu_KeepsTheSameChevronImage(bool multiple)
     {
-        await using var fixture = ComponentRenderFixture.Create();
-        AdvancedSelect? select = null;
-        var root = await Render(fixture, multiple, false, false, value => select = value, _ => { });
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
+        var root = Render(ui, multiple, false, false, _ => { });
         const string chevron = "<img class=\"advanced-select-chevron\" src=\"images/advanced-select/chevron-down.svg\"";
 
         for (var toggle = 0; toggle < 4; toggle++)
         {
-            var html = await Html(fixture, root);
+            var html = WebUtility.HtmlDecode(root.Markup);
             Assert.Contains(chevron, html);
             Assert.DoesNotContain("chevron-up.svg", html);
             Assert.Equal(toggle % 2 == 1, html.Contains(" is-open", StringComparison.Ordinal));
             Assert.Contains($"aria-expanded=\"{(toggle % 2 == 1 ? "true" : "false")}\"", html);
-            await Invoke(fixture, select!, "ToggleAsync");
+            await root.Find(".advanced-select-value").ClickAsync();
         }
     }
 
     [Fact]
     public async Task RequiredSelection_OpensItsMenu_AndCannotBeCleared()
     {
-        await using var fixture = ComponentRenderFixture.Create();
-        AdvancedSelect? select = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         IReadOnlyList<string> selected = [];
-        var root = await Render(fixture, false, false, true, value => select = value,
-            values => selected = values, allowClear: false);
+        var root = Render(ui, false, false, true, values => selected = values, allowClear: false);
 
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("focus"));
-        Assert.Contains("aria-expanded=\"true\"", await Html(fixture, root));
-        await Search(fixture, select!, "Design");
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
-        await Invoke(fixture, select!, "ClearAsync");
+        await Key(root, "focus");
+        Assert.Contains("aria-expanded=\"true\"", WebUtility.HtmlDecode(root.Markup));
+        await root.Find("input[role=combobox]").InputAsync("Design");
+        await Key(root, "enter");
 
         Assert.Equal(new[] { "Design" }, selected);
-        var html = await Html(fixture, root);
+        var html = WebUtility.HtmlDecode(root.Markup);
         Assert.DoesNotContain("aria-label=\"Clear Tags\"", html);
         Assert.Contains("aria-expanded=\"false\"", html);
     }
@@ -57,75 +52,72 @@ public sealed class AdvancedSelectTests
     [Fact]
     public async Task SingleSelection_SearchesDisplayLabelsAndPublishesFilterValues()
     {
-        await using var fixture = ComponentRenderFixture.Create();
-        AdvancedSelect? select = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         IReadOnlyList<string> selected = [];
         var labels = new Dictionary<string, string> { ["image"] = "Images only", ["video"] = "Videos only" };
-        var root = await Render(fixture, false, false, true, value => select = value, values => selected = values, labels);
+        var root = Render(ui, false, false, true, values => selected = values, labels);
 
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("focus"));
-        await Search(fixture, select!, "Videos only");
-        Assert.Contains(">Videos only</span>", await Html(fixture, root));
-        Assert.DoesNotContain(">Images only</span>", await Html(fixture, root));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
+        await Key(root, "focus");
+        await root.Find("input[role=combobox]").InputAsync("Videos only");
+        Assert.Contains(">Videos only</span>", WebUtility.HtmlDecode(root.Markup));
+        Assert.DoesNotContain(">Images only</span>", WebUtility.HtmlDecode(root.Markup));
+        await Key(root, "enter");
 
         Assert.Equal(new[] { "video" }, selected);
-        Assert.Contains("class=\"advanced-select-single\">Videos only</span>", await Html(fixture, root));
-        Assert.Contains("aria-expanded=\"false\"", await Html(fixture, root));
-        await Invoke(fixture, select!, "ClearAsync");
+        Assert.Contains("class=\"advanced-select-single\">Videos only</span>", WebUtility.HtmlDecode(root.Markup));
+        Assert.Contains("aria-expanded=\"false\"", WebUtility.HtmlDecode(root.Markup));
+        await root.Find("[aria-label='Clear Tags']").ClickAsync();
         Assert.Empty(selected);
     }
 
     [Fact]
     public async Task SingleSelection_SearchesCreatesClearsAndClosesOnSelection()
     {
-        await using var fixture = ComponentRenderFixture.Create();
-        AdvancedSelect? select = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         IReadOnlyList<string> selected = [];
-        var root = await Render(fixture, false, false, false, value => select = value, values => selected = values);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("focus"));
-        await Search(fixture, select!, "de");
-        Assert.Contains(">Design</span>", await Html(fixture, root));
-        Assert.DoesNotContain(">Marketing</span>", await Html(fixture, root));
-        Assert.Contains("value=\"\"", await Html(fixture, root));
-        Assert.DoesNotContain("value=\"de\"", await Html(fixture, root));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
+        var root = Render(ui, false, false, false, values => selected = values);
+        await Key(root, "focus");
+        await root.Find("input[role=combobox]").InputAsync("de");
+        Assert.Contains(">Design</span>", WebUtility.HtmlDecode(root.Markup));
+        Assert.DoesNotContain(">Marketing</span>", WebUtility.HtmlDecode(root.Markup));
+        Assert.Contains("value=\"\"", WebUtility.HtmlDecode(root.Markup));
+        Assert.DoesNotContain("value=\"de\"", WebUtility.HtmlDecode(root.Markup));
+        await Key(root, "enter");
         Assert.Equal(new[] { "Design" }, selected);
-        Assert.Contains("aria-expanded=\"false\"", await Html(fixture, root));
+        Assert.Contains("aria-expanded=\"false\"", WebUtility.HtmlDecode(root.Markup));
 
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("focus"));
-        await Search(fixture, select!, "Research");
-        Assert.Contains("Create “Research”", await Html(fixture, root));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
+        await Key(root, "focus");
+        await root.Find("input[role=combobox]").InputAsync("Research");
+        Assert.Contains("Create “Research”", WebUtility.HtmlDecode(root.Markup));
+        await Key(root, "enter");
         Assert.Equal(new[] { "Research" }, selected);
-        await Invoke(fixture, select!, "ClearAsync");
+        await root.Find("[aria-label='Clear Tags']").ClickAsync();
         Assert.Empty(selected);
     }
 
     [Fact]
     public async Task MultipleSelection_TogglesExistingValuesCreatesWithoutDuplicatesAndKeepsMenuOpen()
     {
-        await using var fixture = ComponentRenderFixture.Create();
-        AdvancedSelect? select = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         IReadOnlyList<string> selected = [];
-        var root = await Render(fixture, true, false, false, value => select = value, values => selected = values);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("focus"));
-        await Search(fixture, select!, "design");
-        Assert.DoesNotContain("Create “design”", await Html(fixture, root));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
+        var root = Render(ui, true, false, false, values => selected = values);
+        await Key(root, "focus");
+        await root.Find("input[role=combobox]").InputAsync("design");
+        Assert.DoesNotContain("Create “design”", WebUtility.HtmlDecode(root.Markup));
+        await Key(root, "enter");
         Assert.Equal(new[] { "Design" }, selected);
-        Assert.Contains("aria-label=\"Remove tag Design\"", await Html(fixture, root));
-        Assert.Contains("aria-expanded=\"true\"", await Html(fixture, root));
-        await Search(fixture, select!, "Research");
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
+        Assert.Contains("aria-label=\"Remove tag Design\"", WebUtility.HtmlDecode(root.Markup));
+        Assert.Contains("aria-expanded=\"true\"", WebUtility.HtmlDecode(root.Markup));
+        await root.Find("input[role=combobox]").InputAsync("Research");
+        await Key(root, "enter");
         Assert.Equal(new[] { "Design", "Research" }, selected);
-        await Search(fixture, select!, "DESIGN");
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
+        await root.Find("input[role=combobox]").InputAsync("DESIGN");
+        await Key(root, "enter");
         Assert.Equal(new[] { "Research" }, selected);
-        await Invoke(fixture, select!, "RemoveAsync", "Research");
+        await root.Find("[aria-label='Remove tag Research']").ClickAsync();
         Assert.Empty(selected);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("escape"));
-        Assert.Contains("aria-expanded=\"false\"", await Html(fixture, root));
+        await Key(root, "escape");
+        Assert.Contains("aria-expanded=\"false\"", WebUtility.HtmlDecode(root.Markup));
     }
 
     [Theory]
@@ -133,68 +125,47 @@ public sealed class AdvancedSelectTests
     [InlineData(true, false)]
     public async Task RestrictedSelection_DoesNotPublishDisabledActionsOrCreateUnknownFilterValues(bool disabled, bool filter)
     {
-        await using var fixture = ComponentRenderFixture.Create();
-        AdvancedSelect? select = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var changes = 0;
-        var root = await Render(fixture, false, disabled, filter, value => select = value, _ => changes++);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("focus"));
-        await Search(fixture, select!, "Unknown");
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => select!.HandleKey("enter"));
-        if (disabled) await Invoke(fixture, select!, "ChooseAsync", "Design");
+        var root = Render(ui, false, disabled, filter, _ => changes++);
+        await Key(root, "focus");
+        await root.Find("input[role=combobox]").InputAsync("Unknown");
+        await Key(root, "enter");
+        if (disabled) Assert.True(root.Find(".advanced-select-value").HasAttribute("disabled"));
         Assert.Equal(0, changes);
-        if (filter) Assert.DoesNotContain("Create “Unknown”", await Html(fixture, root));
+        if (filter) Assert.DoesNotContain("Create “Unknown”", WebUtility.HtmlDecode(root.Markup));
     }
 
     [Fact]
     public async Task Tagging_StagesRemovalsAndAdditionsUntilSave()
     {
-        await using var fixture = ComponentRenderFixture.Create();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         TagEdit? saved = null;
         var image = new ImageRecord { Tags = "Design, Product" };
-        var root = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() =>
-            fixture.HtmlRenderer.RenderComponentAsync<Tagging>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(Tagging.Images)] = new[] { image },
-                [nameof(Tagging.Save)] = EventCallback.Factory.Create<TagEdit>(this, edit => saved = edit)
-            })));
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var editor = fixture.LatestComponent<Tagging>();
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() =>
-            fixture.LatestComponent<AdvancedSelect>().ValuesChanged.InvokeAsync(["Product", "Research"]));
+        var root = ui.Render<Tagging>(p => p.Add(c => c.Images, [image])
+            .Add(c => c.Save, (TagEdit edit) => saved = edit));
+        await root.Find("[aria-label='Remove tag Design']").ClickAsync();
+        await root.Find(".advanced-select-value").ClickAsync();
+        await root.Find("input[role=combobox]").InputAsync("Research");
+        await root.Find(".advanced-select-create-button").ClickAsync();
         Assert.Null(saved);
-        string html = await Html(fixture, root);
-        Assert.DoesNotContain("aria-label=\"Remove tag Design\"", html);
-        Assert.Contains("aria-label=\"Remove tag Product\"", html);
-        Assert.Contains("aria-label=\"Remove tag Research\"", html);
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-            await (Task)typeof(Tagging).GetMethod("SaveAsync", flags)!.Invoke(editor, null)!);
+        Assert.Empty(root.FindAll("[aria-label='Remove tag Design']"));
+        Assert.Single(root.FindAll("[aria-label='Remove tag Product']"));
+        Assert.Single(root.FindAll("[aria-label='Remove tag Research']"));
+        await root.Find("form").SubmitAsync();
         Assert.Equal([image.Id], saved!.Ids);
         Assert.Equal(["Design"], saved.Removed);
         Assert.Equal(["Research"], saved.Added);
     }
 
-    private static Task<HtmlRootComponent> Render(ComponentRenderFixture fixture, bool multiple, bool disabled, bool filter,
-        Action<AdvancedSelect> capture, Action<IReadOnlyList<string>> changed, IReadOnlyDictionary<string, string>? labels = null, bool allowClear = true) => fixture.HtmlRenderer.Dispatcher.InvokeAsync(() =>
-        fixture.HtmlRenderer.RenderComponentAsync<TestHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
-        {
-            [nameof(TestHost.Multiple)] = multiple, [nameof(TestHost.Disabled)] = disabled,
-            [nameof(TestHost.AllowCreate)] = !filter, [nameof(TestHost.Capture)] = capture, [nameof(TestHost.Changed)] = changed,
-            [nameof(TestHost.OptionLabels)] = labels, [nameof(TestHost.AllowClear)] = allowClear
-        })));
+    private static IRenderedComponent<TestHost> Render(BunitContext ui, bool multiple, bool disabled, bool filter,
+        Action<IReadOnlyList<string>> changed, IReadOnlyDictionary<string, string>? labels = null, bool allowClear = true) =>
+        ui.Render<TestHost>(p => p.Add(c => c.Multiple, multiple).Add(c => c.Disabled, disabled)
+            .Add(c => c.AllowCreate, !filter).Add(c => c.Changed, changed)
+            .Add(c => c.OptionLabels, labels).Add(c => c.AllowClear, allowClear));
 
-    private static Task<string> Html(ComponentRenderFixture fixture, HtmlRootComponent root) =>
-        fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
-
-    private static Task Search(ComponentRenderFixture fixture, AdvancedSelect select, string query) => Invoke(fixture, select, "Search", new ChangeEventArgs { Value = query });
-
-    private static Task Invoke(ComponentRenderFixture fixture, AdvancedSelect select, string method, params object[] args) =>
-        fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-        {
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var result = typeof(AdvancedSelect).GetMethod(method, flags)!.Invoke(select, args);
-            if (result is Task task) await task;
-            typeof(ComponentBase).GetMethod("StateHasChanged", flags)!.Invoke(select, null);
-        });
+    private static Task Key(IRenderedComponent<TestHost> root, string key) =>
+        root.InvokeAsync(() => root.FindComponent<AdvancedSelect>().Instance.HandleKey(key));
 
     private sealed class TestHost : ComponentBase
     {
@@ -203,7 +174,6 @@ public sealed class AdvancedSelectTests
         [Parameter] public bool AllowCreate { get; set; }
         [Parameter] public bool AllowClear { get; set; } = true;
         [Parameter] public IReadOnlyDictionary<string, string>? OptionLabels { get; set; }
-        [Parameter] public Action<AdvancedSelect>? Capture { get; set; }
         [Parameter] public Action<IReadOnlyList<string>>? Changed { get; set; }
         private string value = "";
         private IReadOnlyList<string> values = [];
@@ -224,7 +194,6 @@ public sealed class AdvancedSelectTests
             { values = updated; Changed?.Invoke(updated); }));
             builder.AddAttribute(11, nameof(AdvancedSelect.OptionLabels), OptionLabels);
             builder.AddAttribute(12, nameof(AdvancedSelect.AllowClear), AllowClear);
-            builder.AddComponentReferenceCapture(13, instance => Capture?.Invoke((AdvancedSelect)instance));
             builder.CloseComponent();
         }
     }

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Gallery.Core.Features.Files.Processors;
 using Gallery.Core.Features.Media.Processors;
 using Gallery.Core.Features.Settings;
@@ -174,8 +175,8 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
                 throw new InvalidOperationException($"Both galleries reference the same encrypted file for '{record.Name}'.");
             planItems.Add(new(record, duplicate));
         }
-        var version = Fingerprint(new { importAccess.SourceIdentity, importAccess.TargetDirectory, collectionSnapshot.Version, mode, collectionCatalog.Revision,
-            Duplicates = planItems.Select(planItem => planItem.Duplicate) });
+        var version = Fingerprint(new CollectionPlanFingerprint(importAccess.SourceIdentity, importAccess.TargetDirectory, collectionSnapshot.Version, mode, collectionCatalog.Revision,
+            planItems.Select(planItem => planItem.Duplicate)), CollectionImportJson.Default.CollectionPlanFingerprint);
         var tagCatalog = mode == CollectionImportMode.KeepSourceData
             ? (await TagCatalogStore.ReadSnapshotAsync(galleryStore, importAccess.TargetKey, targetRecords)).Catalog : null;
         return new(collectionSnapshot, collectionCatalog, tagCatalog, planItems, version);
@@ -375,7 +376,7 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
         var setIds = sets.Select(mediaSet => mediaSet.Id).ToHashSet();
         var records = (await importAccess.GalleryStore.ReadRecordsAsync(importAccess.SourceKey))
             .Where(imageRecord => imageRecord.SetId is { } setId && setIds.Contains(setId)).OrderBy(imageRecord => imageRecord.Id).ToArray();
-        return new(collectionCatalog, collectionDefinition, sets, records, Fingerprint(new { collectionDefinition, sets, records }, CollectionSourceFingerprint.V1));
+        return new(collectionCatalog, collectionDefinition, sets, records, Fingerprint(new CollectionSourceV1(collectionDefinition, sets, records), CollectionSourceFingerprint.V1));
     }
 
     private static Task<CollectionImportReceipt?> ReadTargetReceiptAsync(ImportAccess importAccess) =>
@@ -404,13 +405,13 @@ internal sealed class CollectionImporter(GalleryLifetime galleryLifetime, VaultS
 
     private static CollectionImportPreview PreviewReceipt(CollectionImportReceipt collectionImportReceipt) => new(collectionImportReceipt.CollectionName,
         collectionImportReceipt.Counterparts.Count(collectionImportCounterpart => collectionImportCounterpart.NewPath is not null), collectionImportReceipt.Counterparts.Count(collectionImportCounterpart => collectionImportCounterpart.NewPath is null),
-        DestinationCommitted: true, Fingerprint(collectionImportReceipt));
+        DestinationCommitted: true, Fingerprint(collectionImportReceipt, CollectionImportJson.Default.CollectionImportReceipt));
 
-    private static string Fingerprint<T>(T value, JsonSerializerOptions? jsonSerializerOptions = null)
+    private static string Fingerprint<T>(T value, JsonTypeInfo<T> contract)
     {
         using var sha256 = SHA256.Create();
         using var cryptoStream = new CryptoStream(Stream.Null, sha256, CryptoStreamMode.Write);
-        JsonSerializer.Serialize(cryptoStream, value, jsonSerializerOptions);
+        JsonSerializer.Serialize(cryptoStream, value, contract);
         cryptoStream.FlushFinalBlock();
         return Convert.ToHexString(sha256.Hash!);
     }

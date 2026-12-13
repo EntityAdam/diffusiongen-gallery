@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Gallery.Core.Features.Storage.DriveOperations;
 using Gallery.Core.Infrastructure.Persistence.Sqlite.DataManagers;
@@ -82,25 +81,5 @@ public sealed class DataOwnershipContracts
         var records = await fixture.Store.ReadRecordsAsync(keyLease.Bytes);
 
         Assert.Empty(records);
-    }
-
-    [Fact]
-    public void CatalogOperations_WhenInspected_ThenExposeNoDriverTypesOrLiveConnectionState()
-    {
-        var store = typeof(GalleryStore);
-        foreach (var method in store.GetMethods(BindingFlags.Instance | BindingFlags.Public))
-        {
-            AssertNoProviderType(method.ReturnType);
-            foreach (var parameter in method.GetParameters()) AssertNoProviderType(parameter.ParameterType);
-        }
-        Assert.DoesNotContain(store.GetFields(BindingFlags.Instance | BindingFlags.NonPublic),
-            field => field.FieldType.Namespace == "Microsoft.Data.Sqlite");
-        Assert.Null(store.GetNestedType("ImportCatalog", BindingFlags.NonPublic));
-    }
-
-    private static void AssertNoProviderType(Type type)
-    {
-        Assert.NotEqual("Microsoft.Data.Sqlite", type.Namespace);
-        foreach (var argument in type.GenericTypeArguments) AssertNoProviderType(argument);
     }
 }

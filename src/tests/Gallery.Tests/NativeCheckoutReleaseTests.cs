@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gallery.Core.Features.Vaults.Session;
 using Gallery.Core.Features.Vaults;
 using Gallery.Core.Services;
@@ -87,7 +86,7 @@ public sealed class NativeCheckoutReleaseTests
     {
         await using var fixture = new TestVault();
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        var lifetime = Lifetime(fixture.Scope);
+        var lifetime = fixture.Lifetime;
         Task cleanup;
         using (fixture.Session.AcquireUnlockedSession().Borrow())
         {
@@ -108,13 +107,13 @@ public sealed class NativeCheckoutReleaseTests
     public async Task CheckoutRelease_WhenInitialPublicationIsStillUnderTheGate_ThenObservesThePublishedCheckout()
     {
         using var fixture = new TestVault();
-        var lifetime = Lifetime(fixture.Scope);
+        var lifetime = fixture.Lifetime;
         Task cleanup;
         await lifetime.Gate.WaitAsync();
         try
         {
             Assert.Null(lifetime.Current.VaultCheckout);
-            cleanup = Access(fixture.Scope).ReleaseCheckoutAfterOperationsAsync();
+            cleanup = fixture.Access.ReleaseCheckoutAfterOperationsAsync();
             Assert.False(cleanup.IsCompleted);
             lifetime.EnsureCheckout();
             Assert.Throws<IOException>(() => VaultCheckout.Acquire(fixture.Root));
@@ -133,8 +132,8 @@ public sealed class NativeCheckoutReleaseTests
     {
         using var fixture = new TestVault();
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        var lifetime = Lifetime(fixture.Scope);
-        var access = Access(fixture.Scope);
+        var lifetime = fixture.Lifetime;
+        var access = fixture.Access;
         var expectedCheckout = lifetime.Current.VaultCheckout!;
         var oldDrain = fixture.Session.WhenDrainedAsync();
         var key = fixture.Session.Key;
@@ -166,8 +165,8 @@ public sealed class NativeCheckoutReleaseTests
     {
         using var fixture = new TestVault();
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        var lifetime = Lifetime(fixture.Scope);
-        var access = Access(fixture.Scope);
+        var lifetime = fixture.Lifetime;
+        var access = fixture.Access;
         var previousCheckout = lifetime.Current.VaultCheckout!;
         var destination = fixture.Root + "-replacement";
         try
@@ -196,8 +195,8 @@ public sealed class NativeCheckoutReleaseTests
     {
         using var fixture = new TestVault();
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        var lifetime = Lifetime(fixture.Scope);
-        var access = Access(fixture.Scope);
+        var lifetime = fixture.Lifetime;
+        var access = fixture.Access;
         var oldCheckout = lifetime.Current.VaultCheckout!;
         var destination = fixture.Root + "-replacement";
         Directory.CreateDirectory(destination);
@@ -262,7 +261,8 @@ public sealed class NativeCheckoutReleaseTests
     [Fact]
     public async Task UnlockPublication_WhenPaused_ThenCompetingUnlockWaitsForPublication()
     {
-        using var session = new VaultSession(Timeout.InfiniteTimeSpan);
+        var state = new VaultLeaseState();
+        using var session = new VaultSession(Timeout.InfiniteTimeSpan, state);
         session.Unlock(Enumerable.Repeat((byte)3, 32).ToArray());
         using var publicationPaused = new ManualResetEventSlim();
         using var continuePublication = new ManualResetEventSlim();
@@ -280,10 +280,9 @@ public sealed class NativeCheckoutReleaseTests
         try
         {
             Assert.True(publicationPaused.Wait(TimeSpan.FromSeconds(5)));
-            var syncRoot = GetSyncRoot(session);
             competingUnlock = Task.Run(() =>
             {
-                Assert.False(Monitor.TryEnter(syncRoot));
+                Assert.False(Monitor.TryEnter(state.SyncRoot));
                 competingUnlockAttempted.Set();
                 session.Unlock(Enumerable.Repeat((byte)9, 32).ToArray());
             });
@@ -297,19 +296,6 @@ public sealed class NativeCheckoutReleaseTests
         await competingUnlock!.WaitAsync(TimeSpan.FromSeconds(5));
         using var lease = session.AcquireUnlockedSession().Borrow();
         Assert.Equal(Enumerable.Repeat((byte)9, 32), lease.Bytes);
-    }
-
-    private static GalleryLifetime Lifetime(GalleryScope service) =>
-        (GalleryLifetime)typeof(GalleryScope).GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
-
-    private static VaultAccess Access(GalleryScope service) =>
-        (VaultAccess)typeof(GalleryScope).GetField("vaultAccess", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
-
-    private static object GetSyncRoot(VaultSession session)
-    {
-        var state = typeof(VaultSession).GetField("vaultLeaseState", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(session)!;
-        return state.GetType().GetField("SyncRoot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(state)!;
     }
 
     private static async Task<VaultCheckout> WaitForCheckoutReleaseAsync(string root)

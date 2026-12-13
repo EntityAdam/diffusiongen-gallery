@@ -18,10 +18,6 @@ public sealed class M0001_Catalog : IScript
                 throw new InvalidOperationException("Unsupported Turso catalog version.");
             return "";
         }
-        using var stream = typeof(M0001_Catalog).Assembly.GetManifestResourceStream(
-            "Gallery.Migrations.Turso.Schema.M0001_Catalog.sql")
-            ?? throw new InvalidOperationException("The Turso baseline schema resource is missing.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        return MigrationSql.M0001_Catalog;
     }
 }

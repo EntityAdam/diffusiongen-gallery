@@ -22,8 +22,8 @@ internal static class AsserterExceptionContract
         {
             if (!context.TryGetValue(key, out var value))
                 discrepancies.Add($"Context '{key}': Expected: {expectedValue}; Actual: <missing>.");
-            else if (!JsonElement.DeepEquals(expectedValue, JsonSerializer.SerializeToElement(value)))
-                discrepancies.Add($"Context '{key}': Expected: {expectedValue}; Actual: {JsonSerializer.Serialize(value)}.");
+            else if (!JsonElement.DeepEquals(expectedValue, AssertionJson.Element(value)))
+                discrepancies.Add($"Context '{key}': Expected: {expectedValue}; Actual: {AssertionJson.Text(value)}.");
         }
 
         var runtimeKeys = new[] { "ApplicationName", "ExceptionType", "Reason", "Severity", "HttpStatusCode", "Message" }
@@ -79,7 +79,7 @@ internal static class AsserterExceptionContract
         try
         {
             using var document = JsonDocument.Parse(actual.Json);
-            var expectedJson = JsonSerializer.SerializeToElement(expected.Context);
+            var expectedJson = JsonSerializer.SerializeToElement(expected.Context, AssertionJson.Default.Context);
             if (!JsonElement.DeepEquals(expectedJson, document.RootElement))
                 discrepancies.Add($"Diagnostic JSON context: Expected: {expectedJson}; Actual: {document.RootElement}.");
         }

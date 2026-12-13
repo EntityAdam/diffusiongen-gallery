@@ -7,8 +7,30 @@
   <ItemGroup>
     <PackageReference Include="dbup-sqlite" Version="6.0.4" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
-    <EmbeddedResource Include="Scripts\*.sql" />
-    <EmbeddedResource Include="Turso\Schema\*.sql" />
-    <EmbeddedResource Include="Turso\Scripts\*.sql" />
+    <MigrationSql Include="Scripts/*.sql;Turso/Schema/*.sql" />
   </ItemGroup>
+
+  <!-- Compile the SQL into the assembly without runtime resource lookup or loose deployment files. -->
+  <Target Name="GenerateMigrationSql" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <MigrationSql Update="@(MigrationSql)">
+        <OutputFile>$(IntermediateOutputPath)%(Filename).sql.g.cs</OutputFile>
+        <Source>
+namespace Gallery.Migrations;
+internal static partial class MigrationSql
+{
+    internal const string %(Filename) = """
+$([System.IO.File]::ReadAllText('%(FullPath)'))
+""";
+}
+        </Source>
+      </MigrationSql>
+    </ItemGroup>
+    <WriteLinesToFile File="%(MigrationSql.OutputFile)" Lines="$([MSBuild]::Escape(`%(MigrationSql.Source)`))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="@(MigrationSql->'%(OutputFile)')" />
+      <FileWrites Include="@(MigrationSql->'%(OutputFile)')" />
+    </ItemGroup>
+  </Target>
 </Project>

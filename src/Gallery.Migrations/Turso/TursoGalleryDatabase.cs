@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using DbUp;
 using DbUp.Sqlite.Helpers;
+using Gallery.Migrations.Turso.Scripts;
 
 namespace Gallery.Migrations.Turso;
 
@@ -18,9 +19,10 @@ public static class TursoGalleryDatabase
         var shared = new SharedConnection(connection);
         var builder = DeployChanges.To.SqliteDatabase(shared)
             .JournalTo((connections, log) => new TursoTableJournal(connections, log))
-            .WithScriptsAndCodeEmbeddedInAssembly(typeof(TursoGalleryDatabase).Assembly,
-                name => name.StartsWith(ScriptPrefix, StringComparison.Ordinal),
-                name => name.StartsWith(ScriptPrefix, StringComparison.Ordinal));
+            .WithScript(ScriptPrefix + "M0001_Catalog.cs", new M0001_Catalog())
+            .WithScript(ScriptPrefix + "M0002_CollectionPlacement.cs", new M0002_CollectionPlacement())
+            .WithScript(ScriptPrefix + "M0003_VisionAnalysis.cs", new M0003_VisionAnalysis())
+            .WithScript(ScriptPrefix + "M0004_OriginalDeletion.cs", new M0004_OriginalDeletion());
         builder.Configure(configuration => configuration.ConnectionManager = new TursoConnectionManager(shared));
         var result = builder.WithTransaction().Build().PerformUpgrade();
         if (!result.Successful) ExceptionDispatchInfo.Capture(result.Error).Throw();

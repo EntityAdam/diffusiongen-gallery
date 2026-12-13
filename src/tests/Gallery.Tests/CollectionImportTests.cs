@@ -261,9 +261,10 @@ public sealed class CollectionImportTests
             }
         };
 
-        var input = new { collection, sets, records };
-        var current = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input, CollectionSourceFingerprint.V1)));
-        Assert.Equal("D1982CB8C3792DE327D3F3BAF0673E52B8858894ADFF0D5B6987D21D6E36A94E", current);
+        var input = new CollectionSourceV1(collection, sets, records);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(input, CollectionSourceFingerprint.V1);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "CollectionSourceV1.json")), bytes);
+        Assert.Equal("0279423E54D32CF1BC9A5F16B1333A94D1F25EC39BACA013823F02F6DD274A48", Convert.ToHexString(SHA256.HashData(bytes)));
     }
 
     private static async Task<(CollectionDefinition Collection, ImageRecord Image)> PrepareOneAsync(ImportFixture fixture)

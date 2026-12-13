@@ -6,14 +6,14 @@ namespace Gallery.Tests;
 
 internal sealed record ExpectedImageRecord(JsonElement Value)
 {
-    public static ExpectedImageRecord CreateFrom(ImageRecord record) => new(JsonSerializer.SerializeToElement(record));
+    public static ExpectedImageRecord CreateFrom(ImageRecord record) => new(JsonSerializer.SerializeToElement(record, AssertionJson.Default.ImageRecord));
 }
 
 internal static class AsserterImageRecord
 {
     public static void AssertValuesMatch(ExpectedImageRecord expected, ImageRecord actual)
     {
-        var actualValue = JsonSerializer.SerializeToElement(actual);
+        var actualValue = JsonSerializer.SerializeToElement(actual, AssertionJson.Default.ImageRecord);
         var discrepancies = new List<string>();
         foreach (var property in expected.Value.EnumerateObject())
         {

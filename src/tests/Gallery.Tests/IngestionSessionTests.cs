@@ -14,21 +14,28 @@ public sealed class IngestionSessionTests
     public void IngestionDefaults_WhenSessionIsCreated_ThenUsesTheSafeHddSettings()
     {
         // Arrange
-        var expectedScenario = ExpectedScenario.CreateFrom("Ingestion starts recursively with safe HDD settings and no source deletion.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Ingestion starts recursively with safe HDD settings and no source deletion.", new Dictionary<string, object?>
         {
-            Recursive = true, DeleteSources = false, RecordTimings = false, Profile = "hdd",
-            Workers = IngestionOptions.Hdd.Workers, BatchSize = IngestionOptions.Hdd.CatalogBatchSize
+            ["Recursive"] = true,
+            ["DeleteSources"] = false,
+            ["RecordTimings"] = false,
+            ["Profile"] = "hdd",
+            ["Workers"] = IngestionOptions.Hdd.Workers,
+            ["BatchSize"] = IngestionOptions.Hdd.CatalogBatchSize
         });
 
         // Act
         var session = new IngestionSession();
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            Recursive = session.Recursive, DeleteSources = session.DeleteSources,
-            RecordTimings = session.RecordTimings, Profile = session.Profile,
-            Workers = session.Workers, BatchSize = session.BatchSize
+            ["Recursive"] = session.Recursive,
+            ["DeleteSources"] = session.DeleteSources,
+            ["RecordTimings"] = session.RecordTimings,
+            ["Profile"] = session.Profile,
+            ["Workers"] = session.Workers,
+            ["BatchSize"] = session.BatchSize
         });
     }
 
@@ -47,9 +54,11 @@ public sealed class IngestionSessionTests
             "hdd" => IngestionOptions.Hdd,
             _ => new IngestionOptions { Workers = 7, CatalogBatchSize = 21 }
         };
-        var expectedScenario = ExpectedScenario.CreateFrom("Selecting an ingestion profile copies its worker and batch settings.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Selecting an ingestion profile copies its worker and batch settings.", new Dictionary<string, object?>
         {
-            Profile = expectedProfile, ingestionOptions.Workers, BatchSize = ingestionOptions.CatalogBatchSize
+            ["Profile"] = expectedProfile,
+            ["Workers"] = ingestionOptions.Workers,
+            ["BatchSize"] = ingestionOptions.CatalogBatchSize
         });
         var profileOverride = expectedProfile == "ssd" ? expectedProfile : null;
 
@@ -57,10 +66,11 @@ public sealed class IngestionSessionTests
         session.ApplyProfile(ingestionOptions, profileOverride);
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            Profile = session.Profile,
-            Workers = session.Workers, BatchSize = session.BatchSize
+            ["Profile"] = session.Profile,
+            ["Workers"] = session.Workers,
+            ["BatchSize"] = session.BatchSize
         });
     }
 
@@ -106,10 +116,10 @@ public sealed class IngestionSessionTests
         var ingestionSpaceEstimate = IngestionSourceScanner.CalculateIngestionSpace(1, 100, long.MaxValue, long.MaxValue, true);
         session.Space = ingestionSpaceEstimate;
         session.DeleteSources = initiallyDeletesSources;
-        var expectedScenario = ExpectedScenario.CreateFrom("Source deletion subtracts selected source bytes from the estimated storage change.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Source deletion subtracts selected source bytes from the estimated storage change.", new Dictionary<string, object?>
         {
-            DeletesSources = !initiallyDeletesSources,
-            ChangeBytes = initiallyDeletesSources
+            ["DeletesSources"] = !initiallyDeletesSources,
+            ["ChangeBytes"] = initiallyDeletesSources
                 ? ingestionSpaceEstimate.EstimatedBytes
                 : ingestionSpaceEstimate.EstimatedBytes - ingestionSpaceEstimate.SelectedSourceBytes
         });
@@ -118,10 +128,10 @@ public sealed class IngestionSessionTests
         session.DeleteSources = !session.DeleteSources;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            DeletesSources = session.DeleteSources,
-            ChangeBytes = session.EstimatedChangeBytes
+            ["DeletesSources"] = session.DeleteSources,
+            ["ChangeBytes"] = session.EstimatedChangeBytes
         });
     }
 
@@ -134,21 +144,24 @@ public sealed class IngestionSessionTests
             Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), FolderSearchScope.Descendants,
             Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), []);
         session.Space = IngestionSourceScanner.CalculateIngestionSpace(1, 100, long.MaxValue, long.MaxValue, true);
-        var expectedScenario = ExpectedScenario.CreateFrom("Changing recursion invalidates the scan and estimate and disables ingestion.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Changing recursion invalidates the scan and estimate and disables ingestion.", new Dictionary<string, object?>
         {
-            Recursive = false, HasScan = false, HasSpaceEstimate = false, CanIngest = false
+            ["Recursive"] = false,
+            ["HasScan"] = false,
+            ["HasSpaceEstimate"] = false,
+            ["CanIngest"] = false
         });
 
         // Act
         session.ToggleRecursion();
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            Recursive = session.Recursive,
-            HasScan = session.Scan is not null,
-            HasSpaceEstimate = session.Space is not null,
-            CanIngest = session.CanIngest(false)
+            ["Recursive"] = session.Recursive,
+            ["HasScan"] = session.Scan is not null,
+            ["HasSpaceEstimate"] = session.Space is not null,
+            ["CanIngest"] = session.CanIngest(false)
         });
     }
 }

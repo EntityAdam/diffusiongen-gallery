@@ -602,11 +602,11 @@ public sealed class GalleryIngestionTests
         await fixture.InitializeAsync();
         var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(MakePng()), "image.png", "folder");
         var wrong = record with { ContentSha256 = new string('0', 64) };
-        var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(wrong);
+        var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(wrong, FixtureJson.Default.ImageRecord);
         await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(payload, fixture.Session.Key, $"record:{record.Id}"));
         // Act
         var wrongHashError = await Assert.ThrowsAsync<CryptographicException>(() => fixture.Scope.Ingestion.VerifyImportedAsync(record.Id));
-        payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(record);
+        payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(record, FixtureJson.Default.ImageRecord);
         await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(payload, fixture.Session.Key, $"record:{record.Id}"));
         var encrypted = await File.ReadAllBytesAsync(record.StoredPath);
         encrypted[^1] ^= 1;

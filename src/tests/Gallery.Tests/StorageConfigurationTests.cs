@@ -140,8 +140,8 @@ public sealed class StorageConfigurationTests
                 Relationships = [new("entity-1", "wearing", "entity-2")]
             }
         };
-        var independentlyDeserialized = JsonSerializer.Deserialize<ImageRecord>(
-            JsonSerializer.Serialize(source))!;
+        var independentlyDeserialized = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(source, FixtureJson.Default.ImageRecord), FixtureJson.Default.ImageRecord)!;
 
         Assert.True(VaultLocationCoordinator.CatalogRecordsMatch([independentlyDeserialized], [source]));
         Assert.False(VaultLocationCoordinator.CatalogRecordsMatch(

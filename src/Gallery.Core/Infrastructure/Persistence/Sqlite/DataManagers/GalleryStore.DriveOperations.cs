@@ -155,7 +155,7 @@ internal sealed partial class GalleryStore
         return await ReadQueueCountsAsync(sqliteCommand);
     }
 
-    private static async Task<DriveQueueCounts> ReadQueueCountsAsync(DbCommand dbCommand)
+    internal static async Task<DriveQueueCounts> ReadQueueCountsAsync(DbCommand dbCommand)
     {
         await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
         if (!await dbDataReader.ReadAsync())

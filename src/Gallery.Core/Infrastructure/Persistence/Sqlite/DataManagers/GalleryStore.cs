@@ -242,7 +242,7 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
         try
         {
             started = Stopwatch.GetTimestamp();
-            var imageRecord = JsonSerializer.Deserialize<ImageRecord>(plain)
+            var imageRecord = JsonSerializer.Deserialize(plain, StorageJson.Default.ImageRecord)
                 ?? throw new InvalidOperationException(InvalidMediaRecordMessage);
             deserializeMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             return RequireRecordIdentity(imageRecord, id);
@@ -577,13 +577,13 @@ internal sealed partial class GalleryStore(string databasePath) : IGalleryStore
     {
         VaultEnvelopeValidator.Validate(encryptedPayload, $"stored value '{purpose}'");
         var plain = VaultCrypto.Decrypt(encryptedPayload, key, purpose);
-        try { return JsonSerializer.Deserialize<T>(plain); }
+        try { return JsonSerializer.Deserialize(plain, StorageJson.Contract<T>()); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
     private static byte[] EncodeSetting<T>(T value, string purpose, byte[] key)
     {
-        var plain = JsonSerializer.SerializeToUtf8Bytes(value);
+        var plain = JsonSerializer.SerializeToUtf8Bytes(value, StorageJson.Contract<T>());
         try { return VaultCrypto.Encrypt(plain, key, purpose); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }

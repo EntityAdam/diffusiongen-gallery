@@ -17,8 +17,8 @@ public sealed class DomainMappingTests
             {"Groups":[{"KeepId":"first","Ids":["first","second"],"MaxDistance":0,"Exact":true,"ReclaimableBytes":42}],
              "ScannedCount":2,"ScannedAt":"2026-01-01T00:00:00+00:00"}
             """;
-        var image = JsonSerializer.Deserialize<ImageRecord>(legacyRecord)!;
-        var scan = JsonSerializer.Deserialize<DuplicateScan>(legacyScan)!;
+        var image = JsonSerializer.Deserialize(legacyRecord, FixtureJson.Default.ImageRecord)!;
+        var scan = JsonSerializer.Deserialize(legacyScan, FixtureJson.Default.DuplicateScan)!;
 
         Assert.Equal("legacy", image.Id);
         Assert.Equal("image/png", image.ContentType);
@@ -27,10 +27,10 @@ public sealed class DomainMappingTests
         Assert.True(scan.DuplicateGroups.Length == 1,
             $"Cached scan group count: Expected: 1; Actual: {scan.DuplicateGroups.Length}.");
         Assert.Equal(["first", "second"], scan.DuplicateGroups[0].ImageIds.ToArray());
-        var serializedGroup = JsonSerializer.SerializeToElement(scan.DuplicateGroups[0]);
+        var serializedGroup = JsonSerializer.SerializeToElement(scan.DuplicateGroups[0], FixtureJson.Default.DuplicateGroup);
         Assert.True(serializedGroup.TryGetProperty("Ids", out _));
         Assert.False(serializedGroup.TryGetProperty("ImageIds", out _));
-        var serializedImage = JsonSerializer.SerializeToElement(image);
+        var serializedImage = JsonSerializer.SerializeToElement(image, FixtureJson.Default.ImageRecord);
         Assert.False(serializedImage.TryGetProperty("Prompt", out _));
         Assert.False(serializedImage.TryGetProperty("IsVideo", out _));
     }
@@ -38,12 +38,16 @@ public sealed class DomainMappingTests
     [Fact]
     public void RecordEditor_UsesCanonicalContractsForEditingAndReview()
     {
-        var recordEditor = typeof(IGalleryRecordEditor);
-        var applyEdit = recordEditor.GetMethod(nameof(IGalleryRecordEditor.ApplyEdit))!;
-        var captureReview = recordEditor.GetMethod(nameof(IGalleryRecordEditor.CaptureReviewState), [typeof(ImageRecord)])!;
+        using var vault = new TestVault();
+        IGalleryRecordEditor editor = vault.Scope.Records;
+        Func<ImageRecord, Func<ImageRecordEdit, ImageRecordEdit>, ImageRecord> applyEdit = editor.ApplyEdit;
+        Func<ImageRecord, ReviewState> captureReview = editor.CaptureReviewState;
 
-        Assert.Equal(typeof(ImageRecord), applyEdit.ReturnType);
-        Assert.Equal(typeof(Func<ImageRecordEdit, ImageRecordEdit>), applyEdit.GetParameters()[1].ParameterType);
-        Assert.Equal(typeof(ReviewState), captureReview.ReturnType);
+        var image = new ImageRecord { Id = "original" };
+        var edited = applyEdit(image, edit => edit with { IsReviewed = true, Rating = 4 });
+
+        Assert.Equal(image.Id, edited.Id);
+        Assert.Equal(new ReviewState(true, false, false, 4), captureReview(edited));
+        Assert.False(image.IsReviewed);
     }
 }

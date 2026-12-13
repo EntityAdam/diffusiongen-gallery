@@ -102,13 +102,13 @@ public sealed class CatalogAdapterTests
         await using var operation = await fixture.Store.OpenOperationAsync(fixture.Key);
         using var thumbnail = new ImageThumbnail([1, 2, 3]);
         await fixture.Store.InsertAsync(Record(), thumbnail, fixture.Key);
-        await fixture.Store.SaveSettingsAsync(new { Text = "private snapshot settings sentinel" }, "included", "included", fixture.Key);
+        await fixture.Store.SaveSettingsAsync(new Dictionary<string, string> { ["Text"] = "private snapshot settings sentinel" }, "included", "included", fixture.Key);
         var snapshot = Path.Combine(fixture.Root, "snapshot.db");
         await fixture.Store.CreateSnapshotAsync(snapshot, fixture.Key);
         var original = Path.Combine(fixture.Root, "gallery.db");
         var expected = await fixture.Store.ComputeSnapshotFingerprintAsync(original, "backup", fixture.Key);
         Assert.Equal(expected, await fixture.Store.ComputeSnapshotFingerprintAsync(snapshot, "backup", fixture.Key));
-        await fixture.Store.SaveSettingsAsync(new { Text = "changed backup state" }, "backup", "backup", fixture.Key);
+        await fixture.Store.SaveSettingsAsync(new Dictionary<string, string> { ["Text"] = "changed backup state" }, "backup", "backup", fixture.Key);
         Assert.Equal(expected, await fixture.Store.ComputeSnapshotFingerprintAsync(original, "backup", fixture.Key));
         await operation.DisposeAsync();
         foreach (var file in Directory.EnumerateFiles(fixture.Root))

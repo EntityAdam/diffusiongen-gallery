@@ -29,7 +29,7 @@ public sealed class RemediationCComfyMetadataTests
         // Assert
         Assert.Null(generationInfo.Cfg);
         Assert.Equal(20, generationInfo.Steps);
-        Assert.Contains("\"Cfg\":null", JsonSerializer.Serialize(generationInfo));
+        Assert.Contains("\"Cfg\":null", JsonSerializer.Serialize(generationInfo, FixtureJson.Default.GenerationInfo));
     }
 
     [Fact]
@@ -100,5 +100,5 @@ public sealed class RemediationCComfyMetadataTests
     }
 
     private static string CreatePngMetadata(params (string Keyword, string Value)[] entries) =>
-        JsonSerializer.Serialize(new { png = entries.Select(entry => new { entry.Keyword, entry.Value }) });
+        JsonSerializer.Serialize(new PngFixture(entries.Select(entry => new PngChunk(entry.Keyword, entry.Value))), FixtureJson.Default.PngFixture);
 }

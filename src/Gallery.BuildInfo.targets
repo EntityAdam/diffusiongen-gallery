@@ -1,0 +1,23 @@
+<Project>
+  <!-- Use the same final version (including the revision) as the SDK's assembly attributes. -->
+  <Target Name="GenerateGalleryBuildInfo" BeforeTargets="CoreCompile" DependsOnTargets="GetAssemblyAttributes">
+    <PropertyGroup>
+      <_BuildInfoFile>$(IntermediateOutputPath)GalleryBuildInfo.g.cs</_BuildInfoFile>
+      <_BuildInfoSource>
+namespace $(RootNamespace)
+{
+    internal static class GalleryBuildInfo
+    {
+        internal const string InformationalVersion = "$(InformationalVersion)"%3B
+        internal const string FileName = "$(TargetFileName)"%3B
+    }
+}
+      </_BuildInfoSource>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_BuildInfoFile)" Lines="$(_BuildInfoSource)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_BuildInfoFile)" />
+      <FileWrites Include="$(_BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

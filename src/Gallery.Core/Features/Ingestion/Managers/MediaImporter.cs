@@ -446,7 +446,7 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
     {
         var eventRecord = JsonSerializer.Serialize(new TimingObserverFailureEvent(
             DateTimeOffset.UtcNow,
-            exception.GetType().FullName ?? exception.GetType().Name));
+            exception.GetType().FullName ?? exception.GetType().Name), IngestionJson.Default.TimingObserverFailureEvent);
         var destination = Path.Combine(catalogRoot, TimingObserverFailureFileName);
         try
         {
@@ -462,5 +462,5 @@ internal sealed class MediaImporter(IGalleryStore galleryStore, SemaphoreSlim ca
         }
     }
 
-    private sealed record TimingObserverFailureEvent(DateTimeOffset TimestampUtc, string ExceptionType);
+    internal sealed record TimingObserverFailureEvent(DateTimeOffset TimestampUtc, string ExceptionType);
 }

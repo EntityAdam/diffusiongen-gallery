@@ -33,7 +33,7 @@ internal static partial class ComfyMetadata
         try { return JsonNode.Parse(metadataJson) as JsonObject; }
         catch (JsonException jsonException)
         {
-            string excerpt = JsonSerializer.Serialize(metadataJson[..Math.Min(metadataJson.Length, 80)]);
+            string excerpt = JsonSerializer.Serialize(metadataJson[..Math.Min(metadataJson.Length, 80)], IngestionJson.Default.String);
             throw new StoredMetadataFormatException($"Stored generation metadata is not valid JSON. Input excerpt: {excerpt}.",
                 LogEventGallery.ParseMetadata,
                 new ContextualData().Add("Metadata.InputExcerpt", excerpt), jsonException);

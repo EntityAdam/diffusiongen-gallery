@@ -9,7 +9,7 @@ namespace Gallery.Stress;
 
 public static class OpenOnceCommand
 {
-    public static async Task<object> RunAsync(StressOptions options, CancellationToken token)
+    public static async Task<JsonElement> RunAsync(StressOptions options, CancellationToken token)
     {
         var vault = Safety.CanonicalPath(options.Required("vault"));
         Safety.ValidateOutputPath(options.Workspace);
@@ -95,24 +95,47 @@ public static class OpenOnceCommand
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(marker, token));
             simulated = json.RootElement.TryGetProperty("simulated", out var value) && value.GetBoolean();
         }
-        var result = new
-        {
-            env = results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), MediaDrive = ResultWriter.DescribeDrive(mediaDirectory), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") }, label = options.Get("label", "unlabelled"), run = options.Int("run", 1), pid = Environment.ProcessId,
-            cache = options.Get("cache", "warm"), cachePurge = options.Get("cache-purge", "none"), simulated,
-            records = initial.TotalRecords, loadedRecords = records.Count, firstPageCacheHit = initial.WasServedFromCache, catalogCompleteAtOpen = initial.IsComplete, catalogBytes = FileSize(Path.Combine(vault, "gallery.db")), walBytes = FileSize(Path.Combine(vault, "gallery.db-wal")),
-            recordBytes = listener.Tags.GetValueOrDefault("gallery.first_page.record_bytes") ?? listener.Tags.GetValueOrDefault("gallery.load.record_bytes"), steps, milestones, pageSize,
-            measurementTarget = "passphrase_to_gallery_ready",
-            telemetry = listener.Tags, metrics = listener.Metrics(),
-            io = new { readBytes = ioEnd.ReadBytes - ioStart.ReadBytes, readOps = ioEnd.ReadOps - ioStart.ReadOps },
-            gc = new { allocatedBytes = GC.GetTotalAllocatedBytes(true) - allocatedStart, gen0 = GC.CollectionCount(0) - gcStart[0], gen1 = GC.CollectionCount(1) - gcStart[1], gen2 = GC.CollectionCount(2) - gcStart[2],
-                pauseMs, managedBytesAtEnd = GC.GetTotalMemory(false), heapSizeAfterLastGcBytes = memory.HeapSizeBytes,
-                fragmentedBytesAfterLastGc = memory.FragmentedBytes, committedBytesAfterLastGc = memory.TotalCommittedBytes },
-            peakWorkingSetBytes = ProcessMeasurements.PeakWorkingSetBytes(), peakPrivateBytes = OperatingSystem.IsWindows() ? (long?)process.PeakPagedMemorySize64 : null,
-            thumbnailOrder = "newest", uiRenderingIncluded = false
-        };
+        var result = new OpenRow(
+            Env: results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), MediaDrive = ResultWriter.DescribeDrive(mediaDirectory), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") },
+            Label: options.Get("label", "unlabelled"),
+            Run: options.Int("run", 1),
+            Pid: Environment.ProcessId,
+            Cache: options.Get("cache", "warm"),
+            CachePurge: options.Get("cache-purge", "none"),
+            Simulated: simulated,
+            Records: initial.TotalRecords,
+            LoadedRecords: records.Count,
+            FirstPageCacheHit: initial.WasServedFromCache,
+            CatalogCompleteAtOpen: initial.IsComplete,
+            CatalogBytes: FileSize(Path.Combine(vault, "gallery.db")),
+            WalBytes: FileSize(Path.Combine(vault, "gallery.db-wal")),
+            RecordBytes: (listener.Tags.GetValueOrDefault("gallery.first_page.record_bytes") ?? listener.Tags.GetValueOrDefault("gallery.load.record_bytes")) as long?,
+            Steps: steps,
+            Milestones: milestones,
+            PageSize: pageSize,
+            MeasurementTarget: "passphrase_to_gallery_ready",
+            Telemetry: listener.Tags,
+            Metrics: listener.Metrics(),
+            Io: new IoSample(
+                ReadBytes: ioEnd.ReadBytes - ioStart.ReadBytes,
+                ReadOps: ioEnd.ReadOps - ioStart.ReadOps),
+            Gc: new GcSample(
+                AllocatedBytes: GC.GetTotalAllocatedBytes(true) - allocatedStart,
+                Gen0: GC.CollectionCount(0) - gcStart[0],
+                Gen1: GC.CollectionCount(1) - gcStart[1],
+                Gen2: GC.CollectionCount(2) - gcStart[2],
+                PauseMs: pauseMs,
+                ManagedBytesAtEnd: GC.GetTotalMemory(false),
+                HeapSizeAfterLastGcBytes: memory.HeapSizeBytes,
+                FragmentedBytesAfterLastGc: memory.FragmentedBytes,
+                CommittedBytesAfterLastGc: memory.TotalCommittedBytes),
+            PeakWorkingSetBytes: ProcessMeasurements.PeakWorkingSetBytes(),
+            PeakPrivateBytes: OperatingSystem.IsWindows() ? (long?)process.PeakPagedMemorySize64 : null,
+            ThumbnailOrder: "newest",
+            UiRenderingIncluded: false);
         GC.KeepAlive(byId);
         await service.Vault.CloseVaultAsync();
-        return result;
+        return JsonSerializer.SerializeToElement(result, ReportJson.Default.OpenRow);
 
         async Task Step(string name, Func<Task> action)
         {

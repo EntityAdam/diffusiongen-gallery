@@ -19,6 +19,10 @@ internal sealed record VaultHeader(
     string Name = VaultStore.DefaultGalleryName,
     string? CatalogFormat = null);
 
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata, Converters = [typeof(JsonConverterImmutableByteArray)])]
+[JsonSerializable(typeof(VaultHeader))]
+internal partial class VaultHeaderJson : JsonSerializerContext;
+
 internal sealed class VaultStore
 {
     internal const string HeaderFileName = "vault.json";
@@ -31,7 +35,6 @@ internal sealed class VaultStore
     private const string VaultCheckPurpose = "vault-check";
     private const string VaultCheckPlaintext = "gallery-vault";
     private const string EmptyHeaderMessage = "Gallery header is empty.";
-    private static readonly JsonSerializerOptions jsonSerializerOptions = CreateVaultJsonOptions();
 
     private readonly SemaphoreSlim semaphoreSlim = new(1);
     public string Root { get; }
@@ -41,13 +44,13 @@ internal sealed class VaultStore
 
     internal static CatalogBackend ReadCatalogBackend(string headerJson)
     {
-        var vaultHeader = JsonSerializer.Deserialize<VaultHeader>(headerJson, jsonSerializerOptions)
+        var vaultHeader = JsonSerializer.Deserialize(headerJson, VaultHeaderJson.Default.VaultHeader)
             ?? throw new InvalidOperationException(EmptyHeaderMessage);
         ValidateHeader(vaultHeader);
         return vaultHeader.CatalogFormat == "turso-v1" ? CatalogBackend.Turso : CatalogBackend.Sqlite;
     }
     public string Name => Exists
-        ? JsonSerializer.Deserialize<VaultHeader>(File.ReadAllText(HeaderPath), jsonSerializerOptions)?.Name
+        ? JsonSerializer.Deserialize(File.ReadAllText(HeaderPath), VaultHeaderJson.Default.VaultHeader)?.Name
             ?? throw new InvalidOperationException(EmptyHeaderMessage)
         : "";
 
@@ -230,7 +233,7 @@ internal sealed class VaultStore
 
     private async Task<VaultHeader> LoadHeaderAsync()
     {
-        var vaultHeader = JsonSerializer.Deserialize<VaultHeader>(await File.ReadAllTextAsync(HeaderPath), jsonSerializerOptions);
+        var vaultHeader = JsonSerializer.Deserialize(await File.ReadAllTextAsync(HeaderPath), VaultHeaderJson.Default.VaultHeader);
         if (vaultHeader is null)
             throw new InvalidOperationException(EmptyHeaderMessage);
         return vaultHeader;
@@ -299,19 +302,11 @@ internal sealed class VaultStore
         HeaderPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
     private static Task WriteTemporaryHeaderAsync(string temporaryHeaderPath, VaultHeader vaultHeader) =>
-        File.WriteAllTextAsync(temporaryHeaderPath, JsonSerializer.Serialize(vaultHeader, jsonSerializerOptions));
+        File.WriteAllTextAsync(temporaryHeaderPath, JsonSerializer.Serialize(vaultHeader, VaultHeaderJson.Default.VaultHeader));
 
     private static void MoveNewHeaderIntoPlace(string temporaryHeaderPath, string headerPath) =>
         File.Move(temporaryHeaderPath, headerPath);
 
     private static void ReplaceExistingHeader(string temporaryHeaderPath, string headerPath) =>
         File.Move(temporaryHeaderPath, headerPath, overwrite: true);
-
-    private static JsonSerializerOptions CreateVaultJsonOptions()
-    {
-        var jsonSerializerOptions = new JsonSerializerOptions();
-        jsonSerializerOptions.Converters.Add(new JsonConverterImmutableByteArray());
-        return jsonSerializerOptions;
-    }
-
 }

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Text.Json;
 using Gallery.Stress.Cli;
 using Gallery.Stress.Core;
@@ -66,21 +65,27 @@ public static class MeasureOpenCommand
                 simulated = document.RootElement.TryGetProperty("simulated", out var flag) && flag.GetBoolean();
             }
             var catalog = Path.Combine(vault, "gallery.db");
-            await results.AppendAsync("open-failures", new
-            {
-                env = results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") },
-                label = options.Get("label", "unlabelled"), cache = mode, cachePurge = purge, run, warmup,
-                failed = true, simulated, records, catalogBytes = File.Exists(catalog) ? new FileInfo(catalog).Length : 0,
-                measurementTarget = "passphrase_to_gallery_ready",
-                errorType = exception.GetType().Name, exitCode = exception.Data["childExitCode"]
-            }, token);
+            await results.AppendAsync("open-failures", JsonSerializer.SerializeToElement(new OpenFailureRow(
+                Env: results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") },
+                Label: options.Get("label", "unlabelled"),
+                Cache: mode,
+                CachePurge: purge,
+                Run: run,
+                Warmup: warmup,
+                Failed: true,
+                Simulated: simulated,
+                Records: records,
+                CatalogBytes: File.Exists(catalog) ? new FileInfo(catalog).Length : 0,
+                MeasurementTarget: "passphrase_to_gallery_ready",
+                ErrorType: exception.GetType().Name,
+                ExitCode: exception.Data["childExitCode"] as int?), ReportJson.Default.OpenFailureRow), token);
         }
     }
 
     public static ProcessStartInfo ChildStart(string command)
     {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, GalleryBuildInfo.FileName));
         start.ArgumentList.Add(command);
         return start;
     }

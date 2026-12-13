@@ -60,11 +60,10 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
     }
 
     private static string SerializeImageMetadata(Image image) =>
-        JsonSerializer.Serialize(new
-        {
-            png = image.Metadata.GetPngMetadata().TextData.Select(chunk => new { chunk.Keyword, chunk.Value }),
-            exif = image.Metadata.ExifProfile?.Values.Select(value => $"{value.Tag}: {value.GetValue()}")
-        });
+        JsonSerializer.Serialize(new ImageMetadataPayload(
+            image.Metadata.GetPngMetadata().TextData.Select(chunk => new MetadataText(chunk.Keyword, chunk.Value)),
+            image.Metadata.ExifProfile?.Values.Select(value => $"{value.Tag}: {value.GetValue()}")),
+            IngestionJson.Default.ImageMetadataPayload);
 
     private static ImageRecord CreateImageRecord(
         Image image, long originalByteCount, string name, string sourceFolder, string sourcePath,
@@ -235,10 +234,8 @@ internal sealed class ImportMediaPreparer(VideoTools? videoTools)
     private static ImageRecord CreateVideoRecord(VideoTools.ProbeResult probeResult, int contentLength,
         string name, string sourceFolder, string sourcePath, string sourceHash, string mediaRoot)
     {
-        var metadata = JsonSerializer.Serialize(new
-        {
-            video = probeResult.Tags.Select(tag => new { Keyword = tag.Key, Value = tag.Value })
-        });
+        var metadata = JsonSerializer.Serialize(new VideoMetadataPayload(
+            probeResult.Tags.Select(tag => new MetadataText(tag.Key, tag.Value))), IngestionJson.Default.VideoMetadataPayload);
         var imageRecord = new ImageRecord
         {
             Name = Path.GetFileNameWithoutExtension(name),

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -14,6 +15,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <Using Include="Xunit" />
+    <None Update="Fixtures/CollectionSourceV1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/TursoCatalogV1.sql" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../Gallery.Core/Gallery.Core.csproj" />
     <ProjectReference Include="../../perf/Gallery.Stress.Core/Gallery.Stress.Core.csproj" />
     <ProjectReference Include="../../perf/Gallery.Stress/Gallery.Stress.csproj" />

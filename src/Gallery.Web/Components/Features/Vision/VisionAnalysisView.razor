@@ -39,7 +39,7 @@
         {
             if (Analysis is null) return "";
             using var json = JsonDocument.Parse(Analysis.Json);
-            return json.RootElement.TryGetProperty("visual", out var visual) ? JsonSerializer.Serialize(visual, new JsonSerializerOptions { WriteIndented = true }) : "";
+            return json.RootElement.TryGetProperty("visual", out var visual) ? JsonSerializer.Serialize(visual, VisionDisplayJson.Default.JsonElement) : "";
         }
     }
 }

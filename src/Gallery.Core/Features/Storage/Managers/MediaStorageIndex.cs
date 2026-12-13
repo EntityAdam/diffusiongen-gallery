@@ -14,7 +14,7 @@ internal sealed class MediaStorageIndex(
     internal const string SettingId = "media-index";
     private const string SettingPurpose = "media-index:v1";
 
-    private sealed record MediaIndexMarker(DateTimeOffset ScheduledAt);
+    internal sealed record MediaIndexMarker(DateTimeOffset ScheduledAt);
 
     public Task RebuildStorageIndexAsync() =>
         RebuildStorageIndexAsync((galleryStore, key) => galleryStore.ClearMediaIndexAsync(key));

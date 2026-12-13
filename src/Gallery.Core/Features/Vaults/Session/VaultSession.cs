@@ -16,8 +16,11 @@ internal sealed class VaultSession : IDisposable
     internal VaultSession(TimeSpan timerInterval) : this(timerInterval, TimeProvider.System) { }
 
     internal VaultSession(TimeSpan timerInterval, TimeProvider timeProvider)
+        : this(timerInterval, new VaultLeaseState(timeProvider)) { }
+
+    internal VaultSession(TimeSpan timerInterval, VaultLeaseState vaultLeaseState)
     {
-        vaultLeaseState = new VaultLeaseState(timeProvider);
+        this.vaultLeaseState = vaultLeaseState;
         timer = new Timer(_ => CheckInactivityTimeout(), null, timerInterval, timerInterval);
     }
 

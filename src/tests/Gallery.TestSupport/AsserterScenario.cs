@@ -5,15 +5,15 @@ namespace Gallery.Tests;
 
 internal sealed record ExpectedScenario(JsonElement Value, string BusinessRuleDescription)
 {
-    public static ExpectedScenario CreateFrom<T>(string businessRuleDescription, T observations) =>
-        new(JsonSerializer.SerializeToElement(observations), businessRuleDescription);
+    public static ExpectedScenario CreateFrom(string businessRuleDescription, Dictionary<string, object?> observations) =>
+        new(JsonSerializer.SerializeToElement(observations, AssertionJson.Default.Observations), businessRuleDescription);
 }
 
 internal static class AsserterScenario
 {
-    public static void AssertObservationsMatch<T>(ExpectedScenario expectedScenario, T actualObservations)
+    public static void AssertObservationsMatch(ExpectedScenario expectedScenario, Dictionary<string, object?> actualObservations)
     {
-        var actualJsonElement = JsonSerializer.SerializeToElement(actualObservations);
+        var actualJsonElement = JsonSerializer.SerializeToElement(actualObservations, AssertionJson.Default.Observations);
         var discrepancies = new List<string>();
         foreach (var expectedJsonProperty in expectedScenario.Value.EnumerateObject())
         {

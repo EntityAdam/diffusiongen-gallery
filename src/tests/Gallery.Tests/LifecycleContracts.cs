@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
 using Gallery.Core.Exceptions;
 using Gallery.Core.Features.Vaults.Session;
 using Gallery.Core.Models;
@@ -108,27 +107,18 @@ public static class LifecycleContracts
     [Fact]
     public static void VaultSession_WhenActivityRecorded_ThenPostponesAutoLock()
     {
-        // Arrange
-        using var session = new VaultSession(TimeSpan.FromDays(1));
-        byte[] key = Enumerable.Repeat((byte)99, 32).ToArray();
-        session.Unlock(key);
+        var clock = new AdjustableTimeProvider(DateTimeOffset.UnixEpoch);
+        using var session = new VaultSession(Timeout.InfiniteTimeSpan, clock);
+        session.Unlock(Enumerable.Repeat((byte)99, 32).ToArray());
         session.InactivityTimeout = TimeSpan.FromDays(1);
-        // Age the session's time state directly so a delayed continuation cannot expire the session before activity.
-        var leaseState = Assert.IsType<VaultLeaseState>(typeof(VaultSession)
-            .GetField("vaultLeaseState", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session));
-        lock (leaseState.SyncRoot)
-            leaseState.LastAccessUtc = DateTimeOffset.UtcNow.AddHours(-12);
-        var previousAccess = session.LastAccessUtc;
+        clock.Advance(TimeSpan.FromHours(12));
 
-        // Act
         session.RecordActivity();
-        Assert.True(session.LastAccessUtc > previousAccess);
-        lock (leaseState.SyncRoot)
-            leaseState.LastAccessUtc = DateTimeOffset.UtcNow.AddHours(-12);
-        Assert.True(session.IsUnlocked);
 
-        lock (leaseState.SyncRoot)
-            leaseState.LastAccessUtc = DateTimeOffset.UtcNow.AddDays(-2);
+        Assert.Equal(clock.GetUtcNow(), session.LastAccessUtc);
+        clock.Advance(TimeSpan.FromHours(12));
+        Assert.True(session.IsUnlocked);
+        clock.Advance(TimeSpan.FromHours(12));
         session.CheckInactivityTimeout();
         Assert.False(session.IsUnlocked);
     }

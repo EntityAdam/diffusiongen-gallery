@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text;
 using Gallery.Core.Features.Ingestion.Metadata;
 using Gallery.Core.Features.Vaults.Security;
@@ -40,7 +41,7 @@ internal static class SimulateCatalogCommand
             options.Get("thumbnail-kb", "40-120"), recordDistribution, backend);
         if (File.Exists(configPath))
         {
-            var previous = JsonSerializer.Deserialize<SimulationState>(await File.ReadAllTextAsync(configPath, cancellationToken))!;
+            var previous = JsonSerializer.Deserialize(await File.ReadAllTextAsync(configPath, cancellationToken), StateJson.Default.SimulationState)!;
             if (previous with { RecordDistribution = null } != configuration with { RecordDistribution = null }
                 || !(previous.RecordDistribution ?? []).SequenceEqual(configuration.RecordDistribution ?? []))
                 throw new InvalidOperationException("Simulation resume options differ from the stored configuration.");
@@ -48,9 +49,9 @@ internal static class SimulateCatalogCommand
         else if (File.Exists(Path.Combine(vault, "gallery.db")))
             throw new InvalidOperationException("Use a new vault and workspace for catalog simulation.");
         Directory.CreateDirectory(options.Workspace);
-        await AtomicWriteAsync(configPath, configuration, cancellationToken);
+        await AtomicWriteAsync(configPath, JsonSerializer.Serialize(configuration, StateJson.Default.SimulationState), cancellationToken);
         using var gallery = await StressVault.OpenOrCreateAsync(options, vault, cancellationToken);
-        await AtomicWriteAsync(Path.Combine(vault, "stress-vault.json"), new { simulated = true, sparseMedia = sparse, seed, catalogBackend = StressVault.BackendName(backend) }, cancellationToken);
+        await AtomicWriteAsync(Path.Combine(vault, "stress-vault.json"), new JsonObject { ["simulated"] = true, ["sparseMedia"] = sparse, ["seed"] = seed, ["catalogBackend"] = StressVault.BackendName(backend) }.ToJsonString(), cancellationToken);
         var key = await new VaultStore(vault).UnlockWithPassphraseAsync(await File.ReadAllTextAsync(StressVault.PassphrasePath(options.Workspace), cancellationToken));
         try
         {
@@ -102,14 +103,15 @@ internal static class SimulateCatalogCommand
                     if (result.ImportedIds.Length != batchCount)
                         throw new InvalidOperationException("Simulation encountered an unexpected duplicate fingerprint.");
                     count += batchCount;
-                    await writer.AppendAsync("simulation", new
-                    {
-                        env = environment, simulated = true, records = count,
-                        catalogBytes = new FileInfo(Path.Combine(vault, "gallery.db")).Length,
-                        walBytes = File.Exists(Path.Combine(vault, "gallery.db-wal")) ? new FileInfo(Path.Combine(vault, "gallery.db-wal")).Length : 0,
-                        wallMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                        batchRows = batchCount, recordCalibration = recordDistribution is null ? "metadata-distribution" : "profile-size-approximation"
-                    }, cancellationToken);
+                    await writer.AppendAsync("simulation", JsonSerializer.SerializeToElement(new SimulationRow(
+                        Env: environment,
+                        Simulated: true,
+                        Records: count,
+                        CatalogBytes: new FileInfo(Path.Combine(vault, "gallery.db")).Length,
+                        WalBytes: File.Exists(Path.Combine(vault, "gallery.db-wal")) ? new FileInfo(Path.Combine(vault, "gallery.db-wal")).Length : 0,
+                        WallMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                        BatchRows: batchCount,
+                        RecordCalibration: recordDistribution is null ? "metadata-distribution" : "profile-size-approximation"), ReportJson.Default.SimulationRow), cancellationToken);
                     Console.Error.WriteLine($"Simulated {count:N0} / {target:N0} catalog rows.");
                 }
                 if (options.Flag("measure-open-at-targets"))
@@ -171,14 +173,14 @@ internal static class SimulateCatalogCommand
         return null;
     }
 
-    private static async Task AtomicWriteAsync<T>(string path, T value, CancellationToken token)
+    private static async Task AtomicWriteAsync(string path, string value, CancellationToken token)
     {
         var temporary = path + ".tmp";
-        await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(value), token);
+        await File.WriteAllTextAsync(temporary, value, token);
         File.Move(temporary, path, overwrite: true);
     }
 
-    private sealed record SimulationState(string Vault, int Seed, bool SparseMedia, string Metadata, string Thumbnails, int[]? RecordDistribution, CatalogBackend CatalogBackend = CatalogBackend.Sqlite);
+    internal sealed record SimulationState(string Vault, int Seed, bool SparseMedia, string Metadata, string Thumbnails, int[]? RecordDistribution, CatalogBackend CatalogBackend = CatalogBackend.Sqlite);
 }
 
 internal static class SparseMedia

@@ -1,5 +1,5 @@
+using System.Text.Json.Nodes;
 using System.Net;
-using System.Reflection;
 using System.Text.Json;
 using System.Text;
 using Gallery.Core.Features.Vision.Endpoints;
@@ -148,10 +148,10 @@ public sealed class VisionCheckpointTests
         using var handler = new LaneVisionHandler((port, _) =>
         {
             Assert.Equal(1235, port);
-            var content = JsonSerializer.Serialize(new { setId });
+            var content = new JsonObject { ["setId"] = setId }.ToJsonString();
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } }))
+                Content = new StringContent(CompletionFixture.Create(content))
             });
         });
         using var client = new HttpClient(handler);
@@ -233,29 +233,27 @@ public sealed class VisionCheckpointTests
         var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "source.png", "folder");
         await vault.Scope.Records.UpdateAsync(image.Id, edit => edit with { Description = "source-vault-description" });
         await vault.Scope.Vision.SaveSettingsAsync(new() { Model = "source" });
-        var store = DispatchProxy.Create<IGalleryStore, SuggestionStoreProxy>();
-        var proxy = (SuggestionStoreProxy)store;
-        proxy.Inner = vault.Store;
+        var store = new SuggestionStore(vault.Store);
         using var scope = new GalleryScope(store, vault.Vault, vault.Session, visionManager: new VisionManager(client));
         var generation = vault.Session.AcquireUnlockedSession();
         var suggestion = scope.Vision.SuggestDestinationSetAsync(collection.Id, [image.Id]);
         try
         {
-            await proxy.RecordsRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await store.RecordsRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var switchVault = scope.Vault.SelectNewVaultAsync(Path.Combine(vault.Root, "next-vault"));
             await Task.Delay(Timeout.Infinite, generation.RevocationToken).ContinueWith(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(switchVault.IsCompleted);
-            proxy.ReleaseRecords.TrySetResult();
+            store.ReleaseRecords.TrySetResult();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => suggestion.WaitAsync(TimeSpan.FromSeconds(10)));
             await switchVault.WaitAsync(TimeSpan.FromSeconds(10));
             await scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
             await scope.Vision.SaveSettingsAsync(new() { Model = "destination", Endpoint = "http://127.0.0.1:1235/v1" });
-            Assert.Equal(0, proxy.VisionSettingsReads);
+            Assert.Equal(0, store.VisionSettingsReads);
             Assert.False(handler.RequestStarted.Task.IsCompleted);
         }
         finally
         {
-            proxy.ReleaseRecords.TrySetResult();
+            store.ReleaseRecords.TrySetResult();
             await scope.Vault.CloseVaultAsync();
         }
     }
@@ -929,25 +927,21 @@ public sealed class VisionCheckpointTests
         }
     }
 
-    public class SuggestionStoreProxy : DispatchProxy
+    private sealed class SuggestionStore(IGalleryStore inner) : ForwardingGalleryStore(inner)
     {
-        internal IGalleryStore Inner { get; set; } = null!;
         public TaskCompletionSource RecordsRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseRecords { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int VisionSettingsReads;
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        public override Task<T?> ReadSettingsAsync<T>(string id, string purpose, byte[] key) where T : class
         {
-            if (targetMethod?.Name == nameof(IGalleryStore.ReadRecordsAsync))
-                return ReadRecordsAsync((byte[])args![0]!);
-            if (targetMethod?.Name == nameof(IGalleryStore.ReadSettingsAsync) && (string)args![0]! == "vision-settings")
-                Interlocked.Increment(ref VisionSettingsReads);
-            return targetMethod!.Invoke(Inner, args);
+            if (id == "vision-settings") Interlocked.Increment(ref VisionSettingsReads);
+            return Inner.ReadSettingsAsync<T>(id, purpose, key);
         }
 
-        private async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key)
+        public override async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken cancellationToken = default)
         {
-            var records = await Inner.ReadRecordsAsync(key);
+            var records = await Inner.ReadRecordsAsync(key, cancellationToken);
             RecordsRead.TrySetResult();
             await ReleaseRecords.Task;
             return records;
@@ -971,10 +965,14 @@ public sealed class VisionCheckpointTests
                 await ReleaseSecond.Task;
                 if (FailSecond) return new(HttpStatusCode.ServiceUnavailable);
             }
-            var content = JsonSerializer.Serialize(new { description = count == 2 ? "late response" : "completed response", tags = new[] { "sunlit" } });
+            var content = new JsonObject
+            {
+                ["description"] = count == 2 ? "late response" : "completed response",
+                ["tags"] = new JsonArray("sunlit")
+            }.ToJsonString();
             return new(HttpStatusCode.OK)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } }))
+                Content = new StringContent(CompletionFixture.Create(content))
             };
         }
     }

@@ -11,6 +11,16 @@ namespace Gallery.BrowserTests;
 public sealed class GallerySettingsTests
 {
     [Fact]
+    public async Task Unknown_workspace_route_returns_not_found()
+    {
+        await using var application = new WebApplicationFactory<App>();
+        application.UseKestrel(options => options.Listen(System.Net.IPAddress.Loopback, 0));
+        using var client = application.CreateClient();
+        using var response = await client.GetAsync("/settings/unknown");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Gallery_settings_offer_rename_and_keep_panic_in_the_sidebar()
     {
         using var vault = new TestVault();

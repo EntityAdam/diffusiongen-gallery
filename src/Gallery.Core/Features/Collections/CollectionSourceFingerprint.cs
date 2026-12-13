@@ -1,15 +1,37 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Gallery.Core.Models;
 
 namespace Gallery.Core.Features.Collections;
 
+internal sealed record CollectionSourceV1(
+    [property: JsonPropertyName("collectionDefinition")] CollectionDefinition CollectionDefinition,
+    [property: JsonPropertyName("sets")] MediaSet[] Sets,
+    [property: JsonPropertyName("records")] ImageRecord[] Records);
+
+internal sealed record CollectionPlanFingerprint(string SourceIdentity, string TargetDirectory, string Version,
+    [property: JsonPropertyName("mode")] CollectionImportMode Mode, long Revision, IEnumerable<ImageRecord?> Duplicates);
+
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(CollectionSourceV1))]
+[JsonSerializable(typeof(CollectionPlanFingerprint))]
+[JsonSerializable(typeof(CollectionImportReceipt))]
+internal partial class CollectionImportJson : JsonSerializerContext;
+
 internal static class CollectionSourceFingerprint
 {
-    internal static readonly JsonSerializerOptions V1 = new()
+    internal static readonly JsonTypeInfo<CollectionSourceV1> V1 = CreateContract();
+
+    private static JsonTypeInfo<CollectionSourceV1> CreateContract()
     {
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ApplyV1Contract } }
-    };
+        var options = new JsonSerializerOptions
+        {
+            TypeInfoResolver = CollectionImportJson.Default.WithAddedModifier(ApplyV1Contract)
+        };
+        options.MakeReadOnly();
+        return (JsonTypeInfo<CollectionSourceV1>)options.GetTypeInfo(typeof(CollectionSourceV1));
+    }
 
     // These are the original receipt fingerprint's JSON fields and order.
     // Changing them would prevent existing receipts from resuming.

@@ -1,3 +1,4 @@
+using Gallery.Core.Infrastructure.Persistence;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Gallery.Core.Features.Vaults.Security;
@@ -9,7 +10,7 @@ internal static class ArchiveManifestProcessor
     private const string Purpose = "backup-manifest:v1";
 
     public static byte[] Protect<T>(T manifest, byte[] key) =>
-        EncryptAndZero(JsonSerializer.SerializeToUtf8Bytes(manifest), key);
+        EncryptAndZero(JsonSerializer.SerializeToUtf8Bytes(manifest, StorageJson.Contract<T>()), key);
 
     public static T Read<T>(ReadOnlySpan<byte> envelope, byte[] key)
     {
@@ -25,7 +26,7 @@ internal static class ArchiveManifestProcessor
 
     private static T DeserializeAndZero<T>(byte[] plaintext)
     {
-        try { return JsonSerializer.Deserialize<T>(plaintext) ?? throw new InvalidOperationException("Backup manifest is empty."); }
+        try { return JsonSerializer.Deserialize(plaintext, StorageJson.Contract<T>()) ?? throw new InvalidOperationException("Backup manifest is empty."); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 }

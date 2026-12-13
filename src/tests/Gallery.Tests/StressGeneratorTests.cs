@@ -85,7 +85,7 @@ public sealed class StressGeneratorTests
             var writer = new ResultWriter(workspace);
             var path = Path.Combine(workspace, "results", "interrupted.jsonl");
             await File.WriteAllTextAsync(path, "{\"unfinished\":");
-            await writer.AppendAsync("interrupted", new { records = 3 });
+            await writer.AppendAsync("interrupted", System.Text.Json.JsonElement.Parse("""{"records":3}"""));
             var lines = await File.ReadAllLinesAsync(path);
             Assert.Equal(2, lines.Length);
             using var document = System.Text.Json.JsonDocument.Parse(lines[1]);

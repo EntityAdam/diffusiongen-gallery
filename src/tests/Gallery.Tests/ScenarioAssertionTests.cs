@@ -11,8 +11,18 @@ public sealed class ScenarioAssertionTests
     {
         // Arrange
         var expectedScenario = ExpectedScenario.CreateFrom("All observations and their sequence order must match.",
-            new { Count = 2, IsReady = true, Order = new[] { 1, 2 } });
-        var actualObservations = new { Count = 2, IsReady = true, Order = new[] { 1, 2 } };
+            new Dictionary<string, object?>
+            {
+                ["Count"] = 2,
+                ["IsReady"] = true,
+                ["Order"] = new[] { 1, 2 }
+            });
+        var actualObservations = new Dictionary<string, object?>
+        {
+            ["Count"] = 2,
+            ["IsReady"] = true,
+            ["Order"] = new[] { 1, 2 }
+        };
 
         // Act
         var actualException = Record.Exception(() => AsserterScenario.AssertObservationsMatch(expectedScenario, actualObservations));
@@ -27,8 +37,18 @@ public sealed class ScenarioAssertionTests
     {
         // Arrange
         const string ExpectedBusinessRule = "All observations and their sequence order must match.";
-        var expectedScenario = ExpectedScenario.CreateFrom(ExpectedBusinessRule, new { Count = 2, IsReady = true, Order = new[] { 1, 2 } });
-        var actualObservations = new { Count = 3, IsReady = false, Order = new[] { 2, 1 } };
+        var expectedScenario = ExpectedScenario.CreateFrom(ExpectedBusinessRule, new Dictionary<string, object?>
+        {
+            ["Count"] = 2,
+            ["IsReady"] = true,
+            ["Order"] = new[] { 1, 2 }
+        });
+        var actualObservations = new Dictionary<string, object?>
+        {
+            ["Count"] = 3,
+            ["IsReady"] = false,
+            ["Order"] = new[] { 2, 1 }
+        };
         string[] expectedMessagePhrases =
         [
             ExpectedBusinessRule, "SCENARIO ASSERTION FAILED", "3 discrepancies", "Count: Expected: 2; Actual: 3",
@@ -61,21 +81,23 @@ public sealed class ScenarioAssertionTests
             expectedImageIds[0],
             duplicatesImage ? expectedImageIds[0] : Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
         ];
-        var expectedScenario = ExpectedScenario.CreateFrom(ExpectedBusinessRule, new
+        var expectedScenario = ExpectedScenario.CreateFrom(ExpectedBusinessRule, new Dictionary<string, object?>
         {
-            GroupSize = expectedImageIds.Length, SharedGroup = true,
-            GroupImageIds = expectedImageIds.Order(StringComparer.Ordinal).ToArray()
+            ["GroupSize"] = expectedImageIds.Length,
+            ["SharedGroup"] = true,
+            ["GroupImageIds"] = expectedImageIds.Order(StringComparer.Ordinal).ToArray()
         });
-        var actualObservations = new
+        var actualObservations = new Dictionary<string, object?>
         {
-            GroupSize = actualImageIds.Length, SharedGroup = true,
-            GroupImageIds = actualImageIds.Order(StringComparer.Ordinal).ToArray()
+            ["GroupSize"] = actualImageIds.Length,
+            ["SharedGroup"] = true,
+            ["GroupImageIds"] = actualImageIds.Order(StringComparer.Ordinal).ToArray()
         };
         string[] expectedMessagePhrases =
         [
             ExpectedBusinessRule,
-            $"GroupImageIds: Expected: {JsonSerializer.Serialize(expectedImageIds.Order(StringComparer.Ordinal))}; " +
-            $"Actual: {JsonSerializer.Serialize(actualImageIds.Order(StringComparer.Ordinal))}."
+            $"GroupImageIds: Expected: {JsonSerializer.Serialize(expectedImageIds.Order(StringComparer.Ordinal).ToArray(), FixtureJson.Default.StringArray)}; " +
+            $"Actual: {JsonSerializer.Serialize(actualImageIds.Order(StringComparer.Ordinal).ToArray(), FixtureJson.Default.StringArray)}."
         ];
 
         // Act

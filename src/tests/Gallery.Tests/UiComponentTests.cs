@@ -1,6 +1,10 @@
+using Gallery.Web.Components.Features.Tags;
 using System.Collections.Immutable;
 using System.Net;
-using System.Reflection;
+using Bunit;
+using static Gallery.Tests.GalleryInteractions;
+using Gallery.Core.Services;
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.RegularExpressions;
 using Gallery.Core.Models;
 using Gallery.Web.Components.Features.Backups;
@@ -9,12 +13,10 @@ using Gallery.Web.Components.Features.Duplicates;
 using Gallery.Web.Components.Features.Ingestion;
 using Gallery.Web.Components.Features.Media;
 using Gallery.Web.Components.Features.Storage;
-using Gallery.Web.Components.Features.Tags;
 using Gallery.Web.Components.Features.Vaults;
 using Gallery.Web.Components.Features.Vision;
 using Gallery.Web.Components.Shared;
 using Gallery.Web.Components.Workspace;
-using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components;
@@ -263,9 +265,7 @@ public sealed class UiComponentTests
             var root = await fixture.HtmlRenderer.RenderComponentAsync<WorkspaceSidebarFooter>();
             return root.ToHtmlString();
         });
-        var expectedVersion = System.Reflection.CustomAttributeExtensions
-            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(WorkspaceSidebarFooter).Assembly)!
-            .InformationalVersion.Split('+')[0];
+        var expectedVersion = Gallery.Web.GalleryBuildInfo.InformationalVersion.Split('+')[0];
         Assert.Contains("<footer", html);
         Assert.Contains("DiffusionGen Gallery home", html);
         Assert.Contains($"V{expectedVersion}", html);
@@ -400,24 +400,16 @@ public sealed class UiComponentTests
         await vault.InitializeAsync();
         var first = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "first.png", "folder");
         var second = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4, 4)), "second.png", "folder");
-        await using var fixture = ComponentRenderFixture.Create(vault.Scope);
-        FullscreenViewer? viewer = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         ImageRecord? changed = null;
-        var root = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() =>
-            fixture.HtmlRenderer.RenderComponentAsync<FullscreenViewerTestHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(FullscreenViewerTestHost.Images)] = new[] { first, second },
-                [nameof(FullscreenViewerTestHost.ReviewMode)] = reviewMode,
-                [nameof(FullscreenViewerTestHost.Capture)] = (Action<FullscreenViewer>)(value => viewer = value),
-                [nameof(FullscreenViewerTestHost.Changed)] = (Action<ImageRecord>)(value => changed = value)
-            })));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey(rating.ToString()));
+        var viewer = RenderViewer(ui, [first, second], reviewMode, record => changed = record);
+        await viewer.InvokeAsync(() => viewer.Instance.HandleKey(rating.ToString()));
 
         var saved = Assert.Single(await vault.Scope.Catalog.ListAsync(), image => image.Id == first.Id);
         Assert.Equal(rating, saved.Rating);
         Assert.True(saved.IsReviewed);
         Assert.Equal(saved, changed);
-        string html = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
+        var html = WebUtility.HtmlDecode(viewer.Markup);
         Assert.Contains(reviewMode ? "2 / 2" : "1 / 2", html);
         Assert.Contains(reviewMode ? "data-keys=\"1 2 3 4 5 t c\"" : "data-keys=\"0 1 2 3 4 5 t c\"", html);
         Assert.Contains("1-5: rate", html);
@@ -437,64 +429,41 @@ public sealed class UiComponentTests
         var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
         image = await vault.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "existing", Collections = ["Existing"] });
         var collection = await vault.Scope.Collections.CreateCollectionAsync("Destination");
-        var destinationSet = await vault.Scope.Collections.CreateSetAsync(collection.Id, "New set");
+        await vault.Scope.Collections.CreateSetAsync(collection.Id, "New set");
         image = (await vault.Scope.Catalog.ListAsync()).Single();
-        await using var fixture = ComponentRenderFixture.Create(vault.Scope);
-        FullscreenViewer? viewer = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         ImageRecord? changed = null;
-        var root = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() =>
-            fixture.HtmlRenderer.RenderComponentAsync<FullscreenViewerTestHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(FullscreenViewerTestHost.Images)] = new[] { image },
-                [nameof(FullscreenViewerTestHost.ReviewMode)] = reviewMode,
-                [nameof(FullscreenViewerTestHost.Capture)] = (Action<FullscreenViewer>)(value => viewer = value),
-                [nameof(FullscreenViewerTestHost.Changed)] = (Action<ImageRecord>)(value => changed = value)
-            })));
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        Task<string> Html() => fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
-        Task Save() => fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
+        var viewer = RenderViewer(ui, [image], reviewMode, record => changed = record);
+
+        async Task OpenQuickEditAsync()
         {
-            await fixture.LatestComponent<AdvancedSelect>().ValuesChanged.InvokeAsync(["EXISTING", "new tag"]);
-            await (Task)typeof(Tagging).GetMethod("SaveAsync", flags)!.Invoke(fixture.LatestComponent<Tagging>(), null)!;
-        });
+            await viewer.InvokeAsync(() => viewer.Instance.HandleKey(key));
+            if (key == "c")
+                await viewer.WaitForElementAsync("#destination-collection:not([disabled])", TimeSpan.FromSeconds(5));
+        }
 
-        Task<string> OpenQuickEditAsync() => fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await viewer!.HandleKey(key);
-            // The collection dialog renders before its asynchronous catalog reads finish.
-            var html = await Html();
-            if (key != "c") return html;
-
-            const string loading = "Loading destinations";
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (html.Contains(loading, StringComparison.Ordinal) && !timeout.IsCancellationRequested)
-            {
-                await Task.Delay(10);
-                html = await Html();
-            }
-            Assert.DoesNotContain(loading, html);
-            return html;
-        });
-
-        var dialog = await OpenQuickEditAsync();
-        Assert.Contains("<dialog", dialog);
+        await OpenQuickEditAsync();
+        var dialog = viewer.Find("dialog").TextContent;
         Assert.Contains(key == "c" ? "Move 1 media to a set" : "Edit tags", dialog);
-        Assert.Contains(key == "c" ? "Existing / Imported media" : ">existing</span>", dialog);
+        Assert.Contains(key == "c" ? "Existing / Imported media" : "existing", dialog);
         foreach (var shortcut in new[] { "arrowright", "1", "f", "d", "escape" })
-            await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey(shortcut));
-        Assert.Contains("<dialog", await Html());
+            await viewer.InvokeAsync(() => viewer.Instance.HandleKey(shortcut));
+        Assert.Single(viewer.FindAll("dialog"));
         Assert.Null(changed);
 
         if (key == "c")
         {
-            await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-            {
-                var result = await vault.Scope.Collections.MoveMediaToSetAsync([image.Id], destinationSet.Id);
-                await (Task)typeof(FullscreenViewer).GetMethod("CollectionMovedAsync", flags)!.Invoke(viewer, [result])!;
-                typeof(ComponentBase).GetMethod("StateHasChanged", flags)!.Invoke(viewer, null);
-            });
+            await SelectDestinationAsync(viewer, "Destination", "New set");
         }
-        else await Save();
+        else
+        {
+            await viewer.Find("dialog .advanced-select-value").ClickAsync();
+            await viewer.Find("dialog input[role=combobox]").InputAsync("EXISTING");
+            Assert.Empty(viewer.FindAll(".advanced-select-create-button"));
+            await viewer.Find("dialog input[role=combobox]").InputAsync("new tag");
+            await viewer.Find(".advanced-select-create-button").ClickAsync();
+        }
+        await viewer.Find("dialog form").SubmitAsync();
 
         var saved = Assert.Single(await vault.Scope.Catalog.ListAsync());
         Assert.Equal(key == "c" ? "existing" : "existing, new tag", saved.Tags);
@@ -503,15 +472,14 @@ public sealed class UiComponentTests
         Assert.NotNull(changed);
         Assert.Equal(saved.Tags, changed.Tags);
         Assert.Equal(saved.Collections.ToArray(), changed.Collections.ToArray());
-        Assert.DoesNotContain("<dialog", await Html());
-        Assert.Contains("1 / 1", await Html());
-        if (reviewMode) Assert.Contains("0 Reviewed + 0 Skipped / 1", await Html());
+        Assert.DoesNotContain("<dialog", WebUtility.HtmlDecode(viewer.Markup));
+        Assert.Contains("1 / 1", WebUtility.HtmlDecode(viewer.Markup));
+        if (reviewMode) Assert.Contains("0 Reviewed + 0 Skipped / 1", WebUtility.HtmlDecode(viewer.Markup));
 
         changed = null;
         await OpenQuickEditAsync();
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => typeof(FullscreenViewer).GetMethod("CancelQuickEdit", flags)!.Invoke(viewer, null));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey("ignored"));
-        Assert.DoesNotContain("<dialog", await Html());
+        await viewer.FindAll("dialog button").Single(button => button.TextContent.Trim() == "Cancel").ClickAsync();
+        Assert.DoesNotContain("<dialog", WebUtility.HtmlDecode(viewer.Markup));
         Assert.Null(changed);
         var afterCancel = Assert.Single(await vault.Scope.Catalog.ListAsync());
         Assert.Equal(saved.Tags, afterCancel.Tags);
@@ -527,37 +495,20 @@ public sealed class UiComponentTests
         await vault.InitializeAsync();
         var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
         image = await vault.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "cat, dog" });
-        await using var fixture = ComponentRenderFixture.Create(vault.Scope);
-        FullscreenViewer? viewer = null;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         ImageRecord? changed = null;
-        var root = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() =>
-            fixture.HtmlRenderer.RenderComponentAsync<FullscreenViewerTestHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(FullscreenViewerTestHost.Images)] = new[] { image },
-                [nameof(FullscreenViewerTestHost.ReviewMode)] = reviewMode,
-                [nameof(FullscreenViewerTestHost.Capture)] = (Action<FullscreenViewer>)(value => viewer = value),
-                [nameof(FullscreenViewerTestHost.Changed)] = (Action<ImageRecord>)(value => changed = value)
-            })));
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        Task<string> Html() => fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(root.ToHtmlString()));
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => viewer!.HandleKey("t"));
-        string dialog = Regex.Match(await Html(), @"<dialog\b[\s\S]*?</dialog>").Value;
-        Assert.Contains("aria-label=\"Remove tag cat\"", dialog);
-        Assert.Contains("aria-label=\"Remove tag dog\"", dialog);
-        Assert.DoesNotContain(image.Name, dialog);
-        Assert.Matches(@"<button[^>]*type=""button""[^>]*aria-label=""Remove tag cat""", dialog);
-
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await fixture.LatestComponent<AdvancedSelect>().ValuesChanged.InvokeAsync([]);
-            await (Task)typeof(Tagging).GetMethod("SaveAsync", flags)!.Invoke(fixture.LatestComponent<Tagging>(), null)!;
-        });
+        var viewer = RenderViewer(ui, [image], reviewMode, record => changed = record);
+        await viewer.InvokeAsync(() => viewer.Instance.HandleKey("t"));
+        Assert.DoesNotContain(image.Name, viewer.Find("dialog").TextContent);
+        await viewer.Find("dialog button[type=button][aria-label='Remove tag cat']").ClickAsync();
+        await viewer.Find("dialog button[type=button][aria-label='Remove tag dog']").ClickAsync();
+        await viewer.Find("dialog form").SubmitAsync();
         Assert.Equal("", Assert.Single(await vault.Scope.Catalog.ListAsync()).Tags);
         Assert.NotNull(changed);
         Assert.False(changed.IsReviewed);
-        Assert.DoesNotContain("<dialog", await Html());
-        Assert.Contains("1 / 1", await Html());
-        if (reviewMode) Assert.Contains("0 Reviewed + 0 Skipped / 1", await Html());
+        Assert.DoesNotContain("<dialog", WebUtility.HtmlDecode(viewer.Markup));
+        Assert.Contains("1 / 1", WebUtility.HtmlDecode(viewer.Markup));
+        if (reviewMode) Assert.Contains("0 Reviewed + 0 Skipped / 1", WebUtility.HtmlDecode(viewer.Markup));
     }
 
     [Fact]
@@ -565,30 +516,30 @@ public sealed class UiComponentTests
     {
         using var vault = new TestVault();
         await vault.InitializeAsync();
-        await using var fixture = ComponentRenderFixture.Create(vault.Scope);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var image = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ui.Services.AddSingleton<IGalleryMedia>(new BrowsingWorkspaceFixture.ThumbnailMedia(_ =>
+        {
+            started.TrySetResult();
+            return image.Task;
+        }));
         var first = new ImageRecord { Id = "first", Name = "First", Width = 10, Height = 10, OriginalBytes = 10 };
         var second = new ImageRecord { Id = "second", Name = "Second", Width = 10, Height = 10, OriginalBytes = 10 };
         var records = new Dictionary<string, ImageRecord> { [first.Id] = first, [second.Id] = second };
         var groups = new[] { new DuplicateGroup(first.Id, ImmutableArray.Create(first.Id, second.Id), 0, true, 10) };
-        DuplicateReviewer? component = null;
         var closeCalled = false;
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => fixture.HtmlRenderer.RenderComponentAsync<DuplicateReviewerTestHost>(
-            ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(DuplicateReviewerTestHost.Groups)] = groups,
-                [nameof(DuplicateReviewerTestHost.Records)] = records,
-                [nameof(DuplicateReviewerTestHost.Capture)] = (Action<DuplicateReviewer>)(value => component = value),
-                [nameof(DuplicateReviewerTestHost.Closed)] = (Action<string>)(_ => closeCalled = true)
-            })));
-
-        Assert.NotNull(component);
-        var fields = typeof(DuplicateReviewer).GetFields(BindingFlags.Instance | BindingFlags.NonPublic);
-        fields.Single(field => field.Name == "busy").SetValue(component, true);
-        fields.Single(field => field.Name == "loading").SetValue(component, true);
-
-        await fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => component!.HandleKey("escape"));
-
-        Assert.True(closeCalled);
+        var reviewer = ui.Render<DuplicateReviewer>(p => p.Add(c => c.Groups, groups)
+            .Add(c => c.Lookup, id => records.GetValueOrDefault(id))
+            .Add(c => c.OnClose, (string _) => closeCalled = true));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await reviewer.InvokeAsync(() => reviewer.Instance.HandleKey("escape")).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(closeCalled);
+            Assert.False(image.Task.IsCompleted);
+        }
+        finally { image.TrySetResult(""); }
     }
 
     // Every unavailable thumbnail state selects its matching placeholder and hides the image.
@@ -782,51 +733,4 @@ public sealed class UiComponentTests
         else
             Assert.DoesNotContain("overview-stale", actualHtml);
     }
-
-    private sealed class FullscreenViewerTestHost : ComponentBase
-    {
-        [Parameter] public IReadOnlyList<ImageRecord> Images { get; set; } = [];
-        [Parameter] public bool ReviewMode { get; set; }
-        [Parameter] public Action<FullscreenViewer>? Capture { get; set; }
-        [Parameter] public Action<ImageRecord>? Changed { get; set; }
-
-        protected override void BuildRenderTree(RenderTreeBuilder builder)
-        {
-            builder.OpenComponent<FullscreenViewer>(0);
-            builder.AddAttribute(1, nameof(FullscreenViewer.Images), Images);
-            builder.AddAttribute(2, nameof(FullscreenViewer.ReviewMode), ReviewMode);
-            builder.AddAttribute(3, nameof(FullscreenViewer.OnImageChanged), EventCallback.Factory.Create<ImageRecord>(this,
-                value => Changed?.Invoke(value)));
-            builder.AddAttribute(4, nameof(FullscreenViewer.OnCollectionChanged), EventCallback.Factory.Create<CollectionMutation>(this,
-                mutation =>
-                {
-                    foreach (var record in mutation.ChangedRecords) Changed?.Invoke(record);
-                }));
-            builder.AddComponentReferenceCapture(5, instance => Capture?.Invoke((FullscreenViewer)instance));
-            builder.CloseComponent();
-        }
-    }
-
-    private sealed class DuplicateReviewerTestHost : ComponentBase
-    {
-        [Parameter] public IReadOnlyList<DuplicateGroup> Groups { get; set; } = [];
-        [Parameter] public IReadOnlyDictionary<string, ImageRecord> Records { get; set; } = new Dictionary<string, ImageRecord>();
-        [Parameter] public Action<DuplicateReviewer>? Capture { get; set; }
-        [Parameter] public Action<string>? Closed { get; set; }
-
-        public DuplicateReviewerTestHost() { }
-
-        protected override void BuildRenderTree(RenderTreeBuilder builder)
-        {
-            builder.OpenComponent<DuplicateReviewer>(0);
-            builder.AddAttribute(1, nameof(DuplicateReviewer.Groups), Groups);
-            builder.AddAttribute(2, nameof(DuplicateReviewer.Lookup), (Func<string, ImageRecord?>)(id =>
-                Records.TryGetValue(id, out var record) ? record : null));
-            builder.AddAttribute(3, nameof(DuplicateReviewer.OnClose), EventCallback.Factory.Create<string>(this,
-                value => Closed?.Invoke(value)));
-            builder.AddComponentReferenceCapture(4, instance => Capture?.Invoke((DuplicateReviewer)instance));
-            builder.CloseComponent();
-        }
-    }
-
 }

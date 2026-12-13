@@ -1,3 +1,6 @@
+using Bunit;
+using Microsoft.AspNetCore.Components.Sections;
+using static Gallery.Tests.GalleryInteractions;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
 using Gallery.Web.Components.Features.Collections;
@@ -5,9 +8,7 @@ using Gallery.Web.Components.Features.Curation;
 using Gallery.Web.Components.Features.Media;
 using Gallery.Web.Components.Shared;
 using Gallery.Web.Components.Features.Vision;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using ShadCn.Blazor.Components;
 
 namespace Gallery.Tests;
 
@@ -25,24 +26,23 @@ public sealed class ReviewTests
         {
             Description = "preserve", Tags = "existing", Rating = 3, IsFavorite = true
         });
-        var services = new ServiceCollection();
-        services.AddShadCnBlazorComponents();
-        using var provider = services.BuildServiceProvider();
-        using var workbench = CreateWorkbench(fixture.Scope, provider.GetRequiredService<ISonnerService>());
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var type = workbench.GetType();
-        type.GetProperty(nameof(workbench.SelectedIds))!.SetValue(workbench, new[] { image.Id });
+        using var analysis = new LibraryAnalysis(fixture.Scope.Catalog, fixture.Scope.Vision, NullLogger.Instance);
+        await using var context = GalleryCapabilityTestSetup.CreateContext(fixture);
+        var outlet = context.Render<SectionOutlet>(p => p.Add(c => c.SectionName, "gallery-workbench"));
+        var workbench = context.Render<LibraryWorkbench>(p => p.Add(c => c.Analysis, analysis)
+            .Add(c => c.Images, [image]).Add(c => c.SelectedIds, [image.Id]));
         var collection = await fixture.Scope.Collections.CreateCollectionAsync("new collection");
         var set = await fixture.Scope.Collections.CreateSetAsync(collection.Id, "New set");
-        var moved = await fixture.Scope.Collections.MoveMediaToSetAsync([image.Id], set.Id);
-        await (Task)type.GetMethod("DestinationSavedAsync", flags)!.Invoke(workbench, [moved])!;
+        await outlet.FindAll("button").Single(button => button.TextContent.Trim() == "Move to set").ClickAsync();
+        await SelectDestinationAsync(workbench, collection.Name, set.Name);
+        await workbench.Find("dialog form").SubmitAsync();
+        Assert.Empty(workbench.FindAll("dialog"));
         var collected = Assert.Single(await fixture.Scope.Catalog.ListAsync());
         Assert.Contains("new collection", collected.Collections);
         Assert.Equal("existing", collected.Tags);
-        await using var ui = ComponentRenderFixture.Create(fixture.Scope);
-        var (workspace, _) = await ui.RenderWorkspaceAsync();
-        await ui.HtmlRenderer.Dispatcher.InvokeAsync(() => workspace.Session.Curation.EditTagsAsync(new([image.Id], ["new tag"], [])));
-        Assert.Empty(workspace.Session.Activity.Error);
+        using var session = await BrowsingWorkspaceFixture.OpenSessionAsync(fixture, [collected]);
+        await session.Curation.EditTagsAsync(new([image.Id], ["new tag"], []));
+        Assert.Empty(session.Activity.Error);
         var tagged = Assert.Single(await fixture.Scope.Catalog.ListAsync());
         Assert.Contains("existing", tagged.Tags);
         Assert.Contains("new tag", tagged.Tags);
@@ -108,56 +108,29 @@ public sealed class ReviewTests
         Assert.All(saved.Values, image => Assert.Equal(4, image.Rating));
     }
 
-    private static LibraryWorkbench CreateWorkbench(GalleryScope gallery, ISonnerService toasts)
-    {
-        var workbench = new LibraryWorkbench();
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var type = typeof(LibraryWorkbench);
-        GalleryCapabilityTestSetup.InjectGalleryCapabilities(workbench, gallery);
-        type.GetProperty("OrganizationHistory", flags)!.SetValue(workbench, new OrganizationHistory(gallery.Collections));
-        type.GetProperty("Toasts", flags)!.SetValue(workbench, toasts);
-        type.GetProperty("Logger", flags)!.SetValue(workbench, NullLogger<LibraryWorkbench>.Instance);
-        return workbench;
-    }
-
     [Theory]
     [InlineData(false, 2, 1)]
     [InlineData(true, 2, 0)]
     [InlineData(false, 1, 0)]
     public async Task Viewer_CelebratesOnceOnlyForAnEntirelyReviewedSession(bool hasSkipped, int reviewed, int expectedBursts)
     {
-        var viewer = new Gallery.Web.Components.Features.Media.FullscreenViewer();
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var type = viewer.GetType();
-        ImageRecord[] images = [new() { Id = "first" }, new() { Id = "last" }];
-        type.GetProperty(nameof(viewer.Images))!.SetValue(viewer, images);
-        type.GetProperty(nameof(viewer.ReviewMode))!.SetValue(viewer, true);
-        var progress = (ViewerReviewProgress)type.GetField("review", flags)!.GetValue(viewer)!;
-        if (hasSkipped) progress.RecordSkip(images[0].Id);
-        for (var index = 0; index < reviewed; index++)
-            progress.RecordDecision(images[index].Id, index, new ReviewState(false, false, false, 0));
-        progress.Advance(images, images.Length - 1);
-        var js = new CelebrationJsRuntime();
-        type.GetProperty("JS", flags)!.SetValue(viewer, js);
-
-        for (var render = 0; render < 2; render++)
-            await (Task)type.GetMethod("OnAfterRenderAsync", flags)!.Invoke(viewer, [false])!;
-
-        Assert.Equal(expectedBursts, js.Calls);
-    }
-
-    private sealed class CelebrationJsRuntime : Microsoft.JSInterop.IJSRuntime
-    {
-        public int Calls { get; private set; }
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        var first = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "first.png", "folder");
+        var last = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4, 4)), "last.png", "folder");
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
+        var viewer = RenderViewer(ui, [first, last], true, _ => { });
+        Task Key(string key) => viewer.InvokeAsync(() => viewer.Instance.HandleKey(key));
+        if (hasSkipped)
         {
-            Assert.Equal("galleryViewer.celebrate", identifier);
-            Calls++;
-            return ValueTask.FromResult(default(TValue)!);
+            await Key("s");
+            await Key("arrowleft");
         }
-
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, args);
+        for (var index = 0; index < reviewed; index++) await Key("k");
+        Assert.Contains($"{reviewed} Reviewed + 0 Skipped / 2", viewer.Markup);
+        viewer.Render();
+        viewer.Render();
+        Assert.Equal(expectedBursts, ui.JSInterop.Invocations.Count(call => call.Identifier == "galleryViewer.celebrate"));
     }
 
     [Fact]
@@ -167,27 +140,21 @@ public sealed class ReviewTests
         await fixture.InitializeAsync();
         var first = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "first.png", "folder");
         var last = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(4, 4)), "last.png", "folder");
-        var viewer = new Gallery.Web.Components.Features.Media.FullscreenViewer();
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var type = viewer.GetType();
-        type.GetProperty(nameof(viewer.Images))!.SetValue(viewer, new[] { first, last });
-        GalleryCapabilityTestSetup.InjectGalleryCapabilities(viewer, fixture.Scope);
-        type.GetProperty("JS", flags)!.SetValue(viewer, new ComponentRenderFixture.NoOpJsRuntime());
-        type.GetField("index", flags)!.SetValue(viewer, 1);
-        Task Skip() => (Task)type.GetMethod("SkipAsync", flags)!.Invoke(viewer, null)!;
-        var progress = (ViewerReviewProgress)type.GetField("review", flags)!.GetValue(viewer)!;
-
-        await using var viewerLifetime = viewer;
-        await Skip();
-
-        Assert.False(progress.IsComplete);
-        Assert.Equal(0, type.GetField("index", flags)!.GetValue(viewer));
-        Assert.Equal("0 Reviewed + 1 Skipped / 2", type.GetProperty("ReviewProgressText", flags)!.GetValue(viewer));
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(fixture);
+        var viewer = RenderViewer(ui, [first, last], true, _ => { }, last.Id);
+        Task Skip() => viewer.FindAll("button").Single(button => button.TextContent.Trim() == "Skip").ClickAsync();
+        Assert.Contains("2 / 2", viewer.Find("header").TextContent);
 
         await Skip();
 
-        Assert.True(progress.IsComplete);
-        Assert.Equal("0 Reviewed + 2 Skipped / 2", type.GetProperty("ReviewProgressText", flags)!.GetValue(viewer));
+        Assert.DoesNotContain("Session Complete", viewer.Markup);
+        Assert.Contains("1 / 2", viewer.Find("header").TextContent);
+        Assert.Contains("0 Reviewed + 1 Skipped / 2", viewer.Markup);
+
+        await Skip();
+
+        Assert.Contains("Session Complete", viewer.Markup);
+        Assert.Contains("0 Reviewed + 2 Skipped / 2", viewer.Markup);
     }
 
     [Fact]
@@ -222,37 +189,29 @@ public sealed class ReviewTests
         var stale = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "stale-review.png", "folder");
         await fixture.Scope.Records.UpdateAsync(stale.Id, edit => edit with { IsFavorite = true, Rating = 3 });
         await fixture.Scope.Records.UpdateAsync(stale.Id, edit => edit with { IsReviewed = false, Description = "latest" });
-        var viewer = new Gallery.Web.Components.Features.Media.FullscreenViewer();
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var type = viewer.GetType();
-        type.GetProperty(nameof(viewer.Images))!.SetValue(viewer, new List<ImageRecord> { stale });
-        GalleryCapabilityTestSetup.InjectGalleryCapabilities(viewer, fixture.Scope);
-        type.GetProperty("JS", flags)!.SetValue(viewer, new ComponentRenderFixture.NoOpJsRuntime());
-        type.GetProperty("Logger", flags)!.SetValue(viewer,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<Gallery.Web.Components.Features.Media.FullscreenViewer>.Instance);
-        Task Invoke(string method, params object[] args) => (Task)type.GetMethod(method, flags)!.Invoke(viewer, args)!;
-        ImageRecord Current() => (ImageRecord)type.GetProperty("Current", flags)!.GetValue(viewer)!;
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(fixture);
+        var current = stale;
+        var viewer = RenderViewer(ui, [stale], false, record => current = record);
+        await viewer.InvokeAsync(() => viewer.Instance.HandleKey("f"));
 
-        await using var viewerLifetime = viewer;
-        await Invoke("FavoriteAsync");
-
-        Assert.False(Current().IsFavorite);
-        Assert.Equal("latest", Current().Description);
+        Assert.False(current.IsFavorite);
+        Assert.Equal("latest", current.Description);
         await fixture.Scope.Records.UpdateAsync(stale.Id, edit => edit with { Rating = 2, IsFavorite = true });
         var beforeReview = fixture.Scope.Records.CaptureReviewState(await fixture.Scope.Records.UpdateAsync(stale.Id,
             edit => edit with { IsReviewed = false, Description = "latest review note" }));
-        Assert.Equal(3, Current().Rating);
+        Assert.Equal(3, current.Rating);
         Assert.Equal(2, beforeReview.Rating);
         Assert.False(beforeReview.IsReviewed);
-        await Invoke("DecideAsync", ReviewAction.Rate, 4);
-        Assert.Equal(4, Current().Rating);
-        Assert.True(Current().IsReviewed);
-        await Invoke("UndoAsync");
+        viewer.Render(p => p.Add(c => c.ReviewMode, true));
+        await viewer.InvokeAsync(() => viewer.Instance.HandleKey("4"));
+        Assert.Equal(4, current.Rating);
+        Assert.True(current.IsReviewed);
+        await viewer.FindAll("button").Single(button => button.TextContent.Trim() == "Undo").ClickAsync();
 
-        Assert.Equal("", type.GetField("error", flags)!.GetValue(viewer));
-        Assert.Equal(beforeReview, fixture.Scope.Records.CaptureReviewState(Current()));
+        Assert.Empty(viewer.FindAll("[role=alert]"));
+        Assert.Equal(beforeReview, fixture.Scope.Records.CaptureReviewState(current));
         Assert.Equal(beforeReview, fixture.Scope.Records.CaptureReviewState(Assert.Single(await fixture.Scope.Catalog.ListAsync())));
-        Assert.Equal("latest review note", Current().Description);
+        Assert.Equal("latest review note", current.Description);
     }
 
     [Theory]
@@ -317,8 +276,8 @@ public sealed class ReviewTests
         Assert.True(projected.IsFavorite);
         Assert.True(projected.IsReviewed);
         Assert.Equal(["collection"], projected.Collections.ToArray());
-        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(stored),
-            System.Text.Json.JsonSerializer.Serialize(projected));
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(stored, FixtureJson.Default.ImageRecord),
+            System.Text.Json.JsonSerializer.Serialize(projected, FixtureJson.Default.ImageRecord));
         Assert.False(image.IsReviewed);
         Assert.Empty(image.Collections);
     }

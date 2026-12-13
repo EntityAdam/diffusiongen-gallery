@@ -17,7 +17,7 @@ internal sealed partial class GalleryStore
     internal const int BrowseIndexCapacity = 1024;
     private const int BrowseQueryBatchSize = 900;
 
-    private sealed record BrowseIndex(int Version, long Revision, int TotalRecords,
+    internal sealed record BrowseIndex(int Version, long Revision, int TotalRecords,
         [property: System.Text.Json.Serialization.JsonPropertyName("All")] ImmutableArray<string> ImageRecordIds,
         [property: System.Text.Json.Serialization.JsonPropertyName("Active")] ImmutableArray<string> ActiveImageRecordIds,
         [property: System.Text.Json.Serialization.JsonPropertyName("Marked")] ImmutableArray<string> MarkedImageRecordIds);

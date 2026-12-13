@@ -11,6 +11,32 @@ namespace Gallery.Tests;
 public sealed class StressBackendTests
 {
     [Theory]
+    [InlineData("open-once")]
+    [InlineData("large-ingest-once")]
+    [InlineData("viewer-once")]
+    public async Task ChildStart_LaunchesHarnessOutsideBuildDirectory(string command)
+    {
+        var directory = Directory.CreateTempSubdirectory("gallery stress ");
+        try
+        {
+            var start = MeasureOpenCommand.ChildStart(command);
+            start.WorkingDirectory = directory.FullName;
+            start.ArgumentList.Add("--workspace");
+            start.ArgumentList.Add(directory.FullName);
+            using var child = System.Diagnostics.Process.Start(start)!;
+            var error = child.StandardError.ReadToEndAsync();
+            var output = child.StandardOutput.ReadToEndAsync();
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+            // Stop at argument validation, before any vault is opened or created.
+            Assert.Contains("--vault is required.", await error);
+            Assert.Empty(await output);
+            Assert.Equal(1, child.ExitCode);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData("build")]
     [InlineData("simulate-catalog")]
     [InlineData("measure-open")]
@@ -53,8 +79,8 @@ public sealed class StressBackendTests
     [Fact]
     public void Legacy_checkpoint_without_backend_deserializes_as_SQLite()
     {
-        var json = JsonSerializer.Serialize(new { Vault = "vault", Staging = "stage", Media = "vault", Seed = 42, Sizes = "fixed:1MB", Metadata = "fixed:8KB" });
-        Assert.Equal(CatalogBackend.Sqlite, JsonSerializer.Deserialize<BuildState>(json)!.CatalogBackend);
+        var json = """{"Vault":"vault","Staging":"stage","Media":"vault","Seed":42,"Sizes":"fixed:1MB","Metadata":"fixed:8KB"}""";
+        Assert.Equal(CatalogBackend.Sqlite, JsonSerializer.Deserialize(json, FixtureJson.Default.BuildState)!.CatalogBackend);
     }
 
     [Theory]
@@ -99,12 +125,12 @@ public sealed class StressBackendTests
             {
                 await Assert.ThrowsAsync<InvalidOperationException>(() => BuildCommand.RunAsync(options, default));
                 Assert.Equal("changed; retain this source", await File.ReadAllTextAsync(sources[0]));
-                Assert.Equal(3, JsonSerializer.Deserialize<BuildState>(await File.ReadAllTextAsync(statePath))!.Pending);
+                Assert.Equal(3, JsonSerializer.Deserialize(await File.ReadAllTextAsync(statePath), FixtureJson.Default.BuildState)!.Pending);
             }
             else
             {
                 await BuildCommand.RunAsync(options, default);
-                var state = JsonSerializer.Deserialize<BuildState>(await File.ReadAllTextAsync(statePath))!;
+                var state = JsonSerializer.Deserialize(await File.ReadAllTextAsync(statePath), FixtureJson.Default.BuildState)!;
                 Assert.Equal(3, state.Files);
                 Assert.Equal(0, state.Pending);
                 Assert.Equal(generated.Sum(item => item.Bytes), state.MediaBytes);
@@ -113,6 +139,14 @@ public sealed class StressBackendTests
                 Assert.Equal(1, row.RootElement.GetProperty("committedFiles").GetInt64());
                 Assert.Equal(1, row.RootElement.GetProperty("reusedFiles").GetInt64());
                 Assert.Equal(1, row.RootElement.GetProperty("regeneratedFiles").GetInt64());
+                var stage = row.RootElement.GetProperty("report").GetProperty("stageTimings")[0].GetProperty("stage");
+                Assert.Equal(JsonValueKind.String, stage.ValueKind);
+                var opened = await OpenOnceCommand.RunAsync(new StressOptions(
+                    ["open-once", "--workspace", workspace, "--vault", vault]), default);
+                Assert.Equal(3, opened.GetProperty("records").GetInt64());
+                Assert.Equal(StressVault.BackendName(backend), opened.GetProperty("env").GetProperty("catalogBackend").GetString());
+                Assert.Equal(JsonValueKind.Number, opened.GetProperty("steps").GetProperty("passphrase_to_gallery_ready").ValueKind);
+                Assert.DoesNotContain((await File.ReadAllTextAsync(StressVault.PassphrasePath(workspace))).Trim(), opened.GetRawText());
                 await BuildCommand.RunAsync(options, default); // Completed checkpoint is idempotent.
             }
         }

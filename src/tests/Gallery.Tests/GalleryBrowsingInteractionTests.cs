@@ -9,10 +9,8 @@ using Gallery.Web.Components.Features.Settings;
 using Gallery.Web.Components.Pages;
 using Gallery.Web.Components.Shared;
 using Gallery.Web.Components.Workspace;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
-using ShadCn.Blazor.Components;
 
 namespace Gallery.Tests;
 
@@ -25,7 +23,7 @@ public sealed class GalleryBrowsingInteractionTests
         using var vault = new TestVault();
         await vault.InitializeAsync();
         await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         var gallery = await RenderGalleryAsync(ui);
 
         await gallery.Find("button[aria-label='Select sample']").ClickAsync();
@@ -43,7 +41,7 @@ public sealed class GalleryBrowsingInteractionTests
     [Fact]
     public async Task Card_shows_original_filename_dimensions_size_and_generation_metadata()
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var card = ui.Render<GalleryImageCard>(p => p.Add(c => c.Image, new ImageRecord
         {
             Name = "display name", OriginalName = "original.png", Width = 1536, Height = 1024, OriginalBytes = 2516582,
@@ -70,7 +68,7 @@ public sealed class GalleryBrowsingInteractionTests
     [InlineData(true, true, "Vision analysis awaiting acceptance")]
     public async Task Card_announces_pending_suggestions_before_accepted_analysis(bool analyzed, bool pending, string expected)
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var card = ui.Render<GalleryImageCard>(p => p
             .Add(c => c.Image, new ImageRecord { Description = analyzed ? "vision result" : "" })
             .Add(c => c.HasSuggestion, pending));
@@ -81,7 +79,7 @@ public sealed class GalleryBrowsingInteractionTests
     [Fact]
     public async Task Card_labels_unreviewed_video_without_generation_metadata()
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var card = ui.Render<GalleryImageCard>(p => p.Add(c => c.Image, new ImageRecord { MediaType = "video" }));
 
         var labels = card.FindAll("[role=img]").Select(icon => icon.GetAttribute("aria-label")).ToArray();
@@ -100,7 +98,7 @@ public sealed class GalleryBrowsingInteractionTests
     [InlineData("Tags")]
     public async Task Clear_filter_changes_only_the_chosen_criterion(string label)
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var filter = new GalleryFilter
         {
             Review = "reviewed", Deletion = "marked", Media = "video", Orientation = "portrait",
@@ -131,7 +129,7 @@ public sealed class GalleryBrowsingInteractionTests
     [Fact]
     public async Task Removing_search_chip_rejects_pending_browser_edits_and_preserves_other_filters()
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var filter = new GalleryFilter { Search = "portrait", CommaSeparatedTagNames = "cat, dog", MinRating = 4 };
         var changes = new List<GalleryFilter>();
         var panel = ui.Render<GalleryFilterPanel>(p => p.Add(c => c.Filter, filter)
@@ -155,7 +153,7 @@ public sealed class GalleryBrowsingInteractionTests
     [Fact]
     public async Task Filter_panel_renders_inline_and_expands_only_sections_with_active_filters()
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var filter = new GalleryFilter { Deletion = GalleryFilter.AnyValue, Orientation = "portrait" };
         var panel = ui.Render<GalleryFilterPanel>(p => p.Add(c => c.Filter, filter)
             .Add(c => c.Images, [new ImageRecord(), new ImageRecord()]).Add(c => c.ResultCount, 1));
@@ -191,7 +189,7 @@ public sealed class GalleryBrowsingInteractionTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var records = BrowsingWorkspaceFixture.CreateImages(15).Select((r, i) =>
             r with { ImportedAt = DateTimeOffset.UnixEpoch.AddDays(-i) }).ToList();
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         ui.Services.AddSingleton<IGalleryCatalog>(new BrowsingWorkspaceFixture.BrowsingCatalogSource(vault.Scope.Catalog, records, release.Task));
         ui.Services.AddSingleton<IGalleryMedia>(new BrowsingWorkspaceFixture.ThumbnailMedia());
         var gallery = await RenderGalleryAsync(ui);
@@ -216,7 +214,7 @@ public sealed class GalleryBrowsingInteractionTests
     [Fact]
     public async Task Sidebar_lists_workflows_in_navigation_order()
     {
-        await using var ui = CreateContext();
+        await using var ui = GalleryCapabilityTestSetup.CreateContext();
         var nav = ui.Render<WorkspaceNavigation>(p => p.Add(c => c.ItemDisabled, _ => false));
         Assert.Equal(["Gallery", "Change view", "Filters", "Organize", "Review", "AI analysis", "Collections",
             "Tags", "Duplicates", "Import media", "Trash"],
@@ -241,7 +239,7 @@ public sealed class GalleryBrowsingInteractionTests
                 ExperimentalFeatures = new UiPreferences().ExperimentalFeatures.SetItem(ExperimentalFeatures.InfiniteScroll.Id, true)
             });
         }
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         ui.JSInterop.Setup<string>("galleryMedia.createStreamUrl", _ => true).SetResult("blob:test-media");
         ui.Services.AddSingleton<IGalleryCatalog>(new BrowsingWorkspaceFixture.BrowsingCatalogSource(vault.Scope.Catalog, records));
         ui.Services.AddSingleton<IGalleryMedia>(new BrowsingWorkspaceFixture.ThumbnailMedia());
@@ -277,7 +275,7 @@ public sealed class GalleryBrowsingInteractionTests
     {
         using var vault = new TestVault();
         await vault.InitializeAsync();
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         var gallery = await RenderGalleryAsync(ui);
         var selector = $"nav button[aria-label='{label}']";
         await gallery.Find(selector).ClickAsync();
@@ -295,7 +293,7 @@ public sealed class GalleryBrowsingInteractionTests
         await vault.InitializeAsync();
         var record = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "marked.png", "folder");
         await vault.Scope.Records.UpdateAsync(record.Id, edit => edit with { IsMarkedForDeletion = true });
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         var gallery = await RenderGalleryAsync(ui);
         await gallery.Find("nav button[aria-label=Trash]").ClickAsync();
         IElement TrashAction(string name) => gallery.FindAll("section[aria-label=Trash] button").Single(b => b.TextContent.Trim() == name);
@@ -329,7 +327,7 @@ public sealed class GalleryBrowsingInteractionTests
         await vault.InitializeAsync();
         var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
         await vault.Scope.Records.UpdateAsync(image.Id, edit => edit with { Tags = "portrait" });
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         var gallery = await RenderGalleryAsync(ui);
         await gallery.Find("nav button[aria-label=Organize]").ClickAsync();
         await gallery.Find("button[aria-label='Select sample']").ClickAsync();
@@ -347,7 +345,7 @@ public sealed class GalleryBrowsingInteractionTests
         await vault.InitializeAsync();
         var record = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "sample.png", "folder");
         await vault.Scope.Records.UpdateAsync(record.Id, edit => edit with { Tags = "cat, dog" });
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         var gallery = await RenderGalleryAsync(ui);
         await gallery.Find("button[aria-label='Select sample']").ClickAsync();
         await gallery.Find("nav button[aria-label=Organize]").ClickAsync();
@@ -371,7 +369,7 @@ public sealed class GalleryBrowsingInteractionTests
         await vault.Scope.Records.UpdateAsync(record.Id, edit => edit with { IsMarkedForDeletion = true });
         var missing = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng(40, 20)),
             "missing.png", vault.Root, Path.Combine(vault.Root, "missing.png"));
-        await using var ui = CreateContext(vault);
+        await using var ui = GalleryCapabilityTestSetup.CreateContext(vault);
         var gallery = ui.Render<Home>(parameters => parameters.Add(component => component.Route, "ingest"));
         await gallery.WaitForElementAsync("[aria-label='Ingest media sections']", TimeSpan.FromSeconds(10));
 
@@ -419,16 +417,5 @@ public sealed class GalleryBrowsingInteractionTests
         var gallery = ui.Render<Home>();
         await gallery.WaitForElementAsync("section[aria-label='Gallery']", TimeSpan.FromSeconds(10));
         return gallery;
-    }
-
-    private static BunitContext CreateContext(TestVault? vault = null)
-    {
-        var ui = new BunitContext();
-        ui.JSInterop.Mode = JSRuntimeMode.Loose;
-        ui.Services.AddSingleton<IConfiguration>(new ConfigurationManager());
-        ui.Services.AddShadCnBlazorComponents();
-        ui.Services.AddScoped<OrganizationHistory>();
-        if (vault is not null) ui.Services.AddGalleryCapabilities(vault.Scope);
-        return ui;
     }
 }

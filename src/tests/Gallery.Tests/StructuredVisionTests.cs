@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -14,6 +15,14 @@ namespace Gallery.Tests;
 
 public sealed class StructuredVisionTests
 {
+    private static JsonObject Scene(string description, JsonArray entities) => new()
+    {
+        ["scene"] = new JsonObject { ["description"] = description },
+        ["entities"] = entities,
+        ["tags"] = new JsonArray(),
+        ["suggested_tags"] = new JsonArray()
+    };
+
     private const string Document = """
         {"scene":{"description":"A man wearing a red hat stands beside a woman wearing a mustard-yellow hat.","booru_tags":["never assign me"]},
          "entities":[
@@ -45,7 +54,7 @@ public sealed class StructuredVisionTests
     public void Parse_WhenDescriptionCrossesLimit_ThenPreservesSurrogatePairsAndOriginalJson(int prefixLength, bool includesEmoji)
     {
         var description = new string('a', prefixLength) + "\U0001F600" + "b";
-        var content = JsonSerializer.Serialize(new { scene = new { description }, entities = Array.Empty<object>(), tags = Array.Empty<string>(), suggested_tags = Array.Empty<string>() });
+        var content = Scene(description, []).ToJsonString();
         using var json = JsonDocument.Parse(content);
         var expectedDescription = new string('a', Math.Min(prefixLength, 10_000)) + (includesEmoji ? "\U0001F600" : "");
         if (description.Length <= 10_000) expectedDescription = description;
@@ -80,17 +89,16 @@ public sealed class StructuredVisionTests
     public void Parse_BoundsWarningsForRepeatedMalformedAttributesAndLongEntityIds()
     {
         var id = new string('x', 200_000);
-        object?[] attributes = [.. Enumerable.Repeat<object?>(null, 5_000), new { name = "color", value = "blue" }];
-        var entities = new List<object> { new { id, kind = "object", description = "A blue object.", attributes } };
-        entities.AddRange(Enumerable.Range(0, 100).Select(index => (object)new { id = $"extra-{index}", kind = "", description = "" }));
-        var content = JsonSerializer.Serialize(new
+        var attributes = new JsonArray(new JsonNode?[5_000]) { new JsonObject { ["name"] = "color", ["value"] = "blue" } };
+        var entities = new JsonArray(new JsonObject
         {
-            scene = new { description = "A scene." },
-            entities,
-            relationships = Array.Empty<object>(),
-            tags = Array.Empty<string>(),
-            suggested_tags = Array.Empty<string>()
+            ["id"] = id, ["kind"] = "object", ["description"] = "A blue object.", ["attributes"] = attributes
         });
+        for (var index = 0; index < 100; index++)
+            entities.Add(new JsonObject { ["id"] = $"extra-{index}", ["kind"] = "", ["description"] = "" });
+        var response = Scene("A scene.", entities);
+        response["relationships"] = new JsonArray();
+        var content = response.ToJsonString();
         using var json = JsonDocument.Parse(content);
 
         var result = StructuredVision.Parse(json.RootElement);
@@ -108,12 +116,12 @@ public sealed class StructuredVisionTests
     [Fact]
     public void Parse_WhenRepeatedWarningsPrecedeDistinctWarnings_ThenPreservesDistinctDiagnostics()
     {
-        var content = JsonSerializer.Serialize(new
+        var content = new JsonObject
         {
-            scene = new { description = "A scene." },
-            entities = Array.Empty<object>(),
-            relationships = Enumerable.Repeat<object?>(null, 150)
-        });
+            ["scene"] = new JsonObject { ["description"] = "A scene." },
+            ["entities"] = new JsonArray(),
+            ["relationships"] = new JsonArray(new JsonNode?[150])
+        }.ToJsonString();
         using var json = JsonDocument.Parse(content);
 
         var warnings = StructuredVision.Parse(json.RootElement).VisionAnalysis!.Warnings;
@@ -129,13 +137,10 @@ public sealed class StructuredVisionTests
     public void Parse_WhenDiagnosticIdCrossesSurrogateBoundary_ThenPreservesValidUnicode()
     {
         var id = new string('x', 79) + "\U0001F600" + "tail";
-        var content = JsonSerializer.Serialize(new
+        var content = Scene("A scene.", new JsonArray(new JsonObject
         {
-            scene = new { description = "A scene." },
-            entities = new[] { new { id, kind = "", description = "", attributes = Array.Empty<object>() } },
-            tags = Array.Empty<string>(),
-            suggested_tags = Array.Empty<string>()
-        });
+            ["id"] = id, ["kind"] = "", ["description"] = "", ["attributes"] = new JsonArray()
+        })).ToJsonString();
         using var json = JsonDocument.Parse(content);
 
         var warning = Assert.Single(StructuredVision.Parse(json.RootElement).VisionAnalysis!.Warnings);
@@ -151,13 +156,13 @@ public sealed class StructuredVisionTests
         string fields, string tagsWarning, string suggestionsWarning)
     {
         using var tagFields = JsonDocument.Parse(fields);
-        var response = new Dictionary<string, object?>
+        var response = new JsonObject
         {
-            ["scene"] = new { description = "A sunlit scene.", booru_tags = new[] { "sunlight" } },
-            ["entities"] = Array.Empty<object>()
+            ["scene"] = new JsonObject { ["description"] = "A sunlit scene.", ["booru_tags"] = new JsonArray("sunlight") },
+            ["entities"] = new JsonArray()
         };
-        foreach (var field in tagFields.RootElement.EnumerateObject()) response[field.Name] = field.Value;
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(response));
+        foreach (var field in tagFields.RootElement.EnumerateObject()) response[field.Name] = JsonValue.Create(field.Value);
+        using var document = JsonDocument.Parse(response.ToJsonString());
 
         var result = StructuredVision.Parse(document.RootElement);
 
@@ -258,7 +263,7 @@ public sealed class StructuredVisionTests
         Assert.Contains("keep", approved.Tags);
         Assert.True(approved.IsReviewed);
         Assert.NotNull(approved.VisionFacts);
-        Assert.DoesNotContain("future_field", JsonSerializer.Serialize(approved)); // raw JSON is not in browse records
+        Assert.DoesNotContain("future_field", JsonSerializer.Serialize(approved, FixtureJson.Default.ImageRecord)); // raw JSON is not in browse records
         Assert.Contains("future_field", (await fixture.Scope.Vision.ReadVisionAnalysisAsync(image.Id))!.Json);
         await fixture.Scope.Settings.SaveViewAsync("Yellow hat", new GalleryFilter { Vision = new VisionQuery { Subject = "woman", Relationship = "wearing", Object = "hat", Attribute = "color", Value = "yellow" } });
         var backupDir = Path.Combine(fixture.Root, "backups");
@@ -417,7 +422,7 @@ public sealed class StructuredVisionTests
         {
             RequestCount++;
             Request = await request.Content!.ReadAsStringAsync(token);
-            return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Document } } } })) };
+            return new(HttpStatusCode.OK) { Content = new StringContent(CompletionFixture.Create(Document)) };
         }
     }
     private sealed class Fixture : IAsyncDisposable

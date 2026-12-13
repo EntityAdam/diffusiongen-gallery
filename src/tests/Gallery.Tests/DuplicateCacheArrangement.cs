@@ -10,10 +10,10 @@ internal static class DuplicateCacheArrangement
     public static async Task ArrangeAsync(TestVault fixture, IReadOnlyList<(ImageRecord ImageRecord, ulong Hash)> records)
     {
         foreach (var (record, _) in records)
-            await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(record), fixture.Session.Key, $"record:{record.Id}"));
+            await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(record, FixtureJson.Default.ImageRecord), fixture.Session.Key, $"record:{record.Id}"));
         var cachedHashes = records.ToDictionary(item => item.ImageRecord.Id,
-            item => new { PngSha256 = item.ImageRecord.ContentSha256, item.Hash });
-        var payload = VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(cachedHashes), fixture.Session.Key, "perceptual-hashes:v1");
+            item => new LegacyHash(item.ImageRecord.ContentSha256, item.Hash));
+        var payload = VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(cachedHashes, FixtureJson.Default.DictionaryStringLegacyHash), fixture.Session.Key, "perceptual-hashes:v1");
         await using var connection = new SqliteConnection($"Data Source={Path.Combine(fixture.Root, "gallery.db")};Pooling=False");
         await connection.OpenAsync();
         using var command = connection.CreateCommand();
