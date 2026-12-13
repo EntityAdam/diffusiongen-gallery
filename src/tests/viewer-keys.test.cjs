@@ -71,6 +71,25 @@ for (const shortcut of ["T", "E"]) {
     });
 }
 
+test("thumbnail shortcuts work without a card only in the gallery and leave browser zoom alone", async () => {
+    const { grid, key, calls, input, doc } = setup();
+    assert.equal(key("-").defaultPrevented, false);
+    grid.parentElement.classList.add("gallery-layout");
+    for (const modifier of ["ctrlKey", "metaKey", "altKey"])
+        assert.equal(key("+", doc.body, { [modifier]: true }).defaultPrevented, false);
+    assert.equal(key("=", input).defaultPrevented, false);
+    assert.equal(key("0").defaultPrevented, false);
+    assert.equal(key("-").defaultPrevented, true);
+    assert.equal(key("+", doc.body, { shiftKey: true }).defaultPrevented, true);
+    assert.equal(key("=").defaultPrevented, true);
+    await flush();
+    assert.deepEqual(calls, [
+        ["HandleGridKey", "-", "", false],
+        ["HandleGridKey", "+", "", true],
+        ["HandleGridKey", "=", "", false]
+    ]);
+});
+
 test("holding E does not request another export", async () => {
     const gallery = setup({ canUseGallerySelection: true });
     assert.equal(gallery.key("e", undefined, { repeat: true }).defaultPrevented, false);

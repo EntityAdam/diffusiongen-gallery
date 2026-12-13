@@ -1,6 +1,6 @@
 window.galleryGrid = {
     attached: false,
-    keys: ["0", "1", "2", "3", "4", "5", "f", "d", "x", "t", "e", "escape", "arrowleft", "arrowright", "arrowup", "arrowdown"],
+    keys: ["-", "+", "=", "0", "1", "2", "3", "4", "5", "f", "d", "x", "t", "e", "escape", "arrowleft", "arrowright", "arrowup", "arrowdown"],
     attach: function (reference, doc, owner) {
         const grid = window.galleryGrid;
         grid.detach();
@@ -49,7 +49,9 @@ window.galleryGrid = {
                 return;
             }
             if (key === "e" && event.repeat) return;
-            if (key === "t" || key === "e" ? !doc.querySelector("[data-can-use-gallery-selection=true]")
+            if (key === "-" || key === "+" || key === "=") {
+                if (!doc.querySelector(".gallery-layout")) return;
+            } else if (key === "t" || key === "e" ? !doc.querySelector("[data-can-use-gallery-selection=true]")
                 : key === "escape" ? !doc.querySelector("[data-has-selection=true]") : !id) return;
             event.preventDefault();
             const invocation = queue.then(() => reference.invokeMethodAsync("HandleGridKey", key, id ?? "", event.shiftKey === true));

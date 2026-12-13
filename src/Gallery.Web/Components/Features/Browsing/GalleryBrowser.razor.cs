@@ -44,7 +44,9 @@ public partial class GalleryBrowser
     public async Task HandleGridKeyAsync(string key, string id, bool shift)
     {
         if (TaggingOpen) return;
-        if (key == "t") OpenTagging();
+        if (key is "-" or "+" or "=")
+            await Commands.RunAsync("Saving thumbnail size...", () => State.AdjustThumbnailSizeAsync(key == "-" ? -1 : 1));
+        else if (key == "t") OpenTagging();
         else if (key == "e") await ExportSelectionAsync();
         else if (key == "escape") State.ClearSelection();
         else if (Catalog.ImagesById.TryGetValue(id, out var image))
