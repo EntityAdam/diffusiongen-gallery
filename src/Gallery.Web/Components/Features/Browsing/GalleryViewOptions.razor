@@ -5,7 +5,7 @@
             <Label For="gallery-thumbnail-size">Thumbnail size</Label>
             <div class="gallery-thumbnail-slider">
                 <input id="gallery-thumbnail-size" type="range" min="@UiPreferences.MinThumbnailScale" max="@UiPreferences.MaxThumbnailScale"
-                       step="5" value="@ThumbnailScale" aria-valuetext="@(ThumbnailScale)%" disabled="@Busy" @onchange="ChangeScaleAsync" />
+                       step="@GalleryBrowserState.ThumbnailScaleStep" value="@ThumbnailScale" aria-valuetext="@(ThumbnailScale)%" disabled="@Busy" @onchange="ChangeScaleAsync" />
                 <output for="gallery-thumbnail-size">@(ThumbnailScale)%</output>
             </div>
         }

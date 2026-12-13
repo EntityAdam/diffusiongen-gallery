@@ -202,6 +202,33 @@ public sealed class UiConsistencyTests
         Assert.Null(saved);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GallerySizeKeys_ChangeTheActiveViewWithoutACard(bool infiniteScroll)
+    {
+        using var vault = new TestVault();
+        await vault.InitializeAsync();
+        await vault.Scope.Settings.SavePreferencesAsync(new()
+        {
+            ExperimentalFeatures = new UiPreferences().ExperimentalFeatures.SetItem(ExperimentalFeatures.InfiniteScroll.Id, infiniteScroll)
+        });
+        await using var fixture = ComponentRenderFixture.Create(vault.Scope);
+        await fixture.RenderWorkspaceAsync();
+        var shortcuts = fixture.LatestComponent<GalleryGridShortcuts>();
+        Task Key(string key) => fixture.HtmlRenderer.Dispatcher.InvokeAsync(() => shortcuts.HandleGridKey(key, "", false));
+
+        await Key("-");
+        var smaller = await vault.Scope.Settings.LoadPreferencesAsync();
+        Assert.Equal(infiniteScroll ? 95 : 100, smaller.ThumbnailScale);
+        Assert.Equal(infiniteScroll ? "detail" : "compact", smaller.GridDensity);
+
+        await Key("+");
+        var restored = await vault.Scope.Settings.LoadPreferencesAsync();
+        Assert.Equal(100, restored.ThumbnailScale);
+        Assert.Equal("detail", restored.GridDensity);
+    }
+
     [Fact]
     public async Task GalleryExport_DownloadsOnlySelectedMediaAsOneFileOrAZip()
     {

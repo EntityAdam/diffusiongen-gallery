@@ -275,6 +275,18 @@ public sealed class GalleryBrowserState : IDisposable
         return changed;
     }
 
+    internal const int ThumbnailScaleStep = 5;
+
+    internal Task AdjustThumbnailSizeAsync(int direction)
+    {
+        if (InfiniteScroll)
+            return SetThumbnailScaleAsync(ThumbnailScale + direction * ThumbnailScaleStep);
+
+        var sizes = UiPreferences.Densities;
+        var index = Math.Clamp(sizes.IndexOf(Density) + direction, 0, sizes.Length - 1);
+        return SetDensityAsync(sizes[index]);
+    }
+
     public async Task SetDensityAsync(string value)
     {
         if (Density == value) return;
