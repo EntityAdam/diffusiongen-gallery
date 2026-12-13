@@ -258,7 +258,7 @@ internal sealed class GalleryDriveQueue : IDisposable
                 DriveOperationProcessor.PayloadPurpose(driveOperation.Kind, driveOperation.Target.AsSpan()));
             try
             {
-                return JsonSerializer.Deserialize<DriveOperationPayload>(plain)
+                return JsonSerializer.Deserialize(plain, StorageJson.Default.DriveOperationPayload)
                     ?? throw new JsonException("Empty drive operation payload.");
             }
             finally { CryptographicOperations.ZeroMemory(plain); }

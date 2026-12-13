@@ -14,7 +14,7 @@ internal sealed record ExpectedVisionObligation
     public ExpectedVisionObligation(string name, object? value, VisionComparison comparison = VisionComparison.Equal)
     {
         Name = name;
-        ValueJson = JsonSerializer.Serialize(value);
+        ValueJson = AssertionJson.Text(value);
         Fragment = value as string;
         Comparison = comparison;
     }
@@ -35,13 +35,13 @@ internal static class AsserterVisionScenario
             var present = actualVisionValues.TryGetValue(obligation.Name, out var value);
             var matches = present && obligation.Comparison switch
             {
-                VisionComparison.Equal => obligation.ValueJson == JsonSerializer.Serialize(value),
+                VisionComparison.Equal => obligation.ValueJson == AssertionJson.Text(value),
                 VisionComparison.Contains => value is string text && obligation.Fragment is string fragment && text.Contains(fragment, StringComparison.OrdinalIgnoreCase),
                 VisionComparison.Excludes => value is string text && obligation.Fragment is string fragment && !text.Contains(fragment, StringComparison.OrdinalIgnoreCase),
                 _ => false
             };
             if (!matches)
-                discrepancies.Add($"{obligation.Name}: Expected ({obligation.Comparison}): {obligation.ValueJson}; Actual: {(present ? JsonSerializer.Serialize(value) : "<missing evidence>")}");
+                discrepancies.Add($"{obligation.Name}: Expected ({obligation.Comparison}): {obligation.ValueJson}; Actual: {(present ? AssertionJson.Text(value) : "<missing evidence>")}");
         }
         Assert.True(discrepancies.Count == 0,
             $"VISION SCENARIO ASSERTION FAILED\n{discrepancies.Count}-of-{expectedVisionScenario.Obligations.Length} obligations failed.\n" + string.Join("\n", discrepancies) + "\nBusiness Rule Violated: " + expectedVisionScenario.BusinessRule);

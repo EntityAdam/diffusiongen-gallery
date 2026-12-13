@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using Gallery.Core.Features.Ingestion.Gateways;
 
 namespace Gallery.Tests;
@@ -14,18 +13,10 @@ public static class VideoCleanupContracts
     {
         // Arrange
         using var process = new Process();
-        var execute = typeof(VideoTools).GetMethod("ExecuteProcessAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
-        AggregateException? failure = null;
 
-        // Act
-        try
-        {
-            await (Task<byte[]>)execute.Invoke(null, [process, "test-tool", CancellationToken.None])!;
-        }
-        catch (AggregateException exception) { failure = exception; }
+        var aggregate = await Assert.ThrowsAsync<AggregateException>(
+            () => VideoTools.ExecuteProcessAsync(process, "test-tool", CancellationToken.None));
 
-        // Assert
-        var aggregate = Assert.IsType<AggregateException>(failure);
         Assert.Contains("test-tool", aggregate.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("failed", aggregate.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Collection(aggregate.InnerExceptions,

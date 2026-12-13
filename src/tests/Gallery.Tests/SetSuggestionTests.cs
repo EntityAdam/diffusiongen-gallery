@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Text.Json;
 using Gallery.Core.Features.Vision.Endpoints;
@@ -33,7 +34,7 @@ public sealed class SetSuggestionTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Body = await request.Content!.ReadAsStringAsync(token);
-            return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = JsonSerializer.Serialize(new { setId = resultId }) } } } })) };
+            return new(HttpStatusCode.OK) { Content = new StringContent(CompletionFixture.Create(new JsonObject { ["setId"] = resultId }.ToJsonString())) };
         }
     }
 }

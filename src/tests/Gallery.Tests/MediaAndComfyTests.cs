@@ -265,7 +265,7 @@ public sealed class MediaAndComfyTests
             MetadataVersion = metadataVersion
         };
         await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(legacy), fixture.Session.Key, $"record:{record.Id}"));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(legacy, FixtureJson.Default.ImageRecord), fixture.Session.Key, $"record:{record.Id}"));
 
         // Act
         var records = await fixture.Scope.Catalog.LoadAsync();
@@ -424,7 +424,7 @@ public sealed class MediaAndComfyTests
     {
         var record = await fixture.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "legacy-metadata.png", "folder");
         var legacy = record with { Metadata = metadata, MetadataVersion = 0, Generation = null };
-        await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(legacy), fixture.Session.Key, $"record:{record.Id}"));
+        await fixture.RawStore.UpdateAsync(record.Id, VaultCrypto.Encrypt(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(legacy, FixtureJson.Default.ImageRecord), fixture.Session.Key, $"record:{record.Id}"));
         return legacy;
     }
 

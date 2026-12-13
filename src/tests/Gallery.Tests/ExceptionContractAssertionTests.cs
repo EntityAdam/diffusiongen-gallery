@@ -25,12 +25,6 @@ public sealed class ExceptionContractAssertionTests
         Assert.Equal(5.5m, context.ValuesByName["Decimal"]);
         Assert.Equal(true, context.ValuesByName["Bool"]);
         Assert.Equal(date, context.ValuesByName["DateTime"]);
-        var addTypes = typeof(ContextualData).GetMethods().Where(method => method.Name == "Add")
-            .Select(method => method.GetParameters()[1].ParameterType).ToHashSet();
-        Assert.True(addTypes.SetEquals([typeof(string), typeof(int), typeof(long), typeof(float),
-            typeof(double), typeof(decimal), typeof(bool), typeof(DateTime)]));
-        Assert.All(typeof(ContextualData).GetConstructors(), constructor => Assert.Empty(constructor.GetParameters()));
-        Assert.Throws<ArgumentNullException>(() => context.Add("Null", (string)null!));
     }
 
     [Fact]

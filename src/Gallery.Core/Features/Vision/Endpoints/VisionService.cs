@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Gallery.Core.Models;
 using Gallery.Core.Services.Processors;
 
@@ -282,7 +283,7 @@ internal sealed partial class VisionService
                 ? " For suggested_tags, propose useful new gallery tags; exclude names in Existing tags when supplied."
                 : " Return suggested_tags: []; new gallery tag suggestions are disabled.";
         }
-        if (shouldIncludeExistingTags) prompt += " Existing tags: " + JsonSerializer.Serialize(existingTags);
+        if (shouldIncludeExistingTags) prompt += " Existing tags: " + JsonSerializer.Serialize(existingTags!, VisionJson.Default.IReadOnlyListString);
         return (systemPrompt, prompt);
     }
 
@@ -293,24 +294,26 @@ internal sealed partial class VisionService
         Uri uri, string model, string imageData, string systemPrompt, string prompt)
     {
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uri);
-        httpRequestMessage.Content = JsonContent.Create(new
-        {
-            model,
-            temperature = visionSettings.AnalysisTemperature,
-            max_tokens = visionSettings.StructuredAnalysis ? visionSettings.StructuredAnalysisMaxTokens
-                : visionSettings.AnalysisMaxTokens,
-            messages = new object[]
-            {
-                new { role = "system", content = systemPrompt },
-                new { role = "user", content = new object[]
-                {
-                    new { type = "text", text = prompt },
-                    new { type = "image_url", image_url = new { url = imageData } }
-                }}
-            }
-        });
+        var maxTokens = visionSettings.StructuredAnalysis ? visionSettings.StructuredAnalysisMaxTokens
+            : visionSettings.AnalysisMaxTokens;
+        httpRequestMessage.Content = CompletionContent(model, visionSettings.AnalysisTemperature, maxTokens,
+            systemPrompt, new JsonArray(
+                new JsonObject { ["type"] = "text", ["text"] = prompt },
+                new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = imageData } }));
         return httpRequestMessage;
     }
+
+    private static JsonContent CompletionContent(string model, double temperature, int maxTokens,
+        string systemPrompt, JsonNode content) =>
+        JsonContent.Create(new JsonObject
+        {
+            ["model"] = model,
+            ["temperature"] = temperature,
+            ["max_tokens"] = maxTokens,
+            ["messages"] = new JsonArray(
+                new JsonObject { ["role"] = "system", ["content"] = systemPrompt },
+                new JsonObject { ["role"] = "user", ["content"] = content })
+        }, VisionJson.Default.JsonObject);
 
     private static (string Description, string Tags) ParseAnalysis(JsonDocument jsonDocument)
     {

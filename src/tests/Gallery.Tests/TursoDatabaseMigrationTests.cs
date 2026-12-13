@@ -19,7 +19,7 @@ public sealed class TursoDatabaseMigrationTests
 
         Assert.Equal(ConnectionState.Open, fixture.Connection.State);
         Assert.Equal(1L, Scalar(fixture.Connection, "SELECT version FROM catalog_format WHERE id=1"));
-        Assert.Equal(Baseline, Scalar(fixture.Connection, "SELECT ScriptName FROM turso_schema_versions ORDER BY ScriptName LIMIT 1"));
+        AssertJournal(fixture.Connection);
         Assert.Equal(3L, Scalar(fixture.Connection, "SELECT COUNT(*) FROM pragma_table_info('media') WHERE name IN ('set_id','set_order','legacy_collections')"));
         Assert.Equal(4L, Scalar(fixture.Connection, "SELECT COUNT(*) FROM turso_schema_versions"));
         Assert.Equal(1L, Scalar(fixture.Connection, "SELECT COUNT(*) FROM pragma_table_info('media') WHERE name='original_deletion'"));
@@ -83,12 +83,43 @@ public sealed class TursoDatabaseMigrationTests
         Assert.Equal(1L, Scalar(fixture.Connection, "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type='table'"));
     }
 
+    [Fact]
+    public void Partially_journaled_catalog_preserves_baseline_and_applies_remaining_migrations()
+    {
+        using var fixture = new DatabaseFixture();
+        CreateLegacyCatalog(fixture.Connection);
+        Execute(fixture.Connection, "CREATE TABLE turso_schema_versions (ScriptName TEXT PRIMARY KEY NOT NULL, Applied TEXT NOT NULL) STRICT");
+        Execute(fixture.Connection, $"INSERT INTO turso_schema_versions VALUES ('{Baseline}', '2025-01-01')");
+
+        TursoGalleryDatabase.Upgrade(fixture.Connection);
+
+        AssertJournal(fixture.Connection);
+        Assert.Equal("2025-01-01", Scalar(fixture.Connection, $"SELECT Applied FROM turso_schema_versions WHERE ScriptName='{Baseline}'"));
+        Assert.Equal(5L, Scalar(fixture.Connection, """
+            SELECT COUNT(*) FROM pragma_table_info('media')
+            WHERE name IN ('set_id','set_order','legacy_collections','vision_facts','original_deletion')
+            """));
+    }
+
+    private static void AssertJournal(DbConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ScriptName FROM turso_schema_versions ORDER BY rowid";
+        using var reader = command.ExecuteReader();
+        var scripts = new List<string>();
+        while (reader.Read()) scripts.Add(reader.GetString(0));
+        Assert.Equal([
+            Baseline,
+            "Gallery.Migrations.Turso.Scripts.M0002_CollectionPlacement.cs",
+            "Gallery.Migrations.Turso.Scripts.M0003_VisionAnalysis.cs",
+            "Gallery.Migrations.Turso.Scripts.M0004_OriginalDeletion.cs"
+        ], scripts);
+    }
+
     private static void CreateLegacyCatalog(DbConnection connection)
     {
-        using var stream = typeof(TursoGalleryDatabase).Assembly.GetManifestResourceStream(
-            "Gallery.Migrations.Turso.Schema.M0001_Catalog.sql")!;
-        using var reader = new StreamReader(stream);
-        foreach (var statement in reader.ReadToEnd().Split("-- next", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        var schema = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "TursoCatalogV1.sql"));
+        foreach (var statement in schema.Split("-- next", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             Execute(connection, statement);
     }
 

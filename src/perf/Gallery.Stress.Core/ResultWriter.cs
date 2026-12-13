@@ -1,8 +1,6 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text;
 using System.Runtime;
 
@@ -22,7 +20,6 @@ public sealed record ResultEnvironment(int SchemaVersion, string RunId, DateTime
 
 public sealed class ResultWriter
 {
-    public static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new JsonStringEnumConverter() } };
     private readonly string resultsDirectory;
     public ResultEnvironment Environment { get; }
 
@@ -35,7 +32,7 @@ public sealed class ResultWriter
         Environment = CaptureEnvironment();
     }
 
-    public async Task AppendAsync(string name, object row, CancellationToken cancellationToken = default)
+    public async Task AppendAsync(string name, JsonElement row, CancellationToken cancellationToken = default)
     {
         if (name != Path.GetFileName(name)) throw new ArgumentException("A result name must be a filename.");
         if (!name.EndsWith(".jsonl", StringComparison.Ordinal)) name += ".jsonl";
@@ -49,7 +46,7 @@ public sealed class ResultWriter
                 await file.WriteAsync("\n"u8.ToArray(), cancellationToken);
         }
         file.Seek(0, SeekOrigin.End);
-        await file.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(row, JsonOptions) + "\n"), cancellationToken);
+        await file.WriteAsync(Encoding.UTF8.GetBytes(row.GetRawText() + "\n"), cancellationToken);
     }
 
     public static string DescribeDrive(string path)
@@ -80,7 +77,7 @@ public sealed class ResultWriter
         }
         catch (System.ComponentModel.Win32Exception) { }
         return new(3, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, commit,
-            typeof(ResultWriter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
+            GalleryBuildInfo.InformationalVersion,
             RuntimeInformation.OSDescription, RuntimeInformation.FrameworkDescription, System.Environment.ProcessorCount,
             GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, "user-declared:unknown", "unknown");
     }

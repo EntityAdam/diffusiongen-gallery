@@ -15,7 +15,7 @@ public static class StressResources
         Directory.CreateDirectory(workspace);
         var manifest = System.IO.Path.Combine(workspace, "stress-resources.json");
         var resources = File.Exists(manifest)
-            ? JsonSerializer.Deserialize<List<Resource>>(await File.ReadAllTextAsync(manifest, token))! : [];
+            ? JsonSerializer.Deserialize(await File.ReadAllTextAsync(manifest, token), StateJson.Default.ListResource)! : [];
         var resource = new Resource(Safety.CanonicalPath(path), kind);
         if (!resources.Contains(resource)) resources.Add(resource);
         await StressVault.SaveAtomicAsync(manifest, resources, token);
@@ -26,12 +26,12 @@ public static class StressResources
         Safety.ValidateOutputPath(options.Workspace);
         var resources = new List<Resource>();
         foreach (var manifest in Directory.EnumerateFiles(options.Workspace, "stress-resources.json", SearchOption.AllDirectories))
-            resources.AddRange(JsonSerializer.Deserialize<List<Resource>>(await File.ReadAllTextAsync(manifest, token))!);
+            resources.AddRange(JsonSerializer.Deserialize(await File.ReadAllTextAsync(manifest, token), StateJson.Default.ListResource)!);
         // Legacy/interrupted build state can precede manifest registration; retain support with the same marker checks.
         var statePath = System.IO.Path.Combine(options.Workspace, "state.json");
         if (File.Exists(statePath))
         {
-            var state = JsonSerializer.Deserialize<BuildState>(await File.ReadAllTextAsync(statePath, token))!;
+            var state = JsonSerializer.Deserialize(await File.ReadAllTextAsync(statePath, token), StateJson.Default.BuildState)!;
             resources.Add(new(state.Staging, "staging")); resources.Add(new(state.Vault, "vault"));
         }
         resources = resources.Distinct().ToList();

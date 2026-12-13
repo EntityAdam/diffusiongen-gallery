@@ -37,7 +37,7 @@ public static class BuildCommand
         var initial = new BuildState(vault, staging, media, options.Int("seed", 42), options.Get("size-dist", "fixed:1MB"), options.Get("metadata-dist", "uniform:8KB-60KB"), CatalogBackend: backend);
         Directory.CreateDirectory(options.Workspace);
         var statePath = Path.Combine(options.Workspace, "state.json");
-        var state = File.Exists(statePath) ? JsonSerializer.Deserialize<BuildState>(await File.ReadAllTextAsync(statePath, token))! : initial;
+        var state = File.Exists(statePath) ? JsonSerializer.Deserialize(await File.ReadAllTextAsync(statePath, token), StateJson.Default.BuildState)! : initial;
         if (state with { Files = 0, MediaBytes = 0, Batch = 0, Pending = 0, CatalogBytes = 0, MeasuredTargets = null } != initial)
             throw new InvalidOperationException("Resume configuration differs from state.json; reuse the original paths, backend, seed and distributions.");
         var sizes = SizeDistribution.Parse(state.Sizes);
@@ -82,7 +82,7 @@ public static class BuildCommand
             var recovery = new Stopwatch();
             long generatedBytes = 0, regeneratedFiles = 0, reusedFiles = 0, committedFiles = 0;
             IngestionTimingReport? report = null;
-            Dictionary<string, object> catalogMetrics;
+            Dictionary<string, MetricSummary> catalogMetrics;
             var receiptsPath = Path.Combine(options.Workspace, $"generation-{state.Batch:D6}.jsonl");
             using (var telemetry = new VaultOpenListener())
             await using (var catalogOperation = await service.OpenCatalogOperationAsync())
@@ -173,11 +173,23 @@ public static class BuildCommand
             var catalogBytes = new FileInfo(Path.Combine(vault, "gallery.db")).Length;
             var next = state with { Files = state.Files + count, MediaBytes = state.MediaBytes + generatedBytes, Batch = state.Batch + 1, Pending = 0, CatalogBytes = catalogBytes };
             // Batch is a stable identity: report deduplicates retry rows if a crash occurs between append and checkpoint.
-            await results.AppendAsync("ingestion", new { env = results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), MediaDrive = ResultWriter.DescribeDrive(media), StagingDrive = ResultWriter.DescribeDrive(staging), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") }, label = target.ToString(), batch = state.Batch,
-                cumulativeFiles = next.Files, cumulativeMediaBytes = next.MediaBytes, catalogBytes,
-                walBytes = File.Exists(Path.Combine(vault, "gallery.db-wal")) ? new FileInfo(Path.Combine(vault, "gallery.db-wal")).Length : 0, report,
-                generationMs = generation.Elapsed.TotalMilliseconds, recoveryMs = recovery.Elapsed.TotalMilliseconds,
-                generatedBytes, regeneratedFiles, reusedFiles, committedFiles, catalogMetrics, recovered = recovering }, CancellationToken.None);
+            await results.AppendAsync("ingestion", JsonSerializer.SerializeToElement(new IngestionRow(
+                Env: results.Environment with { CatalogBackend = StressVault.BackendName(backend), VaultDrive = ResultWriter.DescribeDrive(vault), MediaDrive = ResultWriter.DescribeDrive(media), StagingDrive = ResultWriter.DescribeDrive(staging), DefenderExclusion = "user-declared:" + options.Get("defender-exclusion", "unknown") },
+                Label: target.ToString(),
+                Batch: state.Batch,
+                CumulativeFiles: next.Files,
+                CumulativeMediaBytes: next.MediaBytes,
+                CatalogBytes: catalogBytes,
+                WalBytes: File.Exists(Path.Combine(vault, "gallery.db-wal")) ? new FileInfo(Path.Combine(vault, "gallery.db-wal")).Length : 0,
+                Report: report,
+                GenerationMs: generation.Elapsed.TotalMilliseconds,
+                RecoveryMs: recovery.Elapsed.TotalMilliseconds,
+                GeneratedBytes: generatedBytes,
+                RegeneratedFiles: regeneratedFiles,
+                ReusedFiles: reusedFiles,
+                CommittedFiles: committedFiles,
+                CatalogMetrics: catalogMetrics,
+                Recovered: recovering), ReportJson.Default.IngestionRow), CancellationToken.None);
             await StressVault.SaveAtomicAsync(statePath, next, CancellationToken.None);
             Directory.Delete(batch, recursive: true);
             File.Delete(receiptsPath);

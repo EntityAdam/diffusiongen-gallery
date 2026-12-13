@@ -29,7 +29,7 @@ public abstract class GalleryException : Exception
     public LogEventBase? LogEvent { get; }
     public Severity Severity => Severity.Error;
     public ContextualData ContextualDataByName => BuildDiagnosticContext();
-    public string ToJson() => JsonSerializer.Serialize(ContextualDataByName.ValuesByName);
+    public string ToJson() => JsonSerializer.Serialize(ContextualDataByName.ValuesByName, DiagnosticJson.Default.Values);
     public string ToDiagnosticString() => string.Join(Environment.NewLine,
         ContextualDataByName.ValuesByName.Where(pair => pair.Key != StackTraceKey)
             .Select(pair => $"{pair.Key}: {(pair.Key == "HttpStatusCode" ? HttpStatusCode : pair.Value)}")

@@ -1,3 +1,4 @@
+using Gallery.Core.Infrastructure.Persistence;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Gallery.Core.Features.Vaults.Security;
@@ -26,7 +27,7 @@ internal static class DriveOperationProcessor
 
     private static byte[] ProtectPayload(DriveOperationPayload driveOperationPayload, byte[] key, string purpose)
     {
-        var plaintext = JsonSerializer.SerializeToUtf8Bytes(driveOperationPayload);
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(driveOperationPayload, StorageJson.Default.DriveOperationPayload);
         try { return VaultCrypto.Encrypt(plaintext, key, purpose); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
@@ -34,7 +35,7 @@ internal static class DriveOperationProcessor
     private static DriveOperationPayload UnprotectPayload(ReadOnlySpan<byte> payload, byte[] key, string purpose)
     {
         var plaintext = VaultCrypto.Decrypt(payload, key, purpose);
-        try { return JsonSerializer.Deserialize<DriveOperationPayload>(plaintext) ?? throw new InvalidOperationException("Drive operation payload is empty."); }
+        try { return JsonSerializer.Deserialize(plaintext, StorageJson.Default.DriveOperationPayload) ?? throw new InvalidOperationException("Drive operation payload is empty."); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 }

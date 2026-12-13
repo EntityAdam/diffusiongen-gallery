@@ -15,13 +15,15 @@ try
         case "cleanup": await StressResources.CleanupAsync(options, cancellation.Token); break;
         case "measure-open": await MeasureOpenCommand.RunAsync(options, cancellation.Token); break;
         case "open-once":
-            Console.WriteLine(JsonSerializer.Serialize(await OpenOnceCommand.RunAsync(options, cancellation.Token), ResultWriter.JsonOptions)); break;
+            Console.WriteLine((await OpenOnceCommand.RunAsync(options, cancellation.Token)).GetRawText()); break;
         case "profile-catalog":
             Safety.ValidateOutputPath(options.Workspace);
             var writer = new ResultWriter(options.Workspace);
             var profile = await CatalogProfiler.ProfileAsync(options.Required("db"), cancellation.Token);
-            await writer.AppendAsync("catalog-profile", new { env = writer.Environment with { CatalogBackend = "sqlite" }, profile }, cancellation.Token);
-            Console.WriteLine(JsonSerializer.Serialize(profile, ResultWriter.JsonOptions)); break;
+            await writer.AppendAsync("catalog-profile", JsonSerializer.SerializeToElement(new ProfileRow(
+                Env: writer.Environment with { CatalogBackend = "sqlite" },
+                Profile: profile), ReportJson.Default.ProfileRow), cancellation.Token);
+            Console.WriteLine(JsonSerializer.Serialize(profile, ReportJson.Default.CatalogProfile)); break;
         case "simulate-catalog": await SimulateCatalogCommand.RunAsync(options, cancellation.Token); break;
         case "large-images": await LargeImageSuiteCommand.RunAsync(options, cancellation.Token); break;
         case "large-ingest-once": await LargeImageSuiteCommand.IngestOnceAsync(options, cancellation.Token); break;

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gallery.Core.Features.Vaults.Session;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
@@ -21,9 +20,7 @@ public sealed class NativeCreationRecoveryTests
         try
         {
             await InterruptCreationAsync(destination, "catalog");
-            var lifetime = (GalleryLifetime)typeof(GalleryScope)
-                .GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(fixture.Scope)!;
+            var lifetime = fixture.Lifetime;
             lifetime.EnsureCheckout();
             if (occupied) await File.WriteAllTextAsync(Path.Combine(destination, "keep.txt"), "keep");
 

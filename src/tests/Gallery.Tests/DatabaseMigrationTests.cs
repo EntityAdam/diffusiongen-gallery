@@ -152,10 +152,36 @@ public sealed class DatabaseMigrationTests
         Assert.Equal(1L, command.ExecuteScalar());
     }
 
+    [Fact]
+    public void Upgrade_WhenLastMigrationIsMissing_ThenDetectsAndAppliesItOnce()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        Assert.True(GalleryDatabase.IsUpgradeRequired(connection));
+        GalleryDatabase.Upgrade(connection);
+        Assert.False(GalleryDatabase.IsUpgradeRequired(connection));
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            DROP TRIGGER vision_analysis_image_delete;
+            DROP TABLE vision_analysis;
+            DELETE FROM SchemaVersions WHERE ScriptName = 'Gallery.Migrations.Scripts.M0003_VisionAnalysis.sql';
+            """;
+        command.ExecuteNonQuery();
+        Assert.True(GalleryDatabase.IsUpgradeRequired(connection));
+
+        GalleryDatabase.Upgrade(connection);
+
+        Assert.False(GalleryDatabase.IsUpgradeRequired(connection));
+        AssertJournal(connection);
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('vision_analysis','vision_analysis_image_delete')";
+        Assert.Equal(2L, command.ExecuteScalar());
+    }
+
     private static void AssertJournal(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT ScriptName FROM SchemaVersions ORDER BY ScriptName";
+        command.CommandText = "SELECT ScriptName FROM SchemaVersions ORDER BY rowid";
         using var reader = command.ExecuteReader();
         var scripts = new List<string>();
         while (reader.Read()) scripts.Add(reader.GetString(0));

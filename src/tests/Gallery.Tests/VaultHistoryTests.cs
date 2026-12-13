@@ -15,7 +15,7 @@ public sealed class VaultHistoryTests : IDisposable
         Directory.CreateDirectory(root);
         var first = Path.Combine(root, "first");
         var second = Path.Combine(root, "second");
-        File.WriteAllText(Path.Combine(root, "last-vault.json"), JsonSerializer.Serialize(first));
+        File.WriteAllText(Path.Combine(root, "last-vault.json"), JsonSerializer.Serialize(first, FixtureJson.Default.String));
         var history = new VaultHistory(root);
         Assert.Equal([first], history.ReadGalleries());
 
@@ -43,7 +43,7 @@ public sealed class VaultHistoryTests : IDisposable
         Directory.CreateDirectory(root);
         var first = Path.Combine(root, "first");
         var second = Path.Combine(root, "second");
-        File.WriteAllText(Path.Combine(root, "galleries.json"), JsonSerializer.Serialize(new[] { first }));
+        File.WriteAllText(Path.Combine(root, "galleries.json"), JsonSerializer.Serialize(new[] { first }, FixtureJson.Default.StringArray));
         File.WriteAllText(Path.Combine(root, "last-vault.json"), "{not-json");
 
         var history = new VaultHistory(root);
@@ -61,7 +61,7 @@ public sealed class VaultHistoryTests : IDisposable
         Directory.CreateDirectory(root);
         var first = Path.Combine(root, "first");
         var second = Path.Combine(root, "second");
-        File.WriteAllText(Path.Combine(root, "last-vault.json"), JsonSerializer.Serialize(first));
+        File.WriteAllText(Path.Combine(root, "last-vault.json"), JsonSerializer.Serialize(first, FixtureJson.Default.String));
         var malformed = "{not-json";
         File.WriteAllText(Path.Combine(root, "galleries.json"), malformed);
 
@@ -83,7 +83,7 @@ public sealed class VaultHistoryTests : IDisposable
         var malformed = "{not-json";
         var galleriesPath = Path.Combine(root, "galleries.json");
         File.WriteAllText(galleriesPath, malformed);
-        File.WriteAllText(Path.Combine(root, "last-vault.json"), JsonSerializer.Serialize(Path.Combine(root, "first")));
+        File.WriteAllText(Path.Combine(root, "last-vault.json"), JsonSerializer.Serialize(Path.Combine(root, "first"), FixtureJson.Default.String));
         using var lockHandle = new FileStream(galleriesPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var history = new VaultHistory(root);
 

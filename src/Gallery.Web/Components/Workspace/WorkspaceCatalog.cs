@@ -6,7 +6,7 @@ namespace Gallery.Web.Components.Workspace;
 // One instance belongs to one unlocked workspace. Background publications use
 // its renderer dispatcher, and generations prevent old loads surviving a reload/lock.
 public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalog, IGalleryCollections galleryCollections,
-    IGalleryTags galleryTags, ILogger logger, Func<Func<Task>, Task> dispatch) : IDisposable
+    IGalleryTags galleryTags, ILogger logger, Func<Func<Task>, Task> dispatch) : IDisposable, IAsyncDisposable
 {
     public IReadOnlyList<ImageRecord> Images { get; private set; } = [];
     public IReadOnlyDictionary<string, ImageRecord> ImagesById { get; private set; } = new Dictionary<string, ImageRecord>();
@@ -185,8 +185,15 @@ public sealed class WorkspaceCatalog(IGalleryVault vault, IGalleryCatalog catalo
         }
     }
 
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        await load;
+    }
+
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
         CancelLoad();
         Changed = null;

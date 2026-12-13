@@ -89,66 +89,22 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback BackToGallery { get; set; }
     [Parameter] public EventCallback<(ImageRecord[] Images, string InitialId)> Open { get; set; }
-    private CollectionBrowsingIndex? browsingIndex;
-    private IReadOnlyList<ImageRecord>? indexedImages;
-    private CollectionCatalog? indexedCatalog;
-    private bool indexedTrash;
-    private CollectionBrowsingIndex Index
-    {
-        get
-        {
-            if (browsingIndex is null || !ReferenceEquals(indexedImages, Images)
-                || !ReferenceEquals(indexedCatalog, Catalog) || indexedTrash != includeTrash)
-            {
-                browsingIndex = CollectionBrowsingIndex.Create(Catalog, Images, includeTrash);
-                indexedImages = Images;
-                indexedCatalog = Catalog;
-                indexedTrash = includeTrash;
-            }
-            return browsingIndex;
-        }
-    }
-    private CollectionDefinition? Collection => Location.CollectionId is { } id ? Index.Collections.GetValueOrDefault(id) : null;
-    private MediaSet? Set => Location.SetId is { } id && Index.Sets.GetValueOrDefault(id) is { } set
-        && set.CollectionId == Collection?.Id ? set : null;
+    private CollectionMediaProjection? projection;
+    private CollectionMediaProjection Projection => projection ??= new(GalleryCatalog);
+    private CollectionBrowsingIndex Index => Projection.GetIndex(Catalog, Images, includeTrash);
+    private CollectionDefinition? Collection => Index.CollectionAt(Location);
+    private MediaSet? Set => Index.SetAt(Location);
     private IEnumerable<MediaSet> CollectionSets => Collection is { } collection ? Index.SetsByCollection[collection.Id] : [];
     private IEnumerable<ImageRecord> CollectionMedia => Collection is { } collection ? Index.MediaByCollection[collection.Id] : [];
     private IEnumerable<CollectionDefinition> VisibleCollections => (sort == "name" ? Catalog.Collections.OrderBy(item => item.Name) : Catalog.Collections.OrderByDescending(item => item.UpdatedAt)).Where(item => item.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
     private IEnumerable<MediaSet> VisibleSets => (sort == "name" ? CollectionSets.OrderBy(item => item.Name) : CollectionSets).Where(item => item.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
-    private bool ShowsMedia => choosingMedia || Set is not null || Location.Unorganized || Location.AllMedia;
+    private bool ShowsMedia => Index.ShowsMedia(Location, choosingMedia);
     private string Title => choosingMedia ? "Choose media" : Location.Unorganized ? "Unorganized" : Set?.Name ?? Collection?.Name ?? "Collections";
     private string Subtitle => Location.Unorganized ? $"{ScopedMedia.Count()} media without a set. Select items, then choose their destination." : Set is not null ? $"{ScopedMedia.Count()} media · {Collection?.Name}" : Collection is not null ? CollectionSummary(Collection.Id) : "A home for related sets. Tags work across every collection.";
     private string SearchLabel => ShowsMedia ? $"Search {(choosingMedia ? "library" : Title)}…" : Collection is null ? "Search collections…" : "Search sets…";
-    private IEnumerable<ImageRecord> ScopedMedia => choosingMedia ? Index.Images : Location.Unorganized ? Index.MediaBySet[null]
-        : Set is { } set ? Index.MediaBySet[set.Id] : CollectionMedia;
-    private CollectionBrowsingIndex? projectedIndex;
-    private (CollectionLocation Location, string Query, string Sort, int Rating, bool Favorites, bool Choosing) projectedView;
-    private IReadOnlyList<ImageRecord> projectedMedia = [];
-    private IReadOnlyList<ImageRecord> Media
-    {
-        get
-        {
-            var index = Index;
-            var view = (Location, query, sort, minRating, favoritesOnly, choosingMedia);
-            if (!ReferenceEquals(projectedIndex, index) || projectedView != view)
-            {
-                // Container pages need counts, but never filter, sort or decrypt media previews.
-                if (!ShowsMedia) projectedMedia = [];
-                else
-                {
-                    var filtered = GalleryCatalog.Filter(ScopedMedia, new GalleryFilter
-                    { Search = query, MinRating = minRating,
-                      IncludesFavoritesOnly = favoritesOnly, Deletion = includeTrash ? GalleryFilter.AnyValue : "active" });
-                    projectedMedia = (sort == "name" ? filtered.OrderBy(image => image.Name)
-                        : sort == "sequence" ? filtered.OrderBy(image => image.SetOrder).ThenBy(image => image.Id)
-                        : filtered.OrderByDescending(image => image.ImportedAt)).ToArray();
-                }
-                projectedIndex = index;
-                projectedView = view;
-            }
-            return projectedMedia;
-        }
-    }
+    private IEnumerable<ImageRecord> ScopedMedia => Index.ScopedMedia(Location, choosingMedia);
+    private IReadOnlyList<ImageRecord> Media => Projection.GetMedia(Catalog, Images, Location, query, sort,
+        minRating, favoritesOnly, choosingMedia, includeTrash);
     private const int PageSize = 12;
     private int page, minRating;
     private bool includeTrash, favoritesOnly, listView, choosingMedia, destination, working, disposed;

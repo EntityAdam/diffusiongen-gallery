@@ -15,7 +15,7 @@ public static class VisionTests
     [Fact]
     public static void LegacyVisionSettings_UseTheExistingDefaultSystemPrompt()
     {
-        var settings = System.Text.Json.JsonSerializer.Deserialize<VisionSettings>("""{"Model":"vision","Endpoint":"http://127.0.0.1:1234/v1/"}""");
+        var settings = System.Text.Json.JsonSerializer.Deserialize("""{"Model":"vision","Endpoint":"http://127.0.0.1:1234/v1/"}""", FixtureJson.Default.VisionSettings);
         Assert.NotNull(settings);
         Assert.Equal(VisionSettings.DefaultSystemPrompt, settings.SystemPrompt);
         Assert.Equal(800, settings.AnalysisMaxTokens);
@@ -178,7 +178,7 @@ public static class VisionTests
     public static async Task Analysis_WhenResponseFieldsAreInvalid_ThenReportsActionableErrors(string content, string expected)
     {
         // Arrange
-        var envelope = System.Text.Json.JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
+        var envelope = CompletionFixture.Create(content);
         var service = new VisionService(new HttpClient(new FakeHandler(_ => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(envelope) }))), new VisionSettings());
         // Act
@@ -297,7 +297,7 @@ public static class VisionTests
 
         // Assert
         AsserterVisionScenario.AssertAllObligationsAreMet(expected, new Dictionary<string, object?>
-        { ["models"] = models, ["request origins"] = requests.Select(uri => uri!.AbsoluteUri) });
+        { ["models"] = models, ["request origins"] = requests.Select(uri => uri!.AbsoluteUri).ToArray() });
     }
 
     // Every private-LAN origin keeps analysis on its configured validated address.
@@ -393,7 +393,7 @@ public static class VisionTests
 
         // Assert
         AsserterVisionScenario.AssertAllObligationsAreMet(expected, new Dictionary<string, object?>
-        { ["models"] = models, ["requests"] = requests.Select(request => new[] { request.Method.Method, request.Uri.AbsoluteUri, request.Scheme, request.Token }) });
+        { ["models"] = models, ["requests"] = requests.Select(request => new[] { request.Method.Method, request.Uri.AbsoluteUri, request.Scheme, request.Token }).ToArray() });
     }
 
     [Fact]
@@ -598,7 +598,7 @@ public static class VisionTests
 
         // Assert
         AsserterVisionScenario.AssertAllObligationsAreMet(expected, new Dictionary<string, object?>
-        { ["set"] = set, ["authorization"] = authorization.Select(value => new[] { value.Scheme, value.Token }) });
+        { ["set"] = set, ["authorization"] = authorization.Select(value => new[] { value.Scheme, value.Token }).ToArray() });
     }
 
     private static ExpectedVisionScenario EndpointExpectation(string endpoint)

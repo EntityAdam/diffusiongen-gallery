@@ -145,12 +145,16 @@ public sealed class WorkspaceWorkflowTests
     public async Task LockedGalleryDoesNotRenderRetainedPresentationData()
     {
         using var vault = new TestVault();
+        await vault.InitializeAsync();
         await using var fixture = ComponentRenderFixture.Create(vault.Scope);
         using var presentation = new MediaPresentationState(vault.Scope.Vault, vault.Scope.Media, null!, CreateCommands(new()));
-        var image = new ImageRecord { Id = "retained", Name = "private name" };
-        ComponentTestAccess.Set(presentation, "Selected", image);
-        ComponentTestAccess.Set(presentation, "Preview", "data:image/png;base64,private");
-        ComponentTestAccess.Set(presentation, "ViewerImages", new[] { image });
+        var image = await vault.Scope.Ingestion.ImportAsync(new MemoryStream(GalleryTests.MakePng()), "private.png", "folder");
+        presentation.OpenViewer([image]);
+        await presentation.OpenAsync(image);
+        Assert.NotNull(presentation.Selected);
+        Assert.NotEmpty(presentation.Preview);
+        Assert.Single(presentation.ViewerImages);
+        vault.Scope.Vault.LockVault();
         using var catalog = new WorkspaceCatalog(vault.Scope.Vault, vault.Scope.Catalog, vault.Scope.Collections, vault.Scope.Tags, NullLogger.Instance, action => action());
         var html = await fixture.HtmlRenderer.Dispatcher.InvokeAsync(async () =>
         {

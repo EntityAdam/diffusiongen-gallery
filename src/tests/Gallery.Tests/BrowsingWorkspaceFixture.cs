@@ -75,12 +75,13 @@ internal static class BrowsingWorkspaceFixture
         public List<DiffusionModelGroup> GroupByDiffusionModel(IEnumerable<ImageRecord> records) => projections.GroupByDiffusionModel(records);
     }
 
-    internal sealed class ThumbnailMedia : IGalleryMedia
+    internal sealed class ThumbnailMedia(Func<string, Task<string>>? viewerImage = null) : IGalleryMedia
     {
         public Task<string> ThumbnailAsync(string id) => Task.FromResult("");
         public Task<Stream> ReadBrowsingThumbnailAsync(string id) => Task.FromResult<Stream>(new MemoryStream());
         public Task<string> PreviewAsync(string id, ImageResolution resolution) => throw new NotSupportedException();
-        public Task<string> ViewerImageAsync(string id, ImageResolution resolution) => throw new NotSupportedException();
+        public Task<string> ViewerImageAsync(string id, ImageResolution resolution) =>
+            viewerImage?.Invoke(id) ?? throw new NotSupportedException();
         public Task<(Stream Content, string ContentType)> OpenMediaAsync(string id) => throw new NotSupportedException();
         public Task<ExportFile> ExportAsync(string id) => throw new NotSupportedException();
         public Task<ExportFile> ExportZipAsync(IEnumerable<string> ids) => throw new NotSupportedException();

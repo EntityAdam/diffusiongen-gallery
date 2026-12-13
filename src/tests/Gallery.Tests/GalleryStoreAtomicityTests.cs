@@ -169,10 +169,8 @@ public sealed class GalleryStoreAtomicityTests
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT 1 WHERE 0";
 
-        var readQueueCounts = typeof(GalleryStore).GetMethod(
-            "ReadQueueCountsAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => (Task)readQueueCounts.Invoke(null, [command])!);
+            () => GalleryStore.ReadQueueCountsAsync(command));
 
         Assert.Equal("Expected one drive queue count row, but found 0.", exception.Message);
         Assert.Equal("DriveOperationCommandFactory.CreateCounts", exception.Data["CommandIdentity"]);

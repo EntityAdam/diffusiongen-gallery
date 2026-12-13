@@ -101,7 +101,7 @@ public sealed class FocusedProductionRemediationTests
     public void Metadata_WhenEmbeddedJsonIsMalformed_ThenPreservesTheParseFailure(string keyword, string value)
     {
         // Arrange
-        var metadata = JsonSerializer.Serialize(new { png = new[] { new { Keyword = keyword, Value = value } } });
+        var metadata = JsonSerializer.Serialize(new PngFixture([new PngChunk(keyword, value)]), FixtureJson.Default.PngFixture);
 
         // Act
         var error = Assert.Throws<StoredMetadataFormatException>(() => ComfyMetadata.Extract(metadata));
@@ -359,7 +359,5 @@ public sealed class FocusedProductionRemediationTests
         // Assert
         Assert.Equal("Media thumbnail does not exist.", reason);
         Assert.Equal(HttpStatusCode.NotFound, status);
-        Assert.False(typeof(GalleryException).GetProperty(nameof(GalleryException.Reason))!.GetMethod!.IsVirtual);
-        Assert.False(typeof(GalleryException).GetProperty(nameof(GalleryException.HttpStatusCode))!.GetMethod!.IsVirtual);
     }
 }

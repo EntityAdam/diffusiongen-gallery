@@ -52,7 +52,7 @@ public static class GalleryServiceRegistration
         string.IsNullOrWhiteSpace(searchPathValue) ? [] : searchPathValue.Split(Path.PathSeparator,
             StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-    private static void RegisterVisionHttpClient(IServiceCollection services) =>
+    internal static void RegisterVisionHttpClient(IServiceCollection services) =>
         services.AddHttpClient(VisionHttpClientName, httpClient => httpClient.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {

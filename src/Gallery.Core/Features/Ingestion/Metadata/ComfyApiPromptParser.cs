@@ -112,7 +112,7 @@ internal static class ComfyApiPromptParser
             new(id, classType,
                 inputValuesByName.ToImmutableDictionary(
                     input => input.Key,
-                    input => JsonSerializer.SerializeToElement(input.Value),
+                    input => JsonSerializer.SerializeToElement(input.Value!, IngestionJson.Default.JsonNode),
                     StringComparer.Ordinal),
                 inputValuesByName.Select(input => input.Key).ToImmutableArray());
 

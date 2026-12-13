@@ -179,18 +179,23 @@ public sealed class BrowsingProjectionTests
         using var testVault = new TestVault();
         ImageRecord[] imageRecords = [new() { Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), Rating = 1 }];
         var expectedScenario = ExpectedScenario.CreateFrom("Filtering out every image also empties every grouping index.",
-            new { ImageCount = 0, PromptGroupCount = 0, ModelGroupCount = 0 });
+            new Dictionary<string, object?>
+            {
+                ["ImageCount"] = 0,
+                ["PromptGroupCount"] = 0,
+                ["ModelGroupCount"] = 0
+            });
 
         // Act
         var actualGalleryBrowsingProjection = GalleryBrowsingProjector.Create(
             testVault.Scope.Catalog, imageRecords, new GalleryFilter { MinRating = 5 }, grouping);
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            ImageCount = actualGalleryBrowsingProjection.Images.Count,
-            PromptGroupCount = actualGalleryBrowsingProjection.PromptGroupsByImageId.Count,
-            ModelGroupCount = actualGalleryBrowsingProjection.DiffusionModelGroupsByImageId.Count
+            ["ImageCount"] = actualGalleryBrowsingProjection.Images.Count,
+            ["PromptGroupCount"] = actualGalleryBrowsingProjection.PromptGroupsByImageId.Count,
+            ["ModelGroupCount"] = actualGalleryBrowsingProjection.DiffusionModelGroupsByImageId.Count
         });
     }
 
@@ -205,17 +210,22 @@ public sealed class BrowsingProjectionTests
         await home.Browser.SetDensityAsync("compact");
         await home.Browser.GoToPageAsync(1);
         var expectedScenario = ExpectedScenario.CreateFrom("Pagination reuses the filtered snapshot while calculating the current page boundaries.",
-            new { ReusesSnapshot = true, PageCount = 2, PageImageCount = 11 });
+            new Dictionary<string, object?>
+            {
+                ["ReusesSnapshot"] = true,
+                ["PageCount"] = 2,
+                ["PageImageCount"] = 11
+            });
 
         // Act
         var actualImageRecords = home.Browser.Filtered;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            ReusesSnapshot = ReferenceEquals(priorImageRecords, actualImageRecords),
-            PageCount = home.Browser.PageCount,
-            PageImageCount = home.Browser.PageImages.Count()
+            ["ReusesSnapshot"] = ReferenceEquals(priorImageRecords, actualImageRecords),
+            ["PageCount"] = home.Browser.PageCount,
+            ["PageImageCount"] = home.Browser.PageImages.Count()
         });
     }
 
@@ -229,16 +239,20 @@ public sealed class BrowsingProjectionTests
         var priorImageRecords = home.Browser.Filtered;
         await home.Browser.ApplyFilterAsync(new GalleryFilter { Sort = "rating", MinRating = 5 });
         var expectedScenario = ExpectedScenario.CreateFrom("Changing the rating filter replaces the cached snapshot with matching images.",
-            new { ReusesSnapshot = false, ImageIds = new[] { imageRecords[1].Id } });
+            new Dictionary<string, object?>
+            {
+                ["ReusesSnapshot"] = false,
+                ["ImageIds"] = new[] { imageRecords[1].Id }
+            });
 
         // Act
         var actualImageRecords = home.Browser.Filtered;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            ReusesSnapshot = ReferenceEquals(priorImageRecords, actualImageRecords),
-            ImageIds = actualImageRecords.Select(imageRecord => imageRecord.Id).ToArray()
+            ["ReusesSnapshot"] = ReferenceEquals(priorImageRecords, actualImageRecords),
+            ["ImageIds"] = actualImageRecords.Select(imageRecord => imageRecord.Id).ToArray()
         });
     }
 
@@ -286,16 +300,20 @@ public sealed class BrowsingProjectionTests
         await home.Browser.SetGroupingAsync("prompt");
         _ = home.Browser.Filtered;
         var expectedScenario = ExpectedScenario.CreateFrom("Locking the gallery removes visible images and their grouping indexes.",
-            new { ImageCount = 0, GroupCount = 0 });
+            new Dictionary<string, object?>
+            {
+                ["ImageCount"] = 0,
+                ["GroupCount"] = 0
+            });
 
         // Act
         home.Dispose();
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            ImageCount = home.Browser.Filtered.Count,
-            GroupCount = home.Browser.Browsing.PromptGroupsByImageId.Count
+            ["ImageCount"] = home.Browser.Filtered.Count,
+            ["GroupCount"] = home.Browser.Browsing.PromptGroupsByImageId.Count
         });
     }
 
@@ -400,10 +418,14 @@ public sealed class BrowsingProjectionTests
         var actualEditInvocationCount = 0;
         ImageRecordEdit Edit(ImageRecordEdit imageRecordEdit) =>
             imageRecordEdit with { Rating = ++actualEditInvocationCount, IsFavorite = !imageRecordEdit.IsFavorite };
-        var expectedScenario = ExpectedScenario.CreateFrom("Curation applies an edit once to current state and displays the committed record without losing unrelated changes.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Curation applies an edit once to current state and displays the committed record without losing unrelated changes.", new Dictionary<string, object?>
         {
-            StoredCount = 1, DisplayedCount = 1, EditInvocationCount = 1,
-            Description = expectedDescription, IsFavorite = true, StoredMatchesDisplayed = true
+            ["StoredCount"] = 1,
+            ["DisplayedCount"] = 1,
+            ["EditInvocationCount"] = 1,
+            ["Description"] = expectedDescription,
+            ["IsFavorite"] = true,
+            ["StoredMatchesDisplayed"] = true
         });
 
         // Act
@@ -414,13 +436,14 @@ public sealed class BrowsingProjectionTests
         var actualImageRecordsDisplayed = home.Catalog.Images;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            StoredCount = actualImageRecordsStored.Count, DisplayedCount = actualImageRecordsDisplayed.Count,
-            EditInvocationCount = actualEditInvocationCount,
-            Description = actualImageRecordsDisplayed.FirstOrDefault()?.Description,
-            IsFavorite = actualImageRecordsDisplayed.FirstOrDefault()?.IsFavorite,
-            StoredMatchesDisplayed = JsonSerializer.Serialize(actualImageRecordsStored) == JsonSerializer.Serialize(actualImageRecordsDisplayed)
+            ["StoredCount"] = actualImageRecordsStored.Count,
+            ["DisplayedCount"] = actualImageRecordsDisplayed.Count,
+            ["EditInvocationCount"] = actualEditInvocationCount,
+            ["Description"] = actualImageRecordsDisplayed.FirstOrDefault()?.Description,
+            ["IsFavorite"] = actualImageRecordsDisplayed.FirstOrDefault()?.IsFavorite,
+            ["StoredMatchesDisplayed"] = JsonSerializer.Serialize(actualImageRecordsStored, FixtureJson.Default.IEnumerableImageRecord) == JsonSerializer.Serialize(actualImageRecordsDisplayed, FixtureJson.Default.IEnumerableImageRecord)
         });
     }
 
@@ -482,16 +505,20 @@ public sealed class BrowsingProjectionTests
         using var home = await OpenSessionAsync(testVault, imageRecords);
         await home.Browser.ApplyFilterAsync(new GalleryFilter { Search = imageRecords[0].Name });
         var expectedScenario = ExpectedScenario.CreateFrom("Selecting Trash replaces the browsing filter with marked images.",
-            new { Deletion = "marked", ImageIds = new[] { imageRecords[1].Id } });
+            new Dictionary<string, object?>
+            {
+                ["Deletion"] = "marked",
+                ["ImageIds"] = new[] { imageRecords[1].Id }
+            });
 
         // Act
         await home.Browser.SetActiveToolAsync("trash");
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            Deletion = home.Browser.Filter.Deletion,
-            ImageIds = home.Browser.Filtered.Select(imageRecord => imageRecord.Id).ToArray()
+            ["Deletion"] = home.Browser.Filter.Deletion,
+            ["ImageIds"] = home.Browser.Filtered.Select(imageRecord => imageRecord.Id).ToArray()
         });
     }
 
@@ -507,16 +534,20 @@ public sealed class BrowsingProjectionTests
         await home.Browser.ApplyFilterAsync(galleryFilter);
         await home.Browser.SetActiveToolAsync("trash");
         var expectedScenario = ExpectedScenario.CreateFrom("Leaving Trash restores the exact browsing filter and clears its saved copy.",
-            new { FilterRestored = true, HasSavedBrowsingFilter = false });
+            new Dictionary<string, object?>
+            {
+                ["FilterRestored"] = true,
+                ["HasSavedBrowsingFilter"] = false
+            });
 
         // Act
         await home.Browser.SetActiveToolAsync("views");
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            FilterRestored = galleryFilter == home.Browser.Filter,
-            HasSavedBrowsingFilter = home.Browser.BrowsingFilter is not null
+            ["FilterRestored"] = galleryFilter == home.Browser.Filter,
+            ["HasSavedBrowsingFilter"] = home.Browser.BrowsingFilter is not null
         });
     }
 

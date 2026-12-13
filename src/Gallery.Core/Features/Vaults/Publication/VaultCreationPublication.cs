@@ -9,7 +9,7 @@ internal static class VaultCreationPublication
     private const string CreationMarkerFileName = ".vault-create.json";
     private const string CreationStagingPrefix = ".vault-create-";
     private const string InvalidCreationReceiptMessage = "The interrupted gallery creation receipt is invalid; existing files were preserved.";
-    private sealed record CreationPublication(string StagingDirectory, string CatalogSha256, string HeaderSha256);
+    internal sealed record CreationPublication(string StagingDirectory, string CatalogSha256, string HeaderSha256);
 
     internal static string CreateStagingDirectory(string vaultRoot) =>
         Path.Combine(vaultRoot, CreationStagingPrefix + Guid.NewGuid().ToString("N"));
@@ -29,7 +29,7 @@ internal static class VaultCreationPublication
         using (var fileStream = new FileStream(stagedMarkerPath, FileMode.CreateNew, FileAccess.Write,
             FileShare.None, 4096, FileOptions.WriteThrough))
         {
-            JsonSerializer.Serialize(fileStream, creationPublication);
+            JsonSerializer.Serialize(fileStream, creationPublication, StorageJson.Default.CreationPublication);
             fileStream.Flush(flushToDisk: true);
         }
         File.Move(stagedMarkerPath, Path.Combine(vaultRoot, CreationMarkerFileName), overwrite: false);
@@ -41,7 +41,7 @@ internal static class VaultCreationPublication
         var markerPath = Path.Combine(vaultRoot, CreationMarkerFileName);
         if (!File.Exists(markerPath)) return;
         CreationPublication? creationPublication;
-        try { creationPublication = JsonSerializer.Deserialize<CreationPublication>(File.ReadAllText(markerPath)); }
+        try { creationPublication = JsonSerializer.Deserialize(File.ReadAllText(markerPath), StorageJson.Default.CreationPublication); }
         catch (JsonException jsonException)
         {
             throw new IOException(InvalidCreationReceiptMessage, jsonException);

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gallery.Core.Features.Backups;
 using Gallery.Core.Features.Backups.Targets;
 
@@ -7,26 +6,6 @@ namespace Gallery.Tests;
 [Trait("Category", "class_test")]
 public sealed class BackupTargetBoundaryTests
 {
-    [Fact]
-    public void BackupAndRestoreWorkflows_DoNotRetainOrPassAzureProviderTypes()
-    {
-        var types = new[] { typeof(GalleryBackupWriter), typeof(GalleryRestore) }
-            .SelectMany(type => type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic).Append(type));
-        var exposedTypes = types.SelectMany(type =>
-            type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
-                .Select(field => field.FieldType)
-                .Concat(type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
-                    .SelectMany(method => method.GetParameters().Select(parameter => parameter.ParameterType)
-                        .Append(method.ReturnType)
-                        .Concat(method.GetMethodBody()?.LocalVariables.Select(local => local.LocalType) ?? []))));
-
-        var providerTypes = exposedTypes.Where(type => type.Namespace?.StartsWith("Azure.", StringComparison.Ordinal) == true)
-            .Select(type => type.FullName).Distinct().ToArray();
-
-        Assert.True(providerTypes.Length == 0,
-            $"Expected Azure SDK types in the backup and restore workflows: none. Actual: [{string.Join(", ", providerTypes)}].");
-    }
-
     [Fact]
     public void InvalidAzureConnectionString_IsRejectedAtGatewayConstructionWithoutEchoingCredentials()
     {

@@ -1,3 +1,4 @@
+using Gallery.Core.Infrastructure.Persistence;
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -14,7 +15,7 @@ internal sealed class VaultHistory(string directory)
         lock (gate)
         {
             if (!File.Exists(HistoryPath)) return null;
-            try { return JsonSerializer.Deserialize<string>(File.ReadAllText(HistoryPath)); }
+            try { return JsonSerializer.Deserialize(File.ReadAllText(HistoryPath), StorageJson.Default.String); }
             catch (JsonException jsonException)
             {
                 Trace.TraceWarning("Ignoring malformed legacy gallery history ({0}).",
@@ -46,7 +47,7 @@ internal sealed class VaultHistory(string directory)
         roots.RemoveAll(path => PathComparer.Equals(path, root));
         roots.Insert(0, root);
         if (!read.CanRewriteGalleries) return false;
-        WriteAtomically(GalleriesPath, JsonSerializer.Serialize(roots));
+        WriteAtomically(GalleriesPath, JsonSerializer.Serialize(roots, StorageJson.Default.ListString));
         return true;
     }
 
@@ -65,7 +66,7 @@ internal sealed class VaultHistory(string directory)
         try
         {
             roots = File.Exists(GalleriesPath)
-                ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(GalleriesPath)) ?? []
+                ? JsonSerializer.Deserialize(File.ReadAllText(GalleriesPath), StorageJson.Default.ListString) ?? []
                 : [];
         }
         catch (JsonException jsonException)
@@ -111,7 +112,7 @@ internal sealed class VaultHistory(string directory)
         Path.Combine(directory, $"galleries.json.corrupt.{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}.{Guid.NewGuid():N}.json");
 
     private void WriteHistoryAtomically(string root) =>
-        WriteAtomically(HistoryPath, JsonSerializer.Serialize(root));
+        WriteAtomically(HistoryPath, JsonSerializer.Serialize(root, StorageJson.Default.String));
 
     private static void WriteAtomically(string path, string content)
     {

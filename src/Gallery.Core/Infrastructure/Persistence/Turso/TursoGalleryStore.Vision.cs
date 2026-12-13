@@ -10,7 +10,7 @@ internal sealed partial class TursoGalleryStore
     public Task<VisionAnalysis?> ReadVisionAnalysisAsync(string imageId, byte[] key) => ExecuteAsync(key, async dbConnection =>
     {
         var visionAnalysisJson = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM vision_analysis WHERE image_id=$id", null, ("$id", imageId));
-        return visionAnalysisJson is null ? null : JsonSerializer.Deserialize<VisionAnalysis>(visionAnalysisJson);
+        return visionAnalysisJson is null ? null : JsonSerializer.Deserialize(visionAnalysisJson, StorageJson.Default.VisionAnalysis);
     });
 
     public Task CommitVisionApprovalAsync(ImageRecord imageRecord, TagCatalog tagCatalog, VisionAnalysis? visionAnalysis,
@@ -34,6 +34,6 @@ internal sealed partial class TursoGalleryStore
         string imageId, VisionAnalysis visionAnalysis)
     {
         await NonQueryAsync(dbConnection, "INSERT INTO vision_analysis(image_id,payload) VALUES($id,$payload) ON CONFLICT(image_id) DO UPDATE SET payload=excluded.payload", dbTransaction,
-            ("$id", imageId), ("$payload", JsonSerializer.Serialize(visionAnalysis)));
+            ("$id", imageId), ("$payload", JsonSerializer.Serialize(visionAnalysis, StorageJson.Default.VisionAnalysis)));
     }
 }

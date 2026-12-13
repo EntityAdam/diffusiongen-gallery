@@ -20,9 +20,13 @@ public sealed class GuidedReviewTests
         Assert.Equal(1, home.Browser.Page);
         const int ExpectedReviewGoal = 10;
         var expectedImageIds = imageRecords.Skip(2).Take(ExpectedReviewGoal).Select(imageRecord => imageRecord.Id).ToArray();
-        var expectedScenario = ExpectedScenario.CreateFrom("Default review selects ten eligible images in library sort order, independent of pagination, in a detached session.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Default review selects ten eligible images in library sort order, independent of pagination, in a detached session.", new Dictionary<string, object?>
         {
-            Goal = ExpectedReviewGoal, ImageIds = expectedImageIds, InitialId = expectedImageIds[0], ReviewMode = true, IsDetachedSnapshot = true
+            ["Goal"] = ExpectedReviewGoal,
+            ["ImageIds"] = expectedImageIds,
+            ["InitialId"] = expectedImageIds[0],
+            ["ReviewMode"] = true,
+            ["IsDetachedSnapshot"] = true
         });
 
         // Act
@@ -32,11 +36,13 @@ public sealed class GuidedReviewTests
         var actualImageRecords = home.Presentation.ViewerImages;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            Goal = home.Browser.ReviewGoal, ImageIds = actualImageRecords.Select(imageRecord => imageRecord.Id).ToArray(),
-            InitialId = home.Presentation.ViewerInitialId, ReviewMode = home.Presentation.ReviewMode,
-            IsDetachedSnapshot = actualImageRecords.Count > 0 && !ReferenceEquals(imageRecords[2], actualImageRecords[0])
+            ["Goal"] = home.Browser.ReviewGoal,
+            ["ImageIds"] = actualImageRecords.Select(imageRecord => imageRecord.Id).ToArray(),
+            ["InitialId"] = home.Presentation.ViewerInitialId,
+            ["ReviewMode"] = home.Presentation.ReviewMode,
+            ["IsDetachedSnapshot"] = actualImageRecords.Count > 0 && !ReferenceEquals(imageRecords[2], actualImageRecords[0])
         });
     }
 
@@ -60,7 +66,12 @@ public sealed class GuidedReviewTests
         await home.Browser.ApplyFilterAsync(new GalleryFilter { IncludesFavoritesOnly = true });
         home.Browser.ReviewGoal = requestedGoal;
         var expectedScenario = ExpectedScenario.CreateFrom("Review goals and session sizes stay within the eligible filtered pool.",
-            new { Goal = expectedGoal, SessionCount = expectedGoal, AllEligible = true });
+            new Dictionary<string, object?>
+            {
+                ["Goal"] = expectedGoal,
+                ["SessionCount"] = expectedGoal,
+                ["AllEligible"] = true
+            });
 
         // Act
         home.Presentation.StartReview(home.Browser.ReviewPool, home.Browser.ReviewGoal, home.Browser.ReviewRandomOrder);
@@ -69,10 +80,11 @@ public sealed class GuidedReviewTests
         var actualImageRecords = home.Presentation.ViewerImages;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            Goal = home.Browser.ReviewGoal, SessionCount = actualImageRecords.Count,
-            AllEligible = actualImageRecords.All(imageRecord => imageRecord.IsFavorite && !imageRecord.IsReviewed && !imageRecord.IsMarkedForDeletion)
+            ["Goal"] = home.Browser.ReviewGoal,
+            ["SessionCount"] = actualImageRecords.Count,
+            ["AllEligible"] = actualImageRecords.All(imageRecord => imageRecord.IsFavorite && !imageRecord.IsReviewed && !imageRecord.IsMarkedForDeletion)
         });
     }
 
@@ -94,10 +106,12 @@ public sealed class GuidedReviewTests
         home.Browser.ReviewGoal = ExpectedReviewGoal;
         var eligibleImageIds = imageRecords.Where(imageRecord => imageRecord.IsFavorite && !imageRecord.IsReviewed && !imageRecord.IsMarkedForDeletion)
             .Select(imageRecord => imageRecord.Id).ToHashSet(StringComparer.Ordinal);
-        var expectedScenario = ExpectedScenario.CreateFrom("Random review selects unique eligible images without reordering the library.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Random review selects unique eligible images without reordering the library.", new Dictionary<string, object?>
         {
-            SessionCount = ExpectedReviewGoal, UniqueCount = ExpectedReviewGoal, AllEligible = true,
-            LibraryOrder = imageRecords.Select(imageRecord => imageRecord.Id).ToArray()
+            ["SessionCount"] = ExpectedReviewGoal,
+            ["UniqueCount"] = ExpectedReviewGoal,
+            ["AllEligible"] = true,
+            ["LibraryOrder"] = imageRecords.Select(imageRecord => imageRecord.Id).ToArray()
         });
 
         // Act
@@ -107,11 +121,12 @@ public sealed class GuidedReviewTests
         var actualImageRecords = home.Presentation.ViewerImages;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            SessionCount = actualImageRecords.Count, UniqueCount = actualImageRecords.Select(imageRecord => imageRecord.Id).Distinct().Count(),
-            AllEligible = actualImageRecords.All(imageRecord => eligibleImageIds.Contains(imageRecord.Id)),
-            LibraryOrder = imageRecords.Select(imageRecord => imageRecord.Id).ToArray()
+            ["SessionCount"] = actualImageRecords.Count,
+            ["UniqueCount"] = actualImageRecords.Select(imageRecord => imageRecord.Id).Distinct().Count(),
+            ["AllEligible"] = actualImageRecords.All(imageRecord => eligibleImageIds.Contains(imageRecord.Id)),
+            ["LibraryOrder"] = imageRecords.Select(imageRecord => imageRecord.Id).ToArray()
         });
     }
 
@@ -130,13 +145,21 @@ public sealed class GuidedReviewTests
             ? new GalleryFilter { IncludesFavoritesOnly = true }
             : new GalleryFilter { MinRating = 5 });
         var expectedScenario = ExpectedScenario.CreateFrom("A reduced eligible pool caps both the displayed goal and the next review session.",
-            new { Goal = expectedCount, SessionCount = expectedCount });
+            new Dictionary<string, object?>
+            {
+                ["Goal"] = expectedCount,
+                ["SessionCount"] = expectedCount
+            });
 
         // Act
         home.Presentation.StartReview(home.Browser.ReviewPool, home.Browser.ReviewGoal, home.Browser.ReviewRandomOrder);
 
         // Assert
         AsserterScenario.AssertObservationsMatch(expectedScenario,
-            new { Goal = home.Browser.ReviewGoal, SessionCount = home.Presentation.ViewerImages.Count });
+            new Dictionary<string, object?>
+            {
+                ["Goal"] = home.Browser.ReviewGoal,
+                ["SessionCount"] = home.Presentation.ViewerImages.Count
+            });
     }
 }

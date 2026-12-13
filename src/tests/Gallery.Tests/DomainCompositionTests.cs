@@ -3,6 +3,8 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Gallery.Web.Composition;
+using Gallery.Web.Components.Workspace;
+using Gallery.Web.Components.Features.Collections;
 using Gallery.Core.Exceptions;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
@@ -28,19 +30,27 @@ public sealed class DomainCompositionTests
         using var serviceScope = serviceProvider.CreateScope();
         var vault = serviceScope.ServiceProvider.GetRequiredService<IGalleryVault>();
         var expectedScenario = ExpectedScenario.CreateFrom("Scopes use the state directory captured at registration, not later configuration changes.",
-            new { VaultRoot = testVault.Root, ChangedDirectoryExists = false });
+            new Dictionary<string, object?>
+            {
+                ["VaultRoot"] = testVault.Root,
+                ["ChangedDirectoryExists"] = false
+            });
 
         // Act
         await vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
 
         // Assert - gather persisted state
-        var actualVaultRoot = JsonSerializer.Deserialize<string>(
-            File.ReadAllText(Path.Combine(expectedStateDirectory, "last-vault.json")));
+        var actualVaultRoot = JsonSerializer.Deserialize(
+            File.ReadAllText(Path.Combine(expectedStateDirectory, "last-vault.json")), FixtureJson.Default.String);
         var actualChangedDirectoryExists = Directory.Exists(changedStateDirectory);
 
         // Assert
         AsserterScenario.AssertObservationsMatch(expectedScenario,
-            new { VaultRoot = actualVaultRoot, ChangedDirectoryExists = actualChangedDirectoryExists });
+            new Dictionary<string, object?>
+            {
+                ["VaultRoot"] = actualVaultRoot,
+                ["ChangedDirectoryExists"] = actualChangedDirectoryExists
+            });
     }
 
     [Fact]
@@ -70,11 +80,11 @@ public sealed class DomainCompositionTests
         GalleryServiceRegistration.Register(serviceCollection, testVault.Configuration, testVault.Root);
         using var serviceProvider = serviceCollection.BuildServiceProvider();
         var httpMessageHandlerFactory = serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>();
-        var expectedScenario = ExpectedScenario.CreateFrom("Vision HTTP requests must not follow redirects or use a system proxy.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Vision HTTP requests must not follow redirects or use a system proxy.", new Dictionary<string, object?>
         {
-            HandlerType = typeof(HttpClientHandler).FullName,
-            AllowAutoRedirect = false,
-            UseProxy = false
+            ["HandlerType"] = typeof(HttpClientHandler).FullName,
+            ["AllowAutoRedirect"] = false,
+            ["UseProxy"] = false
         });
 
         // Act
@@ -86,11 +96,11 @@ public sealed class DomainCompositionTests
         var actualHttpClientHandler = actualHttpMessageHandler as HttpClientHandler;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            HandlerType = actualHttpMessageHandler.GetType().FullName,
-            AllowAutoRedirect = actualHttpClientHandler?.AllowAutoRedirect,
-            UseProxy = actualHttpClientHandler?.UseProxy
+            ["HandlerType"] = actualHttpMessageHandler.GetType().FullName,
+            ["AllowAutoRedirect"] = actualHttpClientHandler?.AllowAutoRedirect,
+            ["UseProxy"] = actualHttpClientHandler?.UseProxy
         });
     }
 
@@ -100,35 +110,48 @@ public sealed class DomainCompositionTests
         // Arrange
         using var testVault = new TestVault();
         var serviceCollection = new ServiceCollection();
-        Type[] expectedDomainTypes =
-        [
-            typeof(GalleryScope), typeof(IGalleryBackup), typeof(IGalleryCatalog), typeof(IGalleryCollections),
-            typeof(IGallerySettings), typeof(IGalleryDriveOperations), typeof(IGalleryDuplicates), typeof(IGalleryRecordEditor),
-            typeof(IGalleryIngestion), typeof(IGalleryVault), typeof(IGalleryMedia), typeof(IGalleryMediaMaintenance),
-            typeof(IGalleryRestore), typeof(IGalleryStorage), typeof(IGalleryTags), typeof(IGalleryVision)
-        ];
+        var transport = new ServiceCollection();
+        GalleryServiceRegistration.RegisterVisionHttpClient(transport);
 
         // Act
         GalleryServiceRegistration.Register(serviceCollection, testVault.Configuration, testVault.Root);
 
-        // Assert - gather registrations without changing them
-        var actualDomainTypes = serviceCollection
-            .Where(serviceDescriptor => serviceDescriptor.ServiceType.Assembly == typeof(GalleryScope).Assembly)
-            .ToArray();
-
-        // Assert
-        Assert.All(actualDomainTypes, descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
-        Assert.Equal(expectedDomainTypes, actualDomainTypes.Select(descriptor => descriptor.ServiceType));
+        // Account for every registration, including unexpected services outside the capability list.
+        Assert.Equal(transport.Select(d => d.ServiceType), serviceCollection.Take(transport.Count).Select(d => d.ServiceType));
+        var registrations = serviceCollection.Skip(transport.Count).ToArray();
+        Assert.All(registrations, descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
 
         using var provider = serviceCollection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         using var first = provider.CreateScope();
         using var second = provider.CreateScope();
-        foreach (var capability in expectedDomainTypes.Where(type => type.IsInterface))
+        var expected = new List<Type>();
+        void CheckScope<T>() where T : class
         {
-            var resolved = first.ServiceProvider.GetRequiredService(capability);
-            Assert.Same(resolved, first.ServiceProvider.GetRequiredService(capability));
-            Assert.NotSame(resolved, second.ServiceProvider.GetRequiredService(capability));
+            expected.Add(typeof(T));
+            var resolved = first.ServiceProvider.GetRequiredService<T>();
+            Assert.Same(resolved, first.ServiceProvider.GetRequiredService<T>());
+            Assert.NotSame(resolved, second.ServiceProvider.GetRequiredService<T>());
         }
+
+        CheckScope<GalleryScope>();
+        CheckScope<IGalleryBackup>();
+        CheckScope<IGalleryCatalog>();
+        CheckScope<IGalleryCollections>();
+        CheckScope<IGallerySettings>();
+        CheckScope<IGalleryDriveOperations>();
+        CheckScope<IGalleryDuplicates>();
+        CheckScope<IGalleryRecordEditor>();
+        CheckScope<IGalleryIngestion>();
+        CheckScope<IGalleryVault>();
+        CheckScope<IGalleryMedia>();
+        CheckScope<IGalleryMediaMaintenance>();
+        CheckScope<IGalleryRestore>();
+        CheckScope<IGalleryStorage>();
+        CheckScope<IGalleryTags>();
+        CheckScope<IGalleryVision>();
+        CheckScope<WorkspaceGalleryServices>();
+        CheckScope<OrganizationHistory>();
+        Assert.Equal(expected, registrations.Select(descriptor => descriptor.ServiceType));
     }
 
     [Fact]
@@ -171,14 +194,22 @@ public sealed class DomainCompositionTests
         var galleryServiceWaiting = serviceScopeWaiting.ServiceProvider.GetRequiredService<IGalleryVault>();
         await galleryServiceOwner.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         var expectedScenario = ExpectedScenario.CreateFrom("An existing checkout remains usable and excludes competing scopes.",
-            new { OwnerIsUnlocked = true, WaitingIsUnlocked = false });
+            new Dictionary<string, object?>
+            {
+                ["OwnerIsUnlocked"] = true,
+                ["WaitingIsUnlocked"] = false
+            });
 
         // Act
         await Assert.ThrowsAsync<IOException>(() => galleryServiceWaiting.UnlockWithPassphraseAsync(TestVault.Passphrase));
 
         // Assert
         AsserterScenario.AssertObservationsMatch(expectedScenario,
-            new { OwnerIsUnlocked = galleryServiceOwner.IsUnlocked, WaitingIsUnlocked = galleryServiceWaiting.IsUnlocked });
+            new Dictionary<string, object?>
+            {
+                ["OwnerIsUnlocked"] = galleryServiceOwner.IsUnlocked,
+                ["WaitingIsUnlocked"] = galleryServiceWaiting.IsUnlocked
+            });
     }
 
     [Fact]
@@ -196,14 +227,22 @@ public sealed class DomainCompositionTests
         await galleryServiceClosed.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         serviceScopeClosed.Dispose();
         var expectedScenario = ExpectedScenario.CreateFrom("Closing a scope locks it and releases its checkout for the next scope.",
-            new { ClosedIsUnlocked = false, NextIsUnlocked = true });
+            new Dictionary<string, object?>
+            {
+                ["ClosedIsUnlocked"] = false,
+                ["NextIsUnlocked"] = true
+            });
 
         // Act
         await galleryServiceNext.UnlockWithPassphraseAsync(TestVault.Passphrase);
 
         // Assert
         AsserterScenario.AssertObservationsMatch(expectedScenario,
-            new { ClosedIsUnlocked = galleryServiceClosed.IsUnlocked, NextIsUnlocked = galleryServiceNext.IsUnlocked });
+            new Dictionary<string, object?>
+            {
+                ["ClosedIsUnlocked"] = galleryServiceClosed.IsUnlocked,
+                ["NextIsUnlocked"] = galleryServiceNext.IsUnlocked
+            });
     }
 
     // Missing, whitespace and overlong names are rejected before accessing a locked vault.

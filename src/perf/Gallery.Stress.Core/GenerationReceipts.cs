@@ -1,14 +1,19 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Gallery.Stress.Core;
 
 // Receipts live in the owned workspace, outside the source folder. A receipt only saves generation
 // work: every reused file is hashed again, and production import still verifies encrypted media.
-public sealed class GenerationReceipts : IAsyncDisposable
+public sealed partial class GenerationReceipts : IAsyncDisposable
 {
     private sealed record Entry(string Configuration, long Index, long Bytes, string Sha256);
+    [JsonSerializable(typeof(Entry))]
+    private partial class ReceiptJson : JsonSerializerContext;
+
     private readonly Dictionary<long, Entry> entries;
     private readonly string configuration;
     private readonly StreamWriter writer;
@@ -26,7 +31,11 @@ public sealed class GenerationReceipts : IAsyncDisposable
         string sizes, string metadata, CancellationToken token)
     {
         var configuration = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            JsonSerializer.Serialize(new { Version = 1, seed, start, count, sizes, metadata }))));
+            new JsonObject
+            {
+                ["Version"] = 1, ["seed"] = seed, ["start"] = start, ["count"] = count,
+                ["sizes"] = sizes, ["metadata"] = metadata
+            }.ToJsonString())));
         var entries = new Dictionary<long, Entry>();
         if (File.Exists(path))
         {
@@ -34,7 +43,7 @@ public sealed class GenerationReceipts : IAsyncDisposable
             while (await reader.ReadLineAsync(token) is { } line)
             {
                 Entry? entry;
-                try { entry = JsonSerializer.Deserialize<Entry>(line); }
+                try { entry = JsonSerializer.Deserialize(line, ReceiptJson.Default.Entry); }
                 catch (JsonException) { continue; } // A hard kill can leave a partial final append.
                 if (entry is null) continue;
                 if (entry.Configuration != configuration)
@@ -65,7 +74,7 @@ public sealed class GenerationReceipts : IAsyncDisposable
         await gate.WaitAsync(token);
         try
         {
-            await writer.WriteLineAsync(JsonSerializer.Serialize(new Entry(configuration, index, generated.Bytes, generated.Sha256)));
+            await writer.WriteLineAsync(JsonSerializer.Serialize(new Entry(configuration, index, generated.Bytes, generated.Sha256), ReceiptJson.Default.Entry));
             if (++unflushed >= 64)
             {
                 await writer.FlushAsync(token);

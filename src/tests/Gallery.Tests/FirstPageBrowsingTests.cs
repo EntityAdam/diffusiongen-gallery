@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Gallery.Core.Features.Vaults.Session;
 using Gallery.Core.Features.Ingestion.Metadata;
 using Gallery.Core.Features.Vaults.Security;
 using Gallery.Core.Infrastructure.Persistence;
@@ -114,13 +112,10 @@ public sealed class FirstPageBrowsingTests
     {
         using var fixture = new TestVault();
         await fixture.InitializeAsync();
-        var proxy = DispatchProxy.Create<IGalleryStore, BlockingRecordsProxy>();
-        var blocking = (BlockingRecordsProxy)(object)proxy;
-        blocking.Inner = fixture.Store;
-        var lifetime = (GalleryLifetime)typeof(GalleryScope)
-            .GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Scope)!;
+        var blocking = new BlockingRecordsStore(fixture.Store);
+        var lifetime = fixture.Lifetime;
         var location = lifetime.Current;
-        lifetime.PublishLocation(proxy, location.VaultStore, location.VaultCheckout);
+        lifetime.PublishLocation(blocking, location.VaultStore, location.VaultCheckout);
         using var cancellation = new CancellationTokenSource();
         var read = load ? fixture.Scope.Catalog.LoadAsync(cancellation.Token) : fixture.Scope.Catalog.ListAsync(cancellation.Token);
         try
@@ -167,18 +162,14 @@ public sealed class FirstPageBrowsingTests
         var records = await SeedAsync(fixture, 2);
         await fixture.Store.UpdateAsync(records[0] with { MetadataVersion = 0, Generation = null }, fixture.Session.Key);
 
-        var proxy = DispatchProxy.Create<IGalleryStore, MetadataRefreshConflictProxy>();
-        var conflictProxy = (MetadataRefreshConflictProxy)(object)proxy;
-        conflictProxy.Inner = fixture.Store;
-        conflictProxy.ConcurrentEdit = records[1] with { Rating = 5 };
-        var lifetime = (GalleryLifetime)typeof(GalleryScope)
-            .GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Scope)!;
+        var conflictStore = new MetadataRefreshConflictStore(fixture.Store, records[1] with { Rating = 5 });
+        var lifetime = fixture.Lifetime;
         var location = lifetime.Current;
-        lifetime.PublishLocation(proxy, location.VaultStore, location.VaultCheckout);
+        lifetime.PublishLocation(conflictStore, location.VaultStore, location.VaultCheckout);
 
         var stale = await fixture.Scope.Catalog.LoadCatalogAsync();
 
-        Assert.Equal(1, conflictProxy.RefreshConflictCount);
+        Assert.Equal(1, conflictStore.RefreshConflictCount);
         Assert.False(stale.IsCurrent);
         Assert.Equal(0, Assert.Single(stale.ImageRecords, record => record.Id == records[0].Id).MetadataVersion);
         Assert.Equal(records[1].Rating, Assert.Single(stale.ImageRecords, record => record.Id == records[1].Id).Rating);
@@ -259,16 +250,9 @@ public sealed class FirstPageBrowsingTests
         var records = await SeedAsync(fixture, 3);
         var revision = await fixture.Store.ReadStorageRevisionAsync(fixture.Session.Key);
         var orderedIds = records.OrderByDescending(record => record.ImportedAt).Select(record => record.Id).ToArray();
-        var legacyIndex = new
-        {
-            Version = 1,
-            Revision = revision,
-            TotalRecords = records.Count,
-            All = orderedIds,
-            Active = orderedIds,
-            Marked = Array.Empty<string>()
-        };
-        var payload = VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(legacyIndex),
+        var legacyIndex = new LegacyBrowseIndex(1, revision, records.Count,
+            orderedIds, orderedIds, Array.Empty<string>());
+        var payload = VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(legacyIndex, FixtureJson.Default.LegacyBrowseIndex),
             fixture.Session.Key, "browse-first-page:v1");
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -304,16 +288,9 @@ public sealed class FirstPageBrowsingTests
         var marked = records[1] with { IsMarkedForDeletion = true };
         await fixture.Store.UpdateAsync(marked, fixture.Session.Key);
         var revision = await fixture.Store.ReadStorageRevisionAsync(fixture.Session.Key);
-        var index = new
-        {
-            Version = 1,
-            Revision = revision,
-            TotalRecords = records.Count,
-            All = new[] { records[0].Id, marked.Id },
-            Active = new[] { records[0].Id, records[2].Id },
-            Marked = new[] { marked.Id }
-        };
-        var payload = VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(index),
+        var index = new LegacyBrowseIndex(1, revision, records.Count,
+            new[] { records[0].Id, marked.Id }, new[] { records[0].Id, records[2].Id }, new[] { marked.Id });
+        var payload = VaultCrypto.Encrypt(JsonSerializer.SerializeToUtf8Bytes(index, FixtureJson.Default.LegacyBrowseIndex),
             fixture.Session.Key, "browse-first-page:v1");
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -379,53 +356,32 @@ public sealed class FirstPageBrowsingTests
         return rows;
     }
 
-    public class BlockingRecordsProxy : DispatchProxy
+    private sealed class BlockingRecordsStore(IGalleryStore inner) : ForwardingGalleryStore(inner)
     {
-        internal IGalleryStore Inner { get; set; } = null!;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name == nameof(IGalleryStore.ReadRecordsAsync)
-                ? ReadRecordsAsync((CancellationToken)args![1]!)
-                : targetMethod!.Invoke(Inner, args);
-
-        private async Task<List<ImageRecord>> ReadRecordsAsync(CancellationToken token)
+        public override async Task<List<ImageRecord>> ReadRecordsAsync(byte[] key, CancellationToken cancellationToken = default)
         {
             Started.TrySetResult();
-            await Release.Task.WaitAsync(token);
+            await Release.Task.WaitAsync(cancellationToken);
             return [];
         }
     }
 
-    public class MetadataRefreshConflictProxy : DispatchProxy
+    private sealed class MetadataRefreshConflictStore(IGalleryStore inner, ImageRecord concurrentEdit) : ForwardingGalleryStore(inner)
     {
         private int conflictPending = 1;
-
-        internal IGalleryStore Inner { get; set; } = null!;
-        public ImageRecord ConcurrentEdit { get; set; } = null!;
         public int RefreshConflictCount { get; private set; }
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod?.Name == nameof(IGalleryStore.RefreshGenerationMetadataAsync) &&
-                Interlocked.Exchange(ref conflictPending, 0) == 1)
-            {
-                RefreshConflictCount++;
-                return RefreshAfterConcurrentEditAsync(
-                    (GalleryCatalog)args![0]!,
-                    (IReadOnlyList<ImageRecord>)args[1]!,
-                    (byte[])args[2]!,
-                    (CancellationToken)args[3]!);
-            }
-
-            return targetMethod!.Invoke(Inner, args);
-        }
-
-        private async Task<long> RefreshAfterConcurrentEditAsync(GalleryCatalog sourceSnapshot,
+        public override async Task<long> RefreshGenerationMetadataAsync(GalleryCatalog sourceSnapshot,
             IReadOnlyList<ImageRecord> refreshedRecords, byte[] key, CancellationToken token)
         {
-            await Inner.UpdateAsync(ConcurrentEdit, key);
+            if (Interlocked.Exchange(ref conflictPending, 0) == 1)
+            {
+                RefreshConflictCount++;
+                await Inner.UpdateAsync(concurrentEdit, key);
+            }
             return await Inner.RefreshGenerationMetadataAsync(sourceSnapshot, refreshedRecords, key, token);
         }
     }

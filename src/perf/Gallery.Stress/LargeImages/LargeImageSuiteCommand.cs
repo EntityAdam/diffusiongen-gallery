@@ -106,14 +106,20 @@ internal static class LargeImageSuiteCommand
                 var slowOriginal = viewers.Where(viewer => viewer.GetProperty("cache").GetString() == "warm")
                     .Any(viewer => viewer.GetProperty("viewer").GetProperty("original").GetProperty("maxMs").GetDouble()
                         > options.Int("original-warning-ms", 2000));
-                await results.AppendAsync("large-image", new
-                {
-                    env = environment, tier = tier.Label, workers, files = imageCount,
-                    bytes = generatedBytes / imageCount, width = tier.Width, height = tier.Height,
-                    pixels = (long)tier.Width * tier.Height, report = ingestion.GetProperty("report"), memory,
-                    viewer = viewers, highMemory = workers > 1 && peak.HasValue && peak.Value > availableRam * options.Int("memory-warning-percent", 50) / 100,
-                    slowOriginal
-                }, token);
+                await results.AppendAsync("large-image", JsonSerializer.SerializeToElement(new LargeImageRow(
+                    Env: environment,
+                    Tier: tier.Label,
+                    Workers: workers,
+                    Files: imageCount,
+                    Bytes: generatedBytes / imageCount,
+                    Width: tier.Width,
+                    Height: tier.Height,
+                    Pixels: (long)tier.Width * tier.Height,
+                    Report: ingestion.GetProperty("report"),
+                    Memory: memory,
+                    Viewer: viewers,
+                    HighMemory: workers > 1 && peak.HasValue && peak.Value > availableRam * options.Int("memory-warning-percent", 50) / 100,
+                    SlowOriginal: slowOriginal), ReportJson.Default.LargeImageRow), token);
                 Console.Error.WriteLine($"Completed {tier.Label}, workers={workers}.");
             }
             RemoveEmptyDirectories(staging);
@@ -136,21 +142,18 @@ internal static class LargeImageSuiteCommand
             throw new InvalidOperationException("The large-image ingestion did not import all generated images.");
         using var process = Process.GetCurrentProcess();
         var info = GC.GetGCMemoryInfo();
-        var row = new
-        {
-            catalogBackend = StressVault.BackendName(StressVault.ResolveBackend(options, vault)),
-            pid = Environment.ProcessId, report,
-            memory = new
-            {
-                peakWorkingSetBytes = ProcessMeasurements.PeakWorkingSetBytes(),
-                peakPrivateBytes = OperatingSystem.IsWindows() ? (long?)process.PeakPagedMemorySize64 : null,
-                privateBytes = process.PrivateMemorySize64,
-                lohBytes = info.GenerationInfo.Length > 3 ? info.GenerationInfo[3].SizeAfterBytes : 0,
-                gen2 = GC.CollectionCount(2) - gc
-            }
-        };
+        var row = new LargeIngestionRow(
+            CatalogBackend: StressVault.BackendName(StressVault.ResolveBackend(options, vault)),
+            Pid: Environment.ProcessId,
+            Report: report,
+            Memory: new MemorySample(
+                PeakWorkingSetBytes: ProcessMeasurements.PeakWorkingSetBytes(),
+                PeakPrivateBytes: OperatingSystem.IsWindows() ? (long?)process.PeakPagedMemorySize64 : null,
+                PrivateBytes: process.PrivateMemorySize64,
+                LohBytes: info.GenerationInfo.Length > 3 ? info.GenerationInfo[3].SizeAfterBytes : 0,
+                Gen2: GC.CollectionCount(2) - gc));
         await gallery.Vault.CloseVaultAsync();
-        Console.WriteLine(JsonSerializer.Serialize(row, ResultWriter.JsonOptions));
+        Console.WriteLine(JsonSerializer.Serialize(row, ReportJson.Default.LargeIngestionRow));
     }
 
     public static async Task ViewerOnceAsync(StressOptions options, CancellationToken token)
@@ -193,19 +196,28 @@ internal static class LargeImageSuiteCommand
             verify.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
         await gallery.Vault.CloseVaultAsync();
-        Console.WriteLine(JsonSerializer.Serialize(new
-        {
-            catalogBackend = StressVault.BackendName(StressVault.ResolveBackend(options, vault)),
-            pid = Environment.ProcessId, cache, cachePurge = purge, purgeBeforeEachOperation = cache == "cold", samples = records.Length,
-            viewer = new { preview = Summarize(preview), fit = Summarize(fit), original = Summarize(original), verify = Summarize(verify) }
-        }, ResultWriter.JsonOptions));
+        Console.WriteLine(JsonSerializer.Serialize(new ViewerRow(
+            CatalogBackend: StressVault.BackendName(StressVault.ResolveBackend(options, vault)),
+            Pid: Environment.ProcessId,
+            Cache: cache,
+            CachePurge: purge,
+            PurgeBeforeEachOperation: cache == "cold",
+            Samples: records.Length,
+            Viewer: new ViewerTimings(
+                Preview: Summarize(preview),
+                Fit: Summarize(fit),
+                Original: Summarize(original),
+                Verify: Summarize(verify))), ReportJson.Default.ViewerRow));
     }
 
-    private static object Summarize(List<double> samples)
+    private static Latency Summarize(List<double> samples)
     {
         samples.Sort();
-        return new { count = samples.Count, p50Ms = samples[(int)Math.Ceiling(samples.Count * .5) - 1],
-            p95Ms = samples[(int)Math.Ceiling(samples.Count * .95) - 1], maxMs = samples[^1] };
+        return new Latency(
+            Count: samples.Count,
+            P50Ms: samples[(int)Math.Ceiling(samples.Count * .5) - 1],
+            P95Ms: samples[(int)Math.Ceiling(samples.Count * .95) - 1],
+            MaxMs: samples[^1]);
     }
 
     private static async Task<JsonElement> ChildAsync(string command, StressOptions options, CancellationToken token)
@@ -271,7 +283,11 @@ internal static class LargeImageSuiteCommand
                     || Directory.Exists(Path.Combine(vault, "images")) && Directory.EnumerateFiles(Path.Combine(vault, "images"), "*", SearchOption.AllDirectories).Any())
                     throw new InvalidOperationException($"The {edge} rejection edge case did not preserve the expected invariants.");
             }
-            await results.AppendAsync("large-image-rejections", new { env = results.Environment with { CatalogBackend = StressVault.BackendName(options.RequestedCatalogBackend ?? CatalogBackend.Sqlite) }, edge, samples = 5, rejected = true }, token);
+            await results.AppendAsync("large-image-rejections", JsonSerializer.SerializeToElement(new RejectionRow(
+                Env: results.Environment with { CatalogBackend = StressVault.BackendName(options.RequestedCatalogBackend ?? CatalogBackend.Sqlite) },
+                Edge: edge,
+                Samples: 5,
+                Rejected: true), ReportJson.Default.RejectionRow), token);
         }
         await gallery.Vault.CloseVaultAsync();
     }

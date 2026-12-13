@@ -37,14 +37,22 @@ public sealed class ConfigurationTests
             ["PATH"] = ""
         }).Build();
         var expectedScenario = ExpectedScenario.CreateFrom("Missing and blank state-directory settings remain unchanged and do not invent a tool path.",
-            new { StateDirectory = expectedStateDirectory, FFmpegPath = (string?)null });
+            new Dictionary<string, object?>
+            {
+                ["StateDirectory"] = expectedStateDirectory,
+                ["FFmpegPath"] = (string?)null
+            });
 
         // Act
         var actualGalleryRuntimeOptions = GalleryServiceRegistration.CaptureGalleryRuntimeOptions(configuration);
 
         // Assert
         AsserterScenario.AssertObservationsMatch(expectedScenario,
-            new { actualGalleryRuntimeOptions.StateDirectory, actualGalleryRuntimeOptions.FFmpegPath });
+            new Dictionary<string, object?>
+            {
+                ["StateDirectory"] = actualGalleryRuntimeOptions.StateDirectory,
+                ["FFmpegPath"] = actualGalleryRuntimeOptions.FFmpegPath
+            });
     }
 
     [Fact]
@@ -92,22 +100,22 @@ public sealed class ConfigurationTests
                 [FFmpegPathSettingName] = expectedFFmpegPath,
                 [PathSettingName] = string.Join(Path.PathSeparator, " ", $"  {expectedSearchPaths[0]}  ", expectedSearchPaths[1])
             }).Build();
-        var expectedScenario = ExpectedScenario.CreateFrom("Later configuration sources override earlier ones while runtime capture retains raw tool paths.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Later configuration sources override earlier ones while runtime capture retains raw tool paths.", new Dictionary<string, object?>
         {
-            StateDirectory = expectedStateDirectory,
-            FFmpegPath = expectedFFmpegPath,
-            SearchPaths = expectedSearchPaths
+            ["StateDirectory"] = expectedStateDirectory,
+            ["FFmpegPath"] = expectedFFmpegPath,
+            ["SearchPaths"] = expectedSearchPaths
         });
 
         // Act
         var actualGalleryRuntimeOptions = GalleryServiceRegistration.CaptureGalleryRuntimeOptions(configuration);
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            actualGalleryRuntimeOptions.StateDirectory,
-            actualGalleryRuntimeOptions.FFmpegPath,
-            SearchPaths = actualGalleryRuntimeOptions.ToolSearchPaths.Take(expectedSearchPaths.Length).ToArray()
+            ["StateDirectory"] = actualGalleryRuntimeOptions.StateDirectory,
+            ["FFmpegPath"] = actualGalleryRuntimeOptions.FFmpegPath,
+            ["SearchPaths"] = actualGalleryRuntimeOptions.ToolSearchPaths.Take(expectedSearchPaths.Length).ToArray()
         });
     }
 
@@ -129,11 +137,11 @@ public sealed class ConfigurationTests
             ["Gallery:FFmpegPath"] = expectedFFmpegPath,
             ["PATH"] = expectedSearchPath
         }).Build();
-        var expectedScenario = ExpectedScenario.CreateFrom("Captured runtime options are immutable snapshots of the original source settings.", new
+        var expectedScenario = ExpectedScenario.CreateFrom("Captured runtime options are immutable snapshots of the original source settings.", new Dictionary<string, object?>
         {
-            StateDirectory = expectedStateDirectory,
-            FFmpegPath = expectedFFmpegPath,
-            SearchPath = expectedSearchPath
+            ["StateDirectory"] = expectedStateDirectory,
+            ["FFmpegPath"] = expectedFFmpegPath,
+            ["SearchPath"] = expectedSearchPath
         });
 
         // Act
@@ -143,11 +151,11 @@ public sealed class ConfigurationTests
         configuration[settingName] = replacementSetting;
 
         // Assert
-        AsserterScenario.AssertObservationsMatch(expectedScenario, new
+        AsserterScenario.AssertObservationsMatch(expectedScenario, new Dictionary<string, object?>
         {
-            actualGalleryRuntimeOptions.StateDirectory,
-            actualGalleryRuntimeOptions.FFmpegPath,
-            SearchPath = actualGalleryRuntimeOptions.ToolSearchPaths[0]
+            ["StateDirectory"] = actualGalleryRuntimeOptions.StateDirectory,
+            ["FFmpegPath"] = actualGalleryRuntimeOptions.FFmpegPath,
+            ["SearchPath"] = actualGalleryRuntimeOptions.ToolSearchPaths[0]
         });
     }
 

@@ -92,10 +92,7 @@ public sealed class IngestionNativeFindingsTests
     public void Extract_WhenGenerationJsonHasDuplicateProperties_ThenReportsMetadataFormatFailure()
     {
         const string duplicateProperties = """{"nodes":[],"nodes":[],"links":[]}""";
-        var metadata = JsonSerializer.Serialize(new
-        {
-            png = new[] { new { Keyword = "prompt", Value = duplicateProperties } }
-        });
+        var metadata = JsonSerializer.Serialize(new PngFixture([new PngChunk("prompt", duplicateProperties)]), FixtureJson.Default.PngFixture);
 
         var error = Assert.Throws<StoredMetadataFormatException>(() => ComfyMetadata.Extract(metadata));
 

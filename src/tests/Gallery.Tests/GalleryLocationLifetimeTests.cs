@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gallery.Core.Features.Vaults.Session;
 using Gallery.Core.Services;
 using Microsoft.Data.Sqlite;
@@ -83,16 +82,5 @@ public sealed class GalleryLocationLifetimeTests
         await fixture.Store.InitializeAsync();
         fixture.Scope.DriveOperations.ResumeDriveOperations();
         await fixture.Scope.DriveOperations.WaitForDriveOperationsAsync();
-    }
-
-    [Fact]
-    public void Manager_StoresOnlyStableCollaboratorReferencesAcrossLocationChanges()
-    {
-        var mutableFields = typeof(GalleryScope).GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Where(field => !field.IsInitOnly && !typeof(Delegate).IsAssignableFrom(field.FieldType))
-            .Select(field => field.Name).ToArray();
-
-        Assert.True(mutableFields.Length == 0,
-            $"Expected every retained manager collaborator field to be readonly; Actual mutable fields: {string.Join(", ", mutableFields)}.");
     }
 }

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
@@ -87,9 +86,7 @@ public sealed class VaultManagementTests
     {
         using var fixture = new TestVault();
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
-        var lifetime = (GalleryLifetime)typeof(GalleryScope)
-            .GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(fixture.Scope)!;
+        var lifetime = fixture.Lifetime;
 
         await lifetime.Gate.WaitAsync();
         Task unlocking;
@@ -113,9 +110,7 @@ public sealed class VaultManagementTests
         await fixture.Scope.Vault.CreateVaultAsync(TestVault.Passphrase, TestVault.Passphrase);
         await fixture.Scope.Vault.CloseVaultAsync();
         var historyPath = fixture.Root + "-state";
-        var lifetime = (GalleryLifetime)typeof(GalleryScope)
-            .GetField("galleryLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(fixture.Scope)!;
+        var lifetime = fixture.Lifetime;
         lifetime.InitializeHistory(new VaultHistory(historyPath));
         if (Directory.Exists(historyPath)) Directory.Delete(historyPath, recursive: true);
         await File.WriteAllTextAsync(historyPath, "not a directory");
@@ -390,17 +385,17 @@ public sealed class VaultManagementTests
             var error = await Record.ExceptionAsync(() => restoreScope.Restore.RestoreVaultAsync("azure", "", "gallery-backups", "nightly", connection,
                 full.BackupName, destination, TestVault.Passphrase));
             var observedRequests = handler.Requests.ToArray();
-            Assert.True(error is null, $"Expected no restore exception; Actual: {error?.ToString() ?? "<none>"}. Requests: {JsonSerializer.Serialize(observedRequests)}.");
+            Assert.True(error is null, $"Expected no restore exception; Actual: {error?.ToString() ?? "<none>"}. Requests: {JsonSerializer.Serialize(observedRequests, FixtureJson.Default.AzureRequestArray)}.");
             Assert.True(observedRequests.Any(request => request.Method == "GET"
                 && request.Path == "/testaccount/gallery-backups"
                 && request.Component == "list"
                 && request.Prefix == "nightly/"),
-                $"Expected a GET listing for testaccount/gallery-backups with prefix nightly/; Actual: {JsonSerializer.Serialize(observedRequests)}.");
+                $"Expected a GET listing for testaccount/gallery-backups with prefix nightly/; Actual: {JsonSerializer.Serialize(observedRequests, FixtureJson.Default.AzureRequestArray)}.");
             Assert.True(observedRequests.Any(request => request.Method == "GET"
                 && request.Path == $"/testaccount/gallery-backups/nightly/{full.BackupName}"
                 && !string.IsNullOrEmpty(request.Version)
                 && request.SignedForTestAccount),
-                $"Expected a versioned GET download signed for testaccount for backup '{full.BackupName}'; Actual: {JsonSerializer.Serialize(observedRequests)}.");
+                $"Expected a versioned GET download signed for testaccount for backup '{full.BackupName}'; Actual: {JsonSerializer.Serialize(observedRequests, FixtureJson.Default.AzureRequestArray)}.");
             await restoreScope.Vault.UnlockWithPassphraseAsync(TestVault.Passphrase);
             Assert.Equal(image.Id, Assert.Single(await restoreScope.Catalog.ListAsync()).Id);
             Assert.StartsWith("data:image/", await restoreScope.Media.PreviewAsync(image.Id));
@@ -458,7 +453,7 @@ public sealed class VaultManagementTests
     {
         if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
-    private sealed record AzureRequest(string Method, string Path, string? Component, string? Prefix, string? Version, bool SignedForTestAccount);
+    internal sealed record AzureRequest(string Method, string Path, string? Component, string? Prefix, string? Version, bool SignedForTestAccount);
 
     private sealed class AzureBackupHandler(string archiveName, byte[] archive) : HttpMessageHandler
     {

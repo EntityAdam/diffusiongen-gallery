@@ -37,10 +37,15 @@ public sealed class VaultOpenListener : IDisposable
     }
 
     private void Add(string name, double value) => measurements.GetOrAdd(name, _ => new()).Enqueue(value);
-    public Dictionary<string, object> Metrics() => measurements.ToDictionary(pair => pair.Key, pair =>
+    public Dictionary<string, MetricSummary> Metrics() => measurements.ToDictionary(pair => pair.Key, pair =>
     {
         var sorted = pair.Value.Order().ToArray();
-        return (object)new { count = sorted.Length, sum = sorted.Sum(), p50 = sorted[(int)Math.Ceiling(sorted.Length * .5) - 1], p95 = sorted[(int)Math.Ceiling(sorted.Length * .95) - 1], max = sorted[^1] };
+        return new MetricSummary(
+            Count: sorted.Length,
+            Sum: sorted.Sum(),
+            P50: sorted[(int)Math.Ceiling(sorted.Length * .5) - 1],
+            P95: sorted[(int)Math.Ceiling(sorted.Length * .95) - 1],
+            Max: sorted[^1]);
     });
     public void Dispose() { activities.Dispose(); meter.Dispose(); }
 }

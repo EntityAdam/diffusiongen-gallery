@@ -75,17 +75,6 @@ public sealed class EditBoundaryTests
     }
 
     [Fact]
-    public void EditContracts_ExposeOnlyUserEditableFields()
-    {
-        var expected = new[] { "Id", "Description", "UserDescription", "Tags", "AnalysisModel", "IsFavorite",
-            "IsMarkedForDeletion", "Collections", "Rating", "IsReviewed" }.Order();
-
-        Assert.Equal(expected, typeof(ImageRecordEdit).GetProperties().Select(property => property.Name).Order());
-        Assert.Equal(expected, typeof(ImageRecordEdit).GetProperties().Select(property => property.Name).Order());
-        Assert.Null(typeof(ImageRecordEdit).GetProperty("Id")!.SetMethod);
-    }
-
-    [Fact]
     public async Task UserDescription_PersistsSeparatelyAndSurvivesVisionUpdates()
     {
         using var fixture = new TestVault();
@@ -123,7 +112,7 @@ public sealed class EditBoundaryTests
         Assert.Equal([2, 3], batch.Select(image => image.Rating));
         foreach (var image in batch)
         {
-            Assert.Equal(JsonSerializer.Serialize(stored[image.Id]), JsonSerializer.Serialize(image));
+            Assert.Equal(JsonSerializer.Serialize(stored[image.Id], FixtureJson.Default.ImageRecord), JsonSerializer.Serialize(image, FixtureJson.Default.ImageRecord));
             Assert.True(image.IsReviewed);
             var original = image.Id == first.Id ? first : second;
             Assert.Equal(original.StoredPath, image.StoredPath);

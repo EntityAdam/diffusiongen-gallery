@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Gallery.Core.Features.Vaults;
 using Gallery.Core.Models;
 using Gallery.Core.Services;
@@ -67,7 +68,7 @@ public static class StressVault
                 Safety.MarkStressVault(vault);
                 await File.WriteAllTextAsync(Path.Combine(options.Workspace, "recovery.txt"), recovery, token);
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(options.Workspace, "recovery.txt"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                await File.WriteAllTextAsync(Path.Combine(vault, "stress-vault.json"), JsonSerializer.Serialize(new { simulated = false, catalogBackend = BackendName(backend) }), token);
+                await File.WriteAllTextAsync(Path.Combine(vault, "stress-vault.json"), new JsonObject { ["simulated"] = false, ["catalogBackend"] = BackendName(backend) }.ToJsonString(), token);
             }
             await StressResources.RegisterAsync(options.Workspace, vault, "vault", token);
             service.Vault.ConfigureAutoLock(0);
@@ -78,7 +79,7 @@ public static class StressVault
 
     public static async Task SaveAtomicAsync<T>(string path, T value, CancellationToken token)
     {
-        await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(value), token);
+        await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(value, typeof(T), StateJson.Default), token);
         File.Move(path + ".tmp", path, overwrite: true);
     }
 }

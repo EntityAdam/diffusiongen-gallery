@@ -256,10 +256,10 @@ public sealed class VisionPromptEditorTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Body = await request.Content!.ReadAsStringAsync(token);
-            var content = JsonSerializer.Serialize(new { description = "A landscape.", tags = new[] { "landscape" }, setId = "" });
+            const string content = """{"description":"A landscape.","tags":["landscape"],"setId":""}""";
             return new(HttpStatusCode.OK)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } }))
+                Content = new StringContent(CompletionFixture.Create(content))
             };
         }
     }

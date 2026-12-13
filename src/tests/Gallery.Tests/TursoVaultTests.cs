@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Gallery.Core.Features.Tags;
@@ -162,51 +161,52 @@ public sealed class TursoVaultTests
         Assert.Equal(firstRecord.Name, (await fixture.Store.ReadRecordAsync(firstRecord.Id, fixture.Key)).Name);
     }
 
-    [Fact]
-    public async Task Cancellation_cancels_a_browse_while_waiting_for_the_database_gate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancellation_interrupts_reads_waiting_for_an_active_transaction(bool dispatched)
     {
         using var fixture = new StoreFixture();
         await fixture.Store.InitializeAsync(fixture.Key);
-        var databaseGate = (SemaphoreSlim)typeof(TursoGalleryStore)
-            .GetField("databaseGate", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(fixture.Store)!;
-        await databaseGate.WaitAsync();
-        using var cancellation = new CancellationTokenSource();
-        try
-        {
-            var read = fixture.Store.ReadCatalogSnapshotAsync(fixture.Key, cancellation.Token);
-            cancellation.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(2)));
-        }
-        finally
-        {
-            databaseGate.Release();
-        }
-    }
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    [Fact]
-    public async Task Cancellation_cancels_a_dispatched_full_record_read_while_waiting_for_the_database_gate()
-    {
-        using var fixture = new StoreFixture();
-        await fixture.Store.InitializeAsync(fixture.Key);
-        var databaseGate = (SemaphoreSlim)typeof(TursoGalleryStore)
-            .GetField("databaseGate", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(fixture.Store)!;
-        await databaseGate.WaitAsync();
-        using var cancellation = new CancellationTokenSource();
-        var scheduler = new DatabaseThreadScheduler(1, TimeSpan.FromSeconds(5));
-        var store = new DedicatedThreadGalleryStore(fixture.Store, scheduler);
+        // The store enumerates import entries inside its write transaction, holding the database gate.
+        async IAsyncEnumerable<ImportCatalogEntry> PausedImport()
+        {
+            started.SetResult();
+            await release.Task;
+            yield break;
+        }
+
+        var receipt = new CollectionImportReceipt("target", "source", "identity", "id", "name",
+            CollectionImportMode.MediaOnly, "v1", [], true);
+        var writing = fixture.Store.CommitCollectionImportAsync(null, null, receipt, PausedImport(),
+            AsyncEnumerable.Empty<CollectionImportEdit>(), fixture.Key);
         try
         {
-            var read = store.ReadRecordsAsync(fixture.Key, cancellation.Token);
-            await scheduler.RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var cancellation = new CancellationTokenSource();
+            Task read;
+            if (dispatched)
+            {
+                var scheduler = new DatabaseThreadScheduler(1, TimeSpan.FromSeconds(5));
+                var store = new DedicatedThreadGalleryStore(fixture.Store, scheduler);
+                read = store.ReadRecordsAsync(fixture.Key, cancellation.Token);
+                await scheduler.RunAsync(() => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            else
+            {
+                read = fixture.Store.ReadCatalogSnapshotAsync(fixture.Key, cancellation.Token);
+            }
             Assert.False(read.IsCompleted);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(2)));
         }
         finally
         {
-            databaseGate.Release();
+            release.TrySetResult();
+            await writing.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
 

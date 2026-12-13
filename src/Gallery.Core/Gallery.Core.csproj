@@ -12,6 +12,7 @@
     <PackageReference Include="Azure.Storage.Blobs" Version="12.25.1" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <InternalsVisibleTo Include="Gallery.Tests" />
+    <InternalsVisibleTo Include="Gallery.ProcessMediator" />
     <InternalsVisibleTo Include="Gallery.TestSupport" />
     <InternalsVisibleTo Include="Gallery.Stress" />
   </ItemGroup>

@@ -236,7 +236,7 @@ internal sealed class VideoTools
         }
     }
 
-    private static async Task<byte[]> ExecuteProcessAsync(Process process, string executableName,
+    internal static async Task<byte[]> ExecuteProcessAsync(Process process, string executableName,
         CancellationToken cancellationToken)
     {
         using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

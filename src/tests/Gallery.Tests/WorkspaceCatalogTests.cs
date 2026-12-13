@@ -81,11 +81,11 @@ public sealed class WorkspaceCatalogTests
             return release.Task;
         });
         await catalog.OpenAsync(1, false);
-        var loading = ComponentTestAccess.Get<Task>(catalog, "load");
         var publish = await queued.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var shutdown = catalog.DisposeAsync().AsTask();
         try
         {
-            catalog.Dispose();
+            Assert.False(shutdown.IsCompleted);
             vault.Scope.Vault.LockVault();
             await publish();
             await catalog.UpdateAsync(records[0]);
@@ -96,7 +96,7 @@ public sealed class WorkspaceCatalogTests
             Assert.False(catalog.IsLoading);
         }
         finally { release.TrySetResult(); }
-        await loading.WaitAsync(TimeSpan.FromSeconds(10));
+        await shutdown.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]

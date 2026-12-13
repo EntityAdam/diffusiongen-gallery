@@ -17,6 +17,8 @@ internal sealed class TestVault : IDisposable, IAsyncDisposable
     public GalleryStore Store { get; }
     public RawGalleryStore RawStore { get; }
     public VaultSession Session { get; } = new();
+    public GalleryLifetime Lifetime { get; }
+    public VaultAccess Access { get; }
     public GalleryScope Scope { get; }
 
     public TestVault(VideoTools? video = null, VisionManager? vision = null)
@@ -29,7 +31,10 @@ internal sealed class TestVault : IDisposable, IAsyncDisposable
         Vault = new(Root);
         Store = new(Path.Combine(Root, "gallery.db"));
         RawStore = new(Path.Combine(Root, "gallery.db"));
-        Scope = new(Store, Vault, Session, video, vision);
+        var vault = new VaultScope(Store, Vault, Session);
+        Lifetime = vault.Lifetime;
+        Access = vault.Access;
+        Scope = new(vault, video, vision);
     }
 
     public async Task InitializeAsync()

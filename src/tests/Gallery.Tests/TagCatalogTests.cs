@@ -278,7 +278,7 @@ public sealed class TagCatalogTests
         Assert.StartsWith(settings.SystemPrompt + " " + settings.TagVocabularyInstructions, system);
         string prompt = messages[1].GetProperty("content")[0].GetProperty("text").GetString()!;
         string payload = prompt.Split("Existing tags: ")[1];
-        Assert.Equal(new[] { "Current image", "Elsewhere", "Unused \"quoted\" tag" }, JsonSerializer.Deserialize<string[]>(payload));
+        Assert.Equal(new[] { "Current image", "Elsewhere", "Unused \"quoted\" tag" }, JsonSerializer.Deserialize(payload, FixtureJson.Default.StringArray));
         Assert.Equal("Elsewhere, New idea", tags);
         Assert.DoesNotContain("New idea", await fixture.Scope.Tags.LoadTagNamesAsync());
         Assert.Equal(0, Assert.Single(await fixture.Scope.Tags.LoadTagCatalogAsync(), tag => tag.Name.StartsWith("Unused")).MediaCount);
@@ -430,7 +430,7 @@ public sealed class TagCatalogTests
             await Store.InitializeAsync(Key);
             session.Unlock(Key);
             if (defaultCatalog)
-                await Store.SaveSettingsAsync(new { }, TagCatalog.SettingId, TagCatalog.SettingPurpose, Key);
+                await Store.SaveSettingsAsync(new Dictionary<string, string>(), TagCatalog.SettingId, TagCatalog.SettingPurpose, Key);
         }
 
         public async Task<ImageRecord> AddRecordAsync()
@@ -466,8 +466,8 @@ public sealed class TagCatalogTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Body = await request.Content!.ReadAsStringAsync(token);
-            var content = JsonSerializer.Serialize(new { description = "A landscape.", tags = new[] { "elsewhere", "New idea" } });
-            return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } })) };
+            const string content = """{"description":"A landscape.","tags":["elsewhere","New idea"]}""";
+            return new(HttpStatusCode.OK) { Content = new StringContent(CompletionFixture.Create(content)) };
         }
     }
 

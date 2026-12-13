@@ -283,7 +283,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
         await using var dbDataReader = await dbCommand.ExecuteReaderAsync();
         while (await dbDataReader.ReadAsync())
             sources.Add(new(dbDataReader.GetString(0), dbDataReader.GetString(1), dbDataReader.GetString(2), dbDataReader.GetInt64(3),
-                dbDataReader.IsDBNull(4) ? null : JsonSerializer.Deserialize<OriginalSourceDeletion>(dbDataReader.GetString(4))));
+                dbDataReader.IsDBNull(4) ? null : JsonSerializer.Deserialize(dbDataReader.GetString(4), StorageJson.Default.OriginalSourceDeletion)));
         return sources;
     }
 
@@ -383,7 +383,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
     public Task<T?> ReadSettingsAsync<T>(string id, string purpose, byte[] key) where T : class => ExecuteAsync(key, async dbConnection =>
     {
         var settingsPayload = (string?)await ScalarAsync(dbConnection, "SELECT payload FROM settings WHERE id=$id", null, ("$id", id));
-        return settingsPayload is null ? null : JsonSerializer.Deserialize<T>(settingsPayload);
+        return settingsPayload is null ? null : JsonSerializer.Deserialize(settingsPayload, StorageJson.Contract<T>());
     });
 
     public Task SaveSettingsAsync<T>(T value, string id, string purpose, byte[] key) => ExecuteAsync(key, async dbConnection =>
@@ -445,7 +445,7 @@ internal sealed partial class TursoGalleryStore(string databasePath, long walChe
 
     private static Task UpsertSettingAsync<T>(DbConnection dbConnection, DbTransaction? dbTransaction, string id, T value) =>
         NonQueryAsync(dbConnection, SettingsUpsertSql, dbTransaction,
-            ("$id", id), ("$payload", JsonSerializer.Serialize(value)));
+            ("$id", id), ("$payload", JsonSerializer.Serialize(value, StorageJson.Contract<T>())));
 
     private static async Task DeleteSettingsAsync(DbConnection dbConnection, params string[] ids)
     {

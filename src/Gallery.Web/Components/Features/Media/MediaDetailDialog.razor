@@ -54,6 +54,10 @@
     [CascadingParameter] public WorkspaceCommands Commands { get; set; } = default!;
     private string editDescription = "", editUserDescription = "";
 
+    // The navigation guard checks the draft before the parent necessarily renders the saved image.
+    private (string Description, string UserDescription) savedNotes;
+    protected override void OnParametersSet() => savedNotes = (Image.Description, Image.UserDescription);
+
     protected override void OnInitialized()
     {
         editDescription = Image.Description;
@@ -66,8 +70,7 @@
     private UnsavedChangesGuardState? guard;
     private UnsavedChangesGuardState Guard => NavigationGuard ?? (guard ??= new(Commands.Activity, () => Busy));
     public UnsavedChangesSource Draft => new("notes", () => NotesDirty, () => Busy, SaveDraftAsync, DiscardNotes);
-    public bool NotesDirty => Image is not null &&
-        (editDescription != Image.Description || editUserDescription != Image.UserDescription);
+    public bool NotesDirty => (editDescription, editUserDescription) != savedNotes;
 
     private async Task DiscardNotes()
     {
@@ -110,6 +113,7 @@
         var updated = await GalleryRecords.UpdateAsync(Image.Id, image => image with
         { Description = editDescription.Trim(), UserDescription = editUserDescription.Trim() });
         await Changed.InvokeAsync(updated);
+        savedNotes = (updated.Description, updated.UserDescription);
         editDescription = updated.Description;
         editUserDescription = updated.UserDescription;
         Commands.Activity.Message = "Notes saved.";
@@ -120,6 +124,7 @@
         if (NotesDirty || Image is null || Suggestion is not { } suggestion) return;
         if (await Approve(suggestion) is not { } updated) return;
         await Changed.InvokeAsync(updated);
+        savedNotes = (updated.Description, updated.UserDescription);
         editDescription = updated.Description;
         Commands.Activity.Message = "Vision analysis approved and saved.";
     });

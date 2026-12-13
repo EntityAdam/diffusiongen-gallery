@@ -1,0 +1,13 @@
+<Project>
+  <!-- Compile and test the analyzer against the same Roslyn version as the SDK. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Gallery.Analyzers' Or '$(MSBuildProjectName)' == 'Gallery.Tests'">
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Gallery.Analyzers'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Gallery.Analyzers/Gallery.Analyzers.csproj"
+                      OutputItemType="Analyzer">
+      <ReferenceOutputAssembly Condition="'$(MSBuildProjectName)' != 'Gallery.Tests'">false</ReferenceOutputAssembly>
+    </ProjectReference>
+  </ItemGroup>
+</Project>
